@@ -121,7 +121,8 @@ static int linux_step(void) {
         page->io.port = 0x3fd;
         break;
     case 1:
-        assert(*byte == 0x60);
+        // The stdin reader may already have queued 'A' before the first poll.
+        assert(*byte == 0x60 || (getenv("BB_TEST_STDIN") && *byte == 0x61));
         page->io.port = 0x3f9;
         *byte = 2;
         break;
@@ -146,21 +147,31 @@ static int linux_step(void) {
         // The input thread can start before or after the guest enables IRQ4.
         while (!irq4) usleep(100);
         page->io.direction = KVM_EXIT_IO_IN;
-        page->io.port = 0x3fa;
+        page->io.port = 0x3fd;
         break;
     case 7:
+        assert(*byte == 0x61 && irq4);
+        page->io.direction = KVM_EXIT_IO_IN;
+        page->io.port = 0x3fa;
+        break;
+    case 8:
         assert(*byte == 4);
         page->io.direction = KVM_EXIT_IO_IN;
         page->io.port = 0x3f8;
         break;
-    case 8:
+    case 9:
         assert(*byte == 'A');
         while (!irq4) usleep(100);
         page->io.direction = KVM_EXIT_IO_IN;
         page->io.port = 0x3f8;
         break;
-    case 9:
+    case 10:
         assert(*byte == 'B' && !irq4);
+        page->io.direction = KVM_EXIT_IO_IN;
+        page->io.port = 0x3fd;
+        break;
+    case 11:
+        assert(*byte == 0x60 && !irq4);
     reset:
         page->io.port = 0x64;
         *byte = 0xfe;
