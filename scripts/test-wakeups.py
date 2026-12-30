@@ -2,6 +2,7 @@
 """Check serial and vsock input across API pause and resume on both VMMs."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import runpy
@@ -46,7 +47,7 @@ def serial(binary, kernel, reference):
     print(binary.name, "passed serial bursts across six pause/resume cycles")
 
 
-def exercise(binary, kernel, reference):
+def exercise(binary, kernel, reference, mode=None):
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:
         base = Path(tmp)
         sock = base / "api"
@@ -64,7 +65,10 @@ def exercise(binary, kernel, reference):
         argv = [binary, "--api-sock", sock, "--config-file", path]
         if reference:
             argv += ["--log-path", "/dev/null"]
-        with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL) as p:
+        env = os.environ.copy()
+        if mode:
+            env.update(BLOODBOXER_VSOCK=mode, BLOOD_THREADS="2")
+        with subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL) as p:
             try:
                 conn, _ = listener.accept()
                 with conn:
@@ -97,7 +101,36 @@ def exercise(binary, kernel, reference):
             finally:
                 if p.poll() is None:
                     p.kill()
-    print(binary.name, "passed vsock bursts across four pause/resume cycles")
+    print(binary.name, mode or "", "passed vsock bursts across four pause/resume cycles")
+
+
+def worker_errors(binary, kernel):
+    # A dropped transport must wake an otherwise idle vCPU. A single task
+    # slot must fail before trying to run a blocking poll inline.
+    line = (ROOT / "tests/command-cmdline").read_text().strip() + " -- vsock"
+    for threads, reason in (("1", b"two task slots"), ("2", b"vsock worker")):
+        env = dict(os.environ, BLOODBOXER_VSOCK="eventfd", BLOOD_THREADS=threads)
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:
+            uds = Path(tmp) / "agent"
+            listener.bind(str(uds) + "_5000")
+            listener.listen(1)
+            listener.settimeout(5)
+            argv = [binary, "linux-vsock", kernel, ROOT / "commands.cpio", line, uds]
+            with subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as proc:
+                try:
+                    if threads == "2":
+                        conn, _ = listener.accept()
+                        with conn:
+                            conn.settimeout(5)
+                            expect(conn, b"BB_READY\n")
+                    _, error = proc.communicate(timeout=5)
+                    if proc.returncode != 1 or reason not in error:
+                        raise RuntimeError(f"expected {reason!r}, got {proc.returncode} {error!r}")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+    print(binary.name, "rejected one task slot and stopped on worker disconnect")
 
 
 def main():
@@ -105,12 +138,19 @@ def main():
     parser.add_argument("--binary", type=Path, default=ROOT / "bloodboxer")
     parser.add_argument("--firecracker", type=Path, required=True)
     parser.add_argument("--kernel", type=Path, default=ROOT / "vmlinux")
+    parser.add_argument("--compare-notify", action="store_true",
+                        help="also exercise both experimental Bloodboxer modes and worker errors")
     args = parser.parse_args()
     kernel = args.kernel.resolve(strict=True)
     for binary, reference in ((args.binary, False), (args.firecracker, True)):
         path = binary.resolve(strict=True)
         serial(path, kernel, reference)
-        exercise(path, kernel, reference)
+        if args.compare_notify and not reference:
+            for mode in ("signal", "irqfd", "eventfd"):
+                exercise(path, kernel, reference, mode)
+            worker_errors(path, kernel)
+        else:
+            exercise(path, kernel, reference)
 
 
 if __name__ == "__main__":

@@ -99,14 +99,14 @@ priv fn sparse_ram(fd: i32) -> i32 needs { GuestMemory, Kvm } {
     0
 }
 
-priv fn finish_file(move owner: FileHandle, status: i32) -> i32 needs { Kvm } {
+priv fn finish_file(move owner: FileHandle, status: i32) -> i32 needs { HostIo, Kvm } {
     let FileHandle { fd } = move owner
-    let rc = if status == 0 { Kvm.disk_sync(fd) } else { status }
+    let rc = if status == 0 { HostIo.disk_sync(fd) } else { status }
     let closed = Kvm.close_file(fd)
     if rc < 0 { rc } else { closed }
 }
 
-priv fn save_snapshot(cpu: i32, ram: u64, serial: [u8], state: [u8], memory: [u8], dense: bool) -> i32 needs { Kvm, GuestMemory } {
+priv fn save_snapshot(cpu: i32, ram: u64, serial: [u8], state: [u8], memory: [u8], dense: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
     if serial.len != DEVICE_BYTES { return -22 }
     let image = Vec.filled<u8>(Kvm.machine_size(), 0)
     let rc = Kvm.capture(cpu, mut image)
@@ -123,7 +123,7 @@ priv fn save_snapshot(cpu: i32, ram: u64, serial: [u8], state: [u8], memory: [u8
     rc = Kvm.resize_file(fd, SNAP_PAGE + LINUX_RAM)
     if rc == 0 { rc = Kvm.image_write(fd, 0, image[0..40]) }
     if rc == 0 {
-        rc = if dense { Kvm.disk_io(fd, ram, LINUX_RAM, 0, LINUX_RAM, SNAP_PAGE, 1) }
+        rc = if dense { HostIo.disk_io(fd, ram, LINUX_RAM, 0, LINUX_RAM, SNAP_PAGE, 1) }
             else { sparse_ram(fd) }
     }
     rc = finish_file(move backing, rc)
@@ -140,7 +140,7 @@ priv fn save_snapshot(cpu: i32, ram: u64, serial: [u8], state: [u8], memory: [u8
     rc
 }
 
-priv fn handle_save(cpu: i32, ram: u64, serial: [u8], msg: [u8], allowed: bool) -> i32 needs { Kvm, GuestMemory } {
+priv fn handle_save(cpu: i32, ram: u64, serial: [u8], msg: [u8], allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
     if !allowed { return -95 }
     if msg.len < 5 || (msg[0] != 'S' && msg[0] != 'D') || msg[msg.len - 1] != 0 { return -22 }
     let sep: u64 = 0
@@ -156,7 +156,7 @@ priv fn handle_save(cpu: i32, ram: u64, serial: [u8], msg: [u8], allowed: bool) 
 
 // The vCPU is the only serial reader. While paused, input stays in the
 // host pipe and cannot change the saved UART or its interrupt line.
-priv fn paused_vm(cpu: i32, ram: u64, serial: [u8], allowed: bool) -> i32 needs { Kvm, GuestMemory } {
+priv fn paused_vm(cpu: i32, ram: u64, serial: [u8], allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
     if Kvm.ack(0) < 0 { return -32 }
     let msg: [u8; 8193] = [0; 8193]
     loop {

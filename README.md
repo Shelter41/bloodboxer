@@ -11,29 +11,44 @@ with a C layer for the Linux ABI. No cluster or other VMM is required to run it.
 Intel KVM. Use an isolated development host and trusted fixtures only.
 The compiler is pre-alpha and the VMM has no production isolation guarantee.
 
-- [Boot a guest](#build-and-run) with no kernel or disk image to download.
-- [Grow a mounted ext4 root](#reproduce-the-disk-checks) from 256 to 384 MiB
-  over virtio-block, then reboot and verify the data.
-- [Compare command latency](#intel-transport-comparison) over serial and
-  virtio-vsock with the same test agent on Bloodboxer and Firecracker.
-- [Restore a paused guest](#snapshots-and-the-control-api) with private, file-backed RAM.
-- [Test virtio-net](#guest-networking) using a TAP interface in an isolated namespace.
+[Quickstart](#build-and-run) · [Boot Linux](#boot-linux) · [Control API](#snapshots-and-the-control-api) · [Benchmarks](#benchmark-reports) · [Roadmap](ROADMAP.md)
 
-The [latest Intel comparison](benchmarks/intel-serial/README.md) measures
-the Blood serial receiver, snapshot handling and API changes against
-the previous build and Firecracker v1.19.0. The
-[vsock comparison](benchmarks/intel-events/README.md) covers
-vsock wakeups, disk-backed commands, boot and snapshots on Bloodboxer and
-Firecracker v1.19.0. The [previous run](benchmarks/intel-owners/README.md)
-tested linear KVM resource ownership and typed device state.
-The [sparse snapshot measurements](benchmarks/intel-sparse/README.md) compare
-first and repeated saves, storage use and restore latency at four memory loads.
-The [native API measurements](benchmarks/intel-api/README.md) compare cold startup
-and snapshot restore with the original Python supervisor and Firecracker.
-The [earlier Intel measurements](benchmarks/intel-milestones/README.md) cover a
-smaller kernel, disk-backed command readiness, full snapshots and both API
-startup and request latency. AMD validation, SMP and further compatibility
-work remain on the [roadmap](ROADMAP.md).
+## What runs today
+
+Boot a Linux guest with one vCPU and 256 MiB of RAM from an initramfs or
+a [writable ext4 disk](#boot-a-writable-root-disk). The guest can use
+[TAP networking](#guest-networking) and open a [vsock stream](#persistent-virtio-vsock-stream)
+to the host. The built-in HTTP API can pause, resume and
+[snapshot a serial guest](#snapshots-and-the-control-api). Snapshots
+preserve RAM in a sparse file and require a separate copy of the disk.
+
+Bloodboxer implements a [subset of the Firecracker API](#compatibility-reference).
+Snapshot files are specific to Bloodboxer. Live TAP and vsock connections
+cannot be saved.
+
+## Command latency compared with Firecracker
+
+We ran the same Linux 6.1.155 guest and ext4 image on an Intel Core i7-7700
+with Linux 7.1.6 and KVM. Each cell shows **median / p95 in microseconds**
+over five boots per configuration. Lower is faster.
+
+| Request over vsock | Bloodboxer default | Bloodboxer worker | Firecracker v1.19.0 |
+| --- | ---: | ---: | ---: |
+| Ping, continuous | 87.84 / 96.36 | 71.98 / 110.77 | 71.29 / 114.56 |
+| `/bin/true`, continuous | 376.26 / 403.96 | 360.24 / 391.11 | 366.51 / 420.13 |
+| Ping, 5 ms gap | 375.53 / 437.33 | 503.02 / 559.14 | 494.27 / 567.04 |
+| `/bin/true`, 5 ms gap | 1455.41 / 1728.61 | 1611.34 / 1809.02 | 1528.60 / 1687.48 |
+
+The [experimental Blood worker](#experimental-vsock-notifications) reduced
+median ping latency by 18% under continuous traffic. Its median came within
+1 µs of Firecracker, well inside the variation across boots. **Signal
+delivery remains the default.** It had lower ping p95, used less CPU per
+request and delivered lower medians on all nine workloads with a 5 ms gap.
+
+The timer excludes the gap. Each continuous case has 400 samples per
+configuration and each spaced case has 150. See the [full results, raw
+samples and reproduction steps](benchmarks/intel-notify/README.md) for
+guest execution times, KVM exits and the IRQ-only comparison.
 
 ## Build and run
 
@@ -199,9 +214,10 @@ Linux build cannot establish hardware compatibility or performance.
 ### Resource ownership and snapshot compatibility
 
 The [ownership checks](tests/check-ownership.sh) remove and duplicate each
-of five cleanup calls in disposable source copies. The test suite checks
-that the compiler rejects every variant. The Linux simulator checks the
-order of descriptor closes and unmaps, including after partial setup.
+cleanup call in disposable source copies. They cover KVM, device, eventfd
+and snapshot resources. The compiler must reject every variant. The Linux
+simulator checks the order of descriptor closes and unmaps, including
+after partial setup.
 
 Use the [lifecycle benchmark](scripts/benchmark-lifecycle.sh) with a local
 Firecracker executable on an isolated Intel KVM host. The optional third
@@ -385,10 +401,10 @@ done
 [ACPI tables](acpi.blood) describe the device to kernels without command-line
 MMIO discovery. The [Blood device](vsock.blood) negotiates modern virtio-MMIO
 with split rings, copies bounded descriptor chains and signals IRQ5. The
-native shim uses a Unix socket and wakes KVM on input. The guest has CID 3.
+default path uses a Unix socket and wakes KVM on input. The guest has CID 3.
 Blood remembers readable input until the socket reports EAGAIN. It retries
-when the guest posts buffers or returns credit, and requests refill
-notifications only when the receive queue runs out of buffers.
+when the guest posts buffers or returns credit. The default path requests
+refill notifications only when the receive queue runs out of buffers.
 Each read fits the space left in the guest buffers after the 44-byte
 header. The [pause and resume test](scripts/test-wakeups.py) queues bursts
 across buffer boundaries on both Bloodboxer and Firecracker.
@@ -398,6 +414,30 @@ with at most 4096 bytes per packet. The event queue is reserved for future
 transport resets. Reconnection, multiple ports, host-initiated connections
 and sustained backpressure are unsupported. Invalid packets or a blocked
 host write can stop the test VM. Use trusted fixtures only.
+
+### Experimental vsock notifications
+
+Select a path with `BLOODBOXER_VSOCK` on a vsock boot. The API child
+inherits this setting. The same binary supports all three modes.
+
+| Value | Input and queue handling | Guest interrupt |
+| --- | --- | --- |
+| `signal` (default) | SIGIO and MMIO on the vCPU thread | KVM_IRQ_LINE |
+| `irqfd` | SIGIO and MMIO on the vCPU thread | KVM_IRQFD |
+| `eventfd` | Blood task polling the host socket and a KVM_IOEVENTFD for transmit queue 1 | KVM_IRQFD |
+
+For `eventfd`, use `BLOOD_THREADS=2` as in the benchmark. The worker
+requires at least two task slots. An unsupported registration or insufficient
+task capacity fails startup. The [worker](notify.blood) shares the device
+with the vCPU through a Blood mutex. Receive refills still exit to the
+vCPU, and the guest must leave posted buffers stable until completion.
+The worker releases the mutex before waiting. Pause takes the same mutex
+through resume, and shutdown wakes and joins the worker before releasing
+the socket or RAM. Live vsock snapshot support remains out of scope.
+
+See the [latency, CPU, memory and exit measurements](benchmarks/intel-notify/README.md)
+and the [comparison runner](scripts/benchmark-notify.sh). Both experimental
+modes are for isolated tests with trusted guests.
 
 ### Intel transport comparison
 
@@ -528,6 +568,21 @@ The test never boots a guest or opens a disk. Matching these eight cases
 covers a small part of the Firecracker API. Unsupported configurations and
 endpoints can return different errors.
 
+## Benchmark reports
+
+Each report describes its own guest and timing boundaries. Compare VMMs
+within a run, since kernels, CPU settings and fixtures vary across runs.
+
+| Experiment | Measurements |
+| --- | --- |
+| [Vsock notification modes](benchmarks/intel-notify/README.md) | Signal delivery, IRQFD and a Blood polling task under continuous and spaced traffic |
+| [Serial input](benchmarks/intel-serial/README.md) | Command latency, pause and resume, snapshots and API changes |
+| [Device wakeups](benchmarks/intel-events/README.md) | Vsock round trips, KVM exits, disk-backed commands and boot |
+| [Resource ownership](benchmarks/intel-owners/README.md) | Linear KVM handles, typed device state and restores across builds |
+| [Sparse snapshots](benchmarks/intel-sparse/README.md) | Save time, allocated storage and restore at four memory loads |
+| [Native API](benchmarks/intel-api/README.md) | Cold startup and restore with the Blood and Python supervisors |
+| [Guest kernel and lifecycle](benchmarks/intel-milestones/README.md) | Boot, disk readiness, full snapshots and API requests |
+
 ## How it works
 
 [main.blood](main.blood) owns the guest program, VM lifecycle, x86 initialization
@@ -538,7 +593,7 @@ The Linux ABI still receives raw descriptor numbers and addresses.
 [events.blood](events.blood) defines wakeup priorities and routes MMIO.
 The [vCPU loop](linux.blood) drains pending pause, serial or vsock input,
 network and disk events before reentering KVM. Serial and vsock are
-mutually exclusive input modes. Both use SIGIO to interrupt KVM. The C
+mutually exclusive input modes. Both use SIGIO by default. The C
 adapter handles the Linux signal mask and nonblocking reads.
 [snapshot.blood](snapshot.blood) validates the shared file header and
 generation, requests a private RAM mapping and writes the snapshot pair.
@@ -551,7 +606,7 @@ segments, prepares the [Linux boot protocol](https://docs.kernel.org/arch/x86/bo
 structures and handles COM1 and reset requests. [virtio.blood](virtio.blood)
 provides the shared MMIO registers and split-ring handling for disk, network and
 socket devices. [device_io.blood](device_io.blood) installs the guest memory
-and device I/O services once per VM. The queue handlers work with guest
+and device I/O services once per task. The queue handlers work with guest
 offsets and fixed scratch space. [kvm_linux.c](kvm_linux.c) translates
 Linux ioctl definitions, mapped memory and register structures into a small C ABI.
 The kernel headers define the layouts.

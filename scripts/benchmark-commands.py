@@ -112,12 +112,22 @@ def trace_pings(pid, stream, count):
         root.rmdir()
 
 
-def run(argv, work, count, idle_ms, listener, wrap_test, trace_count):
+def task_times(pid):
+    # schedstat counts nanoseconds actually scheduled, including guest
+    # execution on the vCPU. Only compare the same live threads.
+    return {t.name: int((t / "schedstat").read_text().split()[0])
+            for t in Path(f"/proc/{pid}/task").iterdir()}
+
+
+def run(argv, work, count, idle_ms, listener, wrap_test, trace_count, mode):
     samples = {name: [] for name, _ in CASES.values()}
     stream = None
     output = subprocess.DEVNULL if listener else subprocess.PIPE
+    env = os.environ.copy()
+    if mode:
+        env["BLOODBOXER_VSOCK"] = mode
     launched = time.monotonic_ns()
-    with subprocess.Popen(argv, cwd=work, stdin=subprocess.PIPE, stdout=output, bufsize=0) as proc:
+    with subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.PIPE, stdout=output, bufsize=0) as proc:
         try:
             if listener:
                 stream, _ = listener.accept()
@@ -141,6 +151,8 @@ def run(argv, work, count, idle_ms, listener, wrap_test, trace_count):
                     request(writer, reader, "P")
             keys = list(CASES)
             for i in range(count + WARMUP):
+                if mode and i == WARMUP:
+                    begin = task_times(proc.pid)
                 for key in keys:
                     if idle_ms:
                         time.sleep(idle_ms / 1000)
@@ -148,6 +160,13 @@ def run(argv, work, count, idle_ms, listener, wrap_test, trace_count):
                     if i >= WARMUP:
                         samples[CASES[key][0]].append((wall, guest))
                 keys = keys[1:] + keys[:1]
+            usage = None
+            if mode:
+                end = task_times(proc.pid)
+                if begin.keys() != end.keys() or not end:
+                    raise RuntimeError("thread set changed during timing")
+                total_ns = sum(end[t] - begin[t] for t in end)
+                usage = dict(threads=len(end), scheduled_ns=total_ns)
             os.write(writer.fileno(), b"Q")
             proc.communicate(timeout=10)
             if proc.returncode:
@@ -157,7 +176,7 @@ def run(argv, work, count, idle_ms, listener, wrap_test, trace_count):
                 stream.close()
             if proc.poll() is None:
                 proc.kill()
-    return samples, round(idle_percent, 2), boot_ms, pss, trace
+    return samples, round(idle_percent, 2), boot_ms, pss, trace, usage
 
 
 def summarize(values):
@@ -187,7 +206,11 @@ def main():
     parser.add_argument("--vmm-cpu", type=int, help="pin each VMM process with taskset")
     parser.add_argument("--idle-ms", type=int, default=0, help="delay before each timed request")
     parser.add_argument("--raw", type=Path, help="save per-boot pairs [wall_ns, guest_ns]")
+    parser.add_argument("--compare-notify", action="store_true",
+                        help="rotate signal, irqfd and eventfd modes with Firecracker on vsock")
     args = parser.parse_args()
+    if args.compare_notify and args.transport != "vsock":
+        parser.error("--compare-notify requires --transport vsock")
     if args.worker:
         CASES["W"] = ("worker_echo", b"hello\n")
     if args.disk and args.transport != "vsock":
@@ -238,6 +261,14 @@ def main():
             (work / "init.cpio").symlink_to(paths["init.cpio"])
         (work / "boot.json").write_text(json.dumps(config))
         names = [name for name in ("bloodboxer", "firecracker", "baseline") if name in paths]
+        modes = {}
+        if args.compare_notify:
+            modes = {name: "signal" for name in names}
+            for variant in ("irqfd", "eventfd"):
+                paths[variant] = paths["bloodboxer"]
+                modes[variant] = variant
+                names.append(variant)
+        usage = {name: [] for name in names}
         samples = {name: [] for name in names}
         traces = {name: [] for name in names}
         idle_cpu = {name: [] for name in names}
@@ -257,8 +288,10 @@ def main():
                 argv = [paths[name], *flags]
                 if args.vmm_cpu is not None:
                     argv = ["taskset", "-c", str(args.vmm_cpu), *argv]
-                batch, cpu, boot, pss, trace = run(argv, work, args.count, args.idle_ms,
-                                 listener if vsock else None, args.wrap_test, args.trace_pings)
+                batch, cpu, boot, pss, trace, stats = run(argv, work, args.count, args.idle_ms,
+                                 listener if vsock else None, args.wrap_test, args.trace_pings, modes.get(name))
+                if stats:
+                    usage[name].append(stats)
                 if trace:
                     traces[name].append(trace)
                 if vsock:
@@ -289,6 +322,8 @@ def main():
         "disk": args.disk, "wrap_test": args.wrap_test, "transport": args.transport, "vmm_cpu": args.vmm_cpu,
         "idle_ms": args.idle_ms, "boots": args.boots, "count_per_boot": args.count, "warmup_per_boot": WARMUP,
         "sha256": {k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in paths.items()},
+        **({"notification_modes": {**modes, "firecracker": "reference"},
+            "blood_threads": os.getenv("BLOOD_THREADS"), "task_usage": usage} if modes else {}),
         **({"ping_traces": traces} if args.trace_pings else {}),
         "idle_cpu_percent_per_boot": idle_cpu,
         "launch_to_ready_ms": ready_ms, "idle_pss_kib": pss_kib,

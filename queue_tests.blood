@@ -343,3 +343,24 @@ test "IRQ4 stays high until the last enabled source is acknowledged" {
         assert serial_byte(mut rx, 0, 0) == 256
     }
 }
+
+test "a worker keeps refill kicks enabled through credit stalls and reset" {
+    let mem = Vec.filled<u8>(1024, 0)
+    entry(mut mem, 0, 512, 64, 2, 0)
+    mem.put_u16_le(130, 1)
+    let v = new_vsock()
+    v.concurrent = true
+    v.bus.status = 15
+    v.bus.rings[0] = test_queue()
+    v.peer = 9000
+    v.readable = true
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        let flags: [u8; 2] = [1, 1]
+        assert checked_vsock(mut v) && v.readable && !v.bus.irq
+        assert GuestMemory.read(256, mut flags) && flags[0] == 0
+        v.space = 1
+        assert checked_vsock(mut v) && v.sent == 1 && v.bus.irq
+        assert socket_write(mut v, 0x64, 1) && !v.bus.irq
+        assert socket_write(mut v, 0x70, 0) && v.concurrent && !v.readable
+    }
+}

@@ -95,7 +95,7 @@ priv fn low_memory(cmd: [u8], initrd: u64, length: u64) -> Option<Vec<u8>> {
     .Some(move mem)
 }
 
-priv fn load_linux(ram: u64, args: Vec<str>, net: bool) -> Option<u64> needs { Kvm } {
+priv fn load_linux(ram: u64, args: Vec<str>, net: bool) -> Option<u64> needs { Kvm, HostIo } {
     // Read only ELF metadata into Blood. After validation, pread the payloads
     // directly into fresh guest memory without staging a second kernel image.
     let size: u64 = 0
@@ -120,14 +120,14 @@ priv fn load_linux(ram: u64, args: Vec<str>, net: bool) -> Option<u64> needs { K
     if disk || net || args.len() == 5 {
         low.put_u64_le(PARAMS + 0x70, RSDP)
         let tables = device_tables(args.len() == 5, disk, net)
-        if Kvm.load(ram, LINUX_RAM, RSDP, tables) < 0 { return .None }
+        if HostIo.load(ram, LINUX_RAM, RSDP, tables) < 0 { return .None }
     }
-    if Kvm.load(ram, LINUX_RAM, 0, low) < 0 || (!disk && Kvm.disk_io(init, ram, LINUX_RAM, address, length, 0, 0) < 0) {
+    if HostIo.load(ram, LINUX_RAM, 0, low) < 0 || (!disk && HostIo.disk_io(init, ram, LINUX_RAM, address, length, 0, 0) < 0) {
         return .None
     }
     for s in kernel.segments {
         // The untouched tail of a new anonymous mapping is already zero (BSS).
-        if Kvm.disk_io(fd, ram, LINUX_RAM, s.address, s.length, s.offset, 0) < 0 {
+        if HostIo.disk_io(fd, ram, LINUX_RAM, s.address, s.length, s.offset, 0) < 0 {
             return .None
         }
     }
@@ -184,7 +184,7 @@ priv fn controller_read(mut ctl: Controller, port: u16) -> u8 {
     ctl.response
 }
 
-priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: u64, fd: i32, socket: bool, devices: DevicesV1, net: bool) -> u8 needs { Kvm, GuestMemory, DeviceIo, std.sys.Stdio } {
+priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: u64, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
     let bytes: u64 = 0
     if fd >= 0 && Kvm.disk_size(fd, mut bytes) < 0 { return 1 }
     let disk = Disk { bus: transport(1, BLOCK_FEATURES), fd, sectors: bytes / 512, generation: 0 }
@@ -213,9 +213,13 @@ priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: u64,
                         if Kvm.ack(-16) < 0 { return error("pause busy", -32) }
                         continue
                     }
-                    if fd >= 0 && Kvm.disk_sync(fd) < 0 { return error("pause disk sync", -5) }
+                    if fd >= 0 && HostIo.disk_sync(fd) < 0 { return error("pause disk sync", -5) }
                     save_devices(regs, ctl, disk, mut state)
-                    let result = paused_vm(cpu, ram, state, stdin && !socket && !net)
+                    // Hold the device lock through the pause acknowledgement
+                    // and resume. The worker cannot DMA while the guest sleeps.
+                    let result = if route.worker {
+                        shared.with { mut _device => paused_vm(cpu, ram, state, false) }
+                    } else { paused_vm(cpu, ram, state, stdin && !socket && !net) }
                     if result < 0 { return error("control", result) }
                 },
                 .Input => {
@@ -226,7 +230,10 @@ priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: u64,
                         let after = serial_level(regs, rx)
                         if before != after && Kvm.irq(vm, 4, after) < 0 { return error("serial IRQ", -5) }
                     }
-                    if socket && !socket_exit(mut vsock, vm, area, .None) { return error("vsock receive", -5) }
+                    // In worker mode the socket is polled, so SIGIO is
+                    // reserved for a failed worker interrupting KVM_RUN.
+                    if route.worker { return error("vsock worker", -5) }
+                    if socket && !socket_exit(mut vsock, vm, area, route, .None) { return error("vsock receive", -5) }
                 },
                 .Tap => {
                     if net && !net_exit(mut nic, vm, area, .None) { return error("TAP receive", -5) }
@@ -251,7 +258,9 @@ priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: u64,
             let .Some(target) = mmio_target(addr) else { return error("invalid MMIO", -22) }
             let io = Mmio { reg: addr % 4096, value, write: write != 0 }
             let ok = match target {
-                .Socket => socket && socket_exit(mut vsock, vm, area, .Some(io)),
+                .Socket => if route.worker {
+                    shared.with { mut device => socket_exit(mut device, vm, area, route, .Some(io)) }
+                } else { socket && socket_exit(mut vsock, vm, area, route, .Some(io)) },
                 .Network => net && net_exit(mut nic, vm, area, .Some(io)),
                 .Disk => fd >= 0 && disk_exit(mut disk, vm, area, .Some(io)),
             }

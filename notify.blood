@@ -1,0 +1,66 @@
+namespace bloodboxer
+
+@derive(Copy)
+priv enum NotifyMode { Signal, Irqfd, Eventfd }
+
+priv fn notify_mode(name: str) -> Option<NotifyMode> {
+    if name == "signal" { return .Some(.Signal) }
+    if name == "irqfd" { return .Some(.Irqfd) }
+    if name == "eventfd" { return .Some(.Eventfd) }
+    .None
+}
+
+@derive(Copy)
+priv struct Route { irq: i32, worker: bool }
+
+// ACPI IRQNoFlags describes an edge-triggered IRQ. Only a transition
+// from clear to pending sends a pulse. MMIO acknowledgement rearms it.
+priv fn notify_irq(fd: i32, before: bool, after: bool) -> bool needs { HostIo } {
+    before || !after || HostIo.signal(fd) == 0
+}
+
+priv fn handle_ready(mut device: Vsock, input: bool, tx: bool, irq: i32) -> bool needs { GuestMemory, DeviceIo, HostIo } {
+    let before = device.bus.irq
+    if input { device.readable = true }
+    pump(mut device, tx) && notify_irq(irq, before, device.bus.irq)
+}
+
+// Edge-triggered stream readiness persists in Vsock until EAGAIN. The
+// TX eventfd is a counter, not a descriptor count. One read consumes
+// coalesced kicks and pump drains the ring. The stop event always wins.
+priv fn wait_socket(mut p: std.sys.Poller, shared: std.sync.Mutex<Vsock>, stream: i32, kick: i32, stop: i32, irq: i32) -> bool needs { std.sys.Poll, GuestMemory, DeviceIo, HostIo } fails { std.sys.IoError } {
+    let read = std.sys.Interest.of(.Readable)
+    std.sys.Poll.register(mut p, stop, std.sys.Token { raw: 1 }, read)?
+    std.sys.Poll.register(mut p, kick, std.sys.Token { raw: 2 }, read)?
+    std.sys.Poll.register(mut p, stream, std.sys.Token { raw: 3 }, read.with(.Edge))?
+    let ready: Vec<std.sys.PollEvent> = Vec.with_capacity(4)
+    loop {
+        let n = std.sys.Poll.wait(mut p, mut ready, .None)?
+        let input = false
+        let tx = false
+        for i in 0..n {
+            let token = ready[i].token.raw
+            if token == 1 { return true }
+            if token == 2 { tx = true }
+            if token == 3 { input = true }
+        }
+        if !input && !tx { continue }
+        if tx && HostIo.consume(kick) < 0 { return false }
+        let ok = shared.with { mut device => handle_ready(mut device, input, tx, irq) }
+        if !ok { return false }
+    }
+}
+
+priv fn poll_socket(shared: std.sync.Mutex<Vsock>, stream: i32, kick: i32, stop: i32, irq: i32) -> bool needs { std.sys.Poll, GuestMemory, DeviceIo, HostIo } {
+    let p = std.sys.Poll.open() catch { std.sys.IoError { .. } => return false }
+    let ok = wait_socket(mut p, shared, stream, kick, stop, irq) catch { std.sys.IoError { .. } => false }
+    std.sys.Poll.close(mut p) catch { std.sys.IoError { .. } => return false }
+    ok
+}
+
+test "notify modes are explicit and unknown settings fail closed" {
+    assert notify_mode("signal") is .Some(.Signal)
+    assert notify_mode("irqfd") is .Some(.Irqfd)
+    assert notify_mode("eventfd") is .Some(.Eventfd)
+    assert notify_mode("typo") is .None
+}

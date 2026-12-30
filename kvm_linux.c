@@ -8,6 +8,7 @@
 #include <linux/if.h>
 #include <linux/if_tun.h>
 #include <stdlib.h>
+#include <sys/eventfd.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <limits.h>
@@ -253,7 +254,7 @@ int bb_stdin_open(int cpu) {
     return fd < 0 ? -errno : async_input(fd);
 }
 
-int bb_stream_open(int cpu, const uint8_t *path, size_t len) {
+int bb_stream_open(int cpu, int asynchronous, const uint8_t *path, size_t len) {
     struct sockaddr_un addr = { .sun_family = AF_UNIX };
     if (!len || len >= sizeof addr.sun_path || memchr(path, 0, len)) return -EINVAL;
     memcpy(addr.sun_path, path, len);
@@ -266,7 +267,33 @@ int bb_stream_open(int cpu, const uint8_t *path, size_t len) {
         close(stream);
         return -err;
     }
-    return async_input(stream);
+    return asynchronous ? stream : async_input(stream);
+}
+
+int bb_event(void) { return result(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)); }
+int bb_signal_event(int fd) { return result(eventfd_write(fd, 1)); }
+int bb_consume_event(int fd) {
+    eventfd_t count;
+    return result(eventfd_read(fd, &count));
+}
+
+int bb_worker_thread(void) { return gettid() != getpid(); }
+
+void bb_worker_failed(void) {
+    // Only the main thread unblocks SIGIO, during KVM_RUN.
+    kill(getpid(), SIGIO);
+}
+
+int bb_irqfd(int vm, int fd, uint32_t line, int remove) {
+    struct kvm_irqfd op = { .fd = fd, .gsi = line,
+        .flags = remove ? KVM_IRQFD_FLAG_DEASSIGN : 0 };
+    return result(ioctl(vm, KVM_IRQFD, &op));
+}
+
+int bb_ioeventfd(int vm, int fd, uint64_t address, uint32_t queue, int remove) {
+    struct kvm_ioeventfd op = { .fd = fd, .addr = address, .len = 4, .datamatch = queue,
+        .flags = KVM_IOEVENTFD_FLAG_DATAMATCH | (remove ? KVM_IOEVENTFD_FLAG_DEASSIGN : 0) };
+    return result(ioctl(vm, KVM_IOEVENTFD, &op));
 }
 
 int bb_stream_send(int stream, const uint8_t *data, size_t len) {
@@ -396,7 +423,7 @@ int bb_irq(int vm, uint32_t irq, uint32_t level) {
     return result(ioctl(vm, KVM_IRQ_LINE, &line));
 }
 
-// The single vCPU owns the split rings. Only bounded copies cross the ABI.
+// Never retain guest pointers across ABI calls, including on the I/O task.
 int bb_fetch(uint64_t ram, uint64_t size, uint64_t offset, uint8_t *dst, size_t len) {
     if (offset > size || len > size - offset) return -EOVERFLOW;
     memcpy(dst, (uint8_t *)ram + offset, len);

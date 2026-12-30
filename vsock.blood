@@ -7,11 +7,11 @@ priv const GUEST_CID: u32 = 3
 
 priv struct Vsock {
     bus: Transport,
-    readable: bool, connected_once: bool, peer: u32, sent: u32, received: u32, space: u32, reply: u16,
+    concurrent: bool, readable: bool, connected_once: bool, peer: u32, sent: u32, received: u32, space: u32, reply: u16,
 }
 
 priv fn new_vsock() -> Vsock {
-    Vsock { bus: transport(3, 0), readable: false, connected_once: false, peer: 0, sent: 0, received: 0, space: 0, reply: 0 }
+    Vsock { bus: transport(3, 0), concurrent: false, readable: false, connected_once: false, peer: 0, sent: 0, received: 0, space: 0, reply: 0 }
 }
 
 priv fn accept_packet(mut v: Vsock, p: [u8]) -> bool needs { DeviceIo } {
@@ -49,7 +49,7 @@ priv fn accept_packet(mut v: Vsock, p: [u8]) -> bool needs { DeviceIo } {
 
 // Linux can post less than a page of writable space after the header.
 // Bound recv before consuming bytes from the non-seekable host stream.
-// The vCPU stays stopped until transfer completes, so the chain is stable.
+// Posted chains must stay stable. The second walk checks bounds again.
 priv fn rx_payload_limit(q: Ring, first: u32) -> u64 needs { GuestMemory } {
     let index = first
     let bytes: u64 = 0
@@ -110,10 +110,12 @@ priv fn send_replies(mut v: Vsock, mut packet: [u8]) -> bool needs { GuestMemory
         if op == 3 { v.peer = 0; break }
     }
     // VRING_USED_F_NO_NOTIFY suppresses redundant guest refill exits.
-    // With one stopped vCPU the producer cannot race us while we rearm.
+    // Only the synchronous path can rearm while the producer is stopped.
     // Always rearm on an empty queue, including a full batch drain.
     let flags: [u8; 2] = [0; 2]
-    if !refill { flags[0] = 1 }
+    // Never suppress RX refills when the guest can post a buffer during
+    // a drain. This trades a few kicks for a race-free rearm.
+    if !refill && !v.concurrent { flags[0] = 1 }
     if !GuestMemory.write(rx.used, flags) { return false }
     v.bus.rings[0] = rx
     true
@@ -142,15 +144,17 @@ priv fn pump(mut v: Vsock, tx_kick: bool) -> bool needs { GuestMemory, DeviceIo 
 
 priv fn socket_write(mut v: Vsock, reg: u64, value: u32) -> bool {
     if reg == 0x70 && value == 0 {
+        let concurrent = v.concurrent
         let used = v.connected_once
         v = new_vsock()
+        v.concurrent = concurrent
         v.connected_once = used
         return true
     }
     write_mmio(mut v.bus, reg, value)
 }
 
-priv fn socket_exit(mut v: Vsock, vm: i32, area: u64, request: Option<Mmio>) -> bool needs { Kvm, GuestMemory, DeviceIo, std.sys.Stdio } {
+priv fn socket_exit(mut v: Vsock, vm: i32, area: u64, route: Route, request: Option<Mmio>) -> bool needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
     let asserted = v.bus.irq
     if request is .Some(io) {
         let reg = io.reg
@@ -168,6 +172,7 @@ priv fn socket_exit(mut v: Vsock, vm: i32, area: u64, request: Option<Mmio>) -> 
         v.readable = true
         if !pump(mut v, false) { return false }
     }
+    if route.irq >= 0 { return notify_irq(route.irq, asserted, v.bus.irq) }
     if asserted != v.bus.irq {
         return Kvm.irq(vm, SOCKET_IRQ, if v.bus.irq { 1 } else { 0 }) >= 0
     }

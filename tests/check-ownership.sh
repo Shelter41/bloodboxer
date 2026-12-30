@@ -22,6 +22,10 @@ for owner in device memory machine processor run_page disk_owner socket_owner in
     reject "/defer .*move $owner)/d" linear_not_consumed
     reject "/defer .*move $owner)/p" use_after_move
 done
+for owner in line tx quit; do
+    reject "/defer close_handle(move $owner)/d" linear_not_consumed device_io.blood
+    reject "/defer close_handle(move $owner)/p" use_after_move device_io.blood
+done
 for owner in meta backing; do
     for pattern in "defer close_handle(move $owner)" "finish_file(move $owner,"; do
         reject "/$pattern/d" linear_not_consumed snapshot.blood

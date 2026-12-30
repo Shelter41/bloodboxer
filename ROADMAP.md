@@ -31,7 +31,9 @@ should run independently against the same test fixtures.
 9. [x] Put client deadlines, acknowledgement handling and failed launch
    recovery in [the Blood supervisor](api.blood).
 10. [x] Extend linear cleanup checks to disk, TAP, vsock and serial descriptors.
-11. [ ] Compare asynchronous device notifications with the current signal path.
+11. [x] Compare the [Blood polling task](notify.blood) with the signal
+    path and an IRQ-only change. Record [three modes and Firecracker](benchmarks/intel-notify/README.md)
+    under continuous and spaced command traffic.
 12. [ ] Compare a minimal virtual hardware profile with the compatible machine.
 13. [ ] Audit the remaining C boundary and keep VM policy in Blood.
 

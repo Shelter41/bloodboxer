@@ -1,18 +1,18 @@
 namespace bloodboxer
 
-// Install both layers once per VM. Queue code sees guest offsets only.
+// Install both layers once per task. Queue code sees guest offsets only.
 // The live layer keeps the existing checked copies at the Linux boundary.
 priv service GuestMemory {
     fn read(addr: u64, mut dst: [u8]) -> bool
     fn write(addr: u64, src: [u8]) -> bool
 }
 
-priv layer GuestMemory.Live(ram: u64): GuestMemory needs { Kvm } {
+priv layer GuestMemory.Live(ram: u64): GuestMemory needs { HostIo } {
     fn read(addr: u64, mut dst: [u8]) -> bool {
-        Kvm.fetch(ram, LINUX_RAM, addr, mut dst) == 0
+        HostIo.fetch(ram, LINUX_RAM, addr, mut dst) == 0
     }
     fn write(addr: u64, src: [u8]) -> bool {
-        Kvm.load(ram, LINUX_RAM, addr, src) == 0
+        HostIo.load(ram, LINUX_RAM, addr, src) == 0
     }
 }
 
@@ -28,20 +28,62 @@ priv service DeviceIo {
     fn tap_write(data: [u8]) -> i32
 }
 
-priv layer DeviceIo.Live(ram: u64, input: i32, stream: i32, tap: i32): DeviceIo needs { Kvm } {
-    fn disk_sync(fd: i32) -> i32 { Kvm.disk_sync(fd) }
+priv layer DeviceIo.Live(ram: u64, input: i32, stream: i32, tap: i32): DeviceIo needs { HostIo } {
+    fn disk_sync(fd: i32) -> i32 { HostIo.disk_sync(fd) }
     fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32 {
-        Kvm.disk_io(fd, ram, LINUX_RAM, addr, length, offset, writing)
+        HostIo.disk_io(fd, ram, LINUX_RAM, addr, length, offset, writing)
     }
-    fn serial_recv(mut data: [u8]) -> i32 { Kvm.read_ready(input, mut data) }
-    fn stream_recv(mut data: [u8]) -> i32 { Kvm.stream_recv(stream, mut data) }
-    fn stream_send(data: [u8]) -> i32 { Kvm.stream_send(stream, data) }
-    fn tap_read(mut data: [u8]) -> i32 { Kvm.read_ready(tap, mut data) }
-    fn tap_write(data: [u8]) -> i32 { Kvm.tap_write(tap, data) }
+    fn serial_recv(mut data: [u8]) -> i32 { HostIo.read_ready(input, mut data) }
+    fn stream_recv(mut data: [u8]) -> i32 { HostIo.stream_recv(stream, mut data) }
+    fn stream_send(data: [u8]) -> i32 { HostIo.stream_send(stream, data) }
+    fn tap_read(mut data: [u8]) -> i32 { HostIo.read_ready(tap, mut data) }
+    fn tap_write(data: [u8]) -> i32 { HostIo.tap_write(tap, data) }
 }
 
-priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: u64, fd: i32, stream: i32, devices: DevicesV1, tap: i32) -> u8 needs { Kvm, std.sys.Stdio } {
+priv fn socket_worker(shared: std.sync.Mutex<Vsock>, ram: u64, stream: i32, kick: i32, stop: i32, irq: i32) -> bool needs { std.sys.Poll, HostIo } {
+    provide { GuestMemory.Live(ram), DeviceIo.Live(ram, -1, stream, -1) } {
+        // Never enter a blocking poll on an inline fallback task.
+        let ok = HostIo.worker_thread() != 0 && poll_socket(shared, stream, kick, stop, irq)
+        if !ok { HostIo.worker_failed() }
+        ok
+    }
+}
+
+priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: u64, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
+    let socket = new_vsock()
+    socket.concurrent = mode is .Eventfd
+    let shared = std.sync.Mutex.new(move socket)
+    defer { let _ = std.sync.Mutex.into_inner(move shared) }
     provide { GuestMemory.Live(ram), DeviceIo.Live(ram, stdin, stream, tap) } {
-        run_loop(vm, cpu, area, size, stdin >= 0, ram, fd, stream >= 0, devices, tap >= 0)
+        if mode is .Signal {
+            return run_loop(vm, cpu, area, size, stdin >= 0, ram, fd, stream >= 0, devices, tap >= 0, Route { irq: -1, worker: false }, shared)
+        }
+        let line = own_file(Kvm.event()) catch { e => return error("IRQ eventfd", e.rc) }
+        defer close_handle(move line)
+        let irq = line.fd
+        let rc = Kvm.irqfd(vm, irq, SOCKET_IRQ, 0)
+        if rc < 0 { return error("KVM_IRQFD", rc) }
+        defer { let _ = Kvm.irqfd(vm, irq, SOCKET_IRQ, 1) }
+        if mode is .Irqfd {
+            return run_loop(vm, cpu, area, size, false, ram, fd, true, devices, tap >= 0, Route { irq, worker: false }, shared)
+        }
+        if std.tasks.Tasks.width() < 2 { return error("eventfd requires two task slots", -22) }
+        let tx = own_file(Kvm.event()) catch { e => return error("TX eventfd", e.rc) }
+        defer close_handle(move tx)
+        let quit = own_file(Kvm.event()) catch { e => return error("stop eventfd", e.rc) }
+        defer close_handle(move quit)
+        let kick = tx.fd
+        let stop = quit.fd
+        // Match only queue 1. RX refills and device control stay on MMIO.
+        rc = Kvm.ioeventfd(vm, kick, SOCKET_MMIO + 0x50, 1, 0)
+        if rc < 0 { return error("KVM_IOEVENTFD", rc) }
+        defer { let _ = Kvm.ioeventfd(vm, kick, SOCKET_MMIO + 0x50, 1, 1) }
+        scope {
+            let worker = fork { socket_worker(shared, ram, stream, kick, stop, irq) }
+            let status = run_loop(vm, cpu, area, size, false, ram, fd, true, devices, tap >= 0, Route { irq, worker: true }, shared)
+            let _ = HostIo.signal(stop)
+            let ok = worker.join_ok()
+            if ok { status } else { 1u8 }
+        }
     }
 }

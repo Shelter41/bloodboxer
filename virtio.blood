@@ -1,7 +1,7 @@
 namespace bloodboxer
 
 // Virtio 1.x MMIO, split rings, no indirect descriptors or EVENT_IDX.
-// Only one vCPU touches memory and it is stopped for the whole transaction.
+// Async vsock requires the guest to leave posted chains alone until completion.
 priv const RING_MAX: u32 = 128
 
 @derive(Copy)
