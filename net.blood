@@ -57,7 +57,7 @@ priv fn net_exit(mut bus: Transport, vm: i32, area: u64, request: Option<Mmio>) 
 }
 
 test "network identity and bounded Ethernet without offloads" {
-    assert read_mmio(transport(2, 0), 8) == 1
+    assert read_mmio(transport(2, 0, DEFAULT_RAM), 8) == 1
     let packet = Vec.filled<u8>(NET_HEADER + NET_MAX + 1, 0)
     assert !valid_tx(packet)
     assert valid_tx(packet[0..26])

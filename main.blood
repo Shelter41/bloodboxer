@@ -71,7 +71,7 @@ extern service Kvm {
     fn reply(area: u64, value: u8) = "bb_reply"
     fn create_cpu(vm: i32) -> i32 = "bb_cpu"
     fn map_ram(size: u64, thp: i32, mut address: u64) -> i32 = "bb_map_ram"
-    fn register_ram(vm: i32, address: u64, size: u64) -> i32 = "bb_register"
+    fn register_ram(vm: i32, slot: u32, gpa: u64, address: u64, size: u64) -> i32 = "bb_register"
     fn map_run(cpu: i32, size: u64, mut address: u64) -> i32 = "bb_map_run"
     fn set_cs(cpu: i32, selector: u16, base: u64) -> i32 = "bb_set_cs"
     fn set_regs(cpu: i32, ip: u64, flags: u64) -> i32 = "bb_set_regs"
@@ -130,7 +130,11 @@ priv fn execute(cpu: i32, area: u64, size: u64, expected: [u8]) -> u8 needs { Kv
 priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
     // Close the VM before releasing RAM registered with it, including on errors.
     let linux_guest = args[0] != "hello"
-    let capacity = if linux_guest { LINUX_RAM } else { RAM_BYTES }
+    let capacity = if linux_guest && args[0] != "restore" {
+        let requested = std.os.env("BLOODBOXER_MEMORY_MIB") ?? "256"
+        let .Some(mib) = memory_mib(requested) else { return error("invalid BLOODBOXER_MEMORY_MIB", -22) }
+        mib * MIB
+    } else { RAM_BYTES }
     let fd = device.fd
     // Opt in per process. Promoting sparsely touched RAM can increase the
     // resident footprint substantially, especially on a host running many VMs.
@@ -147,14 +151,14 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         e => return error("map guest RAM", e.rc),
     }
     defer release_mapping(move memory)
-    let ram = memory.address
+    let ram = Ram { base: memory.address, bytes: memory.size }
     let machine = create_machine(device) catch { e => return error("KVM_CREATE_VM", e.rc) }
     defer close_machine(move machine)
     let vm = machine.fd
     // Reserve three pages outside RAM for Intel real-mode emulation.
     let rc = Kvm.set_tss(vm, 0xfffbd000)
     if rc < 0 { return error("KVM_SET_TSS_ADDR", rc) }
-    rc = Kvm.register_ram(vm, ram, capacity)
+    rc = register_memory(vm, ram)
     if rc < 0 { return error("KVM_SET_USER_MEMORY_REGION", rc) }
     let entry = if linux_guest {
         rc = Kvm.irqchip(vm)
@@ -169,7 +173,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         }
     } else {
         let code = payload(GREETING)
-        rc = HostIo.load(ram, capacity, ENTRY, code)
+        rc = HostIo.load(ram.base, capacity, ENTRY, code)
         if rc < 0 { return error("load guest", rc) }
         ENTRY
     }
@@ -192,7 +196,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         if rc < 0 { return error("prepare control or restore", rc) }
         let devices = if restore {
             let start = Kvm.device_offset()
-            decode_devices(image[start..start + DEVICE_BYTES]) ?? return error("snapshot devices", -22)
+            decode_devices(image[start..start + DEVICE_BYTES], ram.bytes) ?? return error("snapshot devices", -22)
         }
             else { reset_devices() }
         if restore && (devices.block is .Some(_)) != block { return error("snapshot disk mismatch", -22) }
@@ -228,7 +232,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     execute(cpu, area, size, GREETING)
 }
 
-priv fn run_devices(vm: i32, cpu: i32, area: u64, size: u64, ram: u64, disk: i32, args: Vec<str>, devices: DevicesV1, net: i32, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+priv fn run_devices(vm: i32, cpu: i32, area: u64, size: u64, ram: Ram, disk: i32, args: Vec<str>, devices: DevicesV1, net: i32, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
     if args.len() == 5 {
         let path = "${args[4]}_5000"
         let .Some(mode) = notify_mode(std.os.env("BLOODBOXER_VSOCK") ?? "signal") else {

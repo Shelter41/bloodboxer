@@ -24,11 +24,11 @@ def expect(stream, expected):
         expected = expected[len(data):]
 
 
-def serial(binary, kernel, reference):
+def serial(binary, kernel, reference, mib):
     with tempfile.TemporaryDirectory() as tmp:
         sock = Path(tmp) / "api"
         with snapshot["supervisor"](binary, sock, firecracker=reference) as p:
-            api(sock, "/machine-config", dict(vcpu_count=1, mem_size_mib=256))
+            api(sock, "/machine-config", dict(vcpu_count=1, mem_size_mib=mib))
             api(sock, "/boot-source", dict(kernel_image_path=str(kernel),
                 initrd_path=str(ROOT / "commands.cpio"),
                 boot_args=(ROOT / "tests/command-cmdline").read_text().strip()))
@@ -47,7 +47,7 @@ def serial(binary, kernel, reference):
     print(binary.name, "passed serial bursts across six pause/resume cycles")
 
 
-def exercise(binary, kernel, reference, mode=None, machine=None):
+def exercise(binary, kernel, reference, mib, mode=None, machine=None):
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:
         base = Path(tmp)
         sock = base / "api"
@@ -57,6 +57,7 @@ def exercise(binary, kernel, reference, mode=None, machine=None):
         listener.settimeout(10)
         config = json.loads((ROOT / "tests/reference-boot.json").read_text())
         line = (ROOT / "tests/command-cmdline").read_text().strip()
+        config["machine-config"]["mem_size_mib"] = mib
         config["boot-source"].update(kernel_image_path=str(kernel), initrd_path=str(ROOT / "commands.cpio"),
                                      boot_args=line + " -- vsock")
         config["vsock"] = dict(guest_cid=3, uds_path=str(uds))
@@ -144,19 +145,23 @@ def main():
                         help="also exercise both experimental Bloodboxer modes and worker errors")
     parser.add_argument("--compare-machine", action="store_true",
                         help="exercise the headless vsock profile and reject a serial-only boot")
+    parser.add_argument("--memory-mib", type=int, default=256)
     args = parser.parse_args()
+    if not 256 <= args.memory_mib <= 16384:
+        parser.error("--memory-mib must be between 256 and 16384")
+    os.environ["BLOODBOXER_MEMORY_MIB"] = str(args.memory_mib)
     kernel = args.kernel.resolve(strict=True)
     for binary, reference in ((args.binary, False), (args.firecracker, True)):
         path = binary.resolve(strict=True)
-        serial(path, kernel, reference)
+        serial(path, kernel, reference, args.memory_mib)
         if args.compare_notify and not reference:
             for mode in ("signal", "irqfd", "eventfd"):
-                exercise(path, kernel, reference, mode)
+                exercise(path, kernel, reference, args.memory_mib, mode)
             worker_errors(path, kernel)
         else:
-            exercise(path, kernel, reference)
+            exercise(path, kernel, reference, args.memory_mib)
         if args.compare_machine and not reference:
-            exercise(path, kernel, False, machine="minimal")
+            exercise(path, kernel, False, args.memory_mib, machine="minimal")
             bad = subprocess.run([path, "linux", kernel, ROOT / "commands.cpio", "quiet"],
                                  env=dict(os.environ, BLOODBOXER_MACHINE="minimal"),
                                  stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5)

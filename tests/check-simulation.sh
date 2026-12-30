@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 sim=$1
-unset BB_TEST_FAULT
+unset BB_TEST_FAULT BLOODBOXER_MEMORY_MIB
 timeout 10 "$sim" probe
 test "$(timeout 10 "$sim" hello)" = "Hello from Bloodboxer!"
 check_failure() {
@@ -27,4 +27,14 @@ for image in tests/no-fifo.patch /dev/null; do
     test "$status" = 1
     printf '%s\n' "$diagnostic" | grep -F "could not prepare Linux boot memory"
 done
+for invalid in 0 255 16385 512M -1; do
+    status=0
+    diagnostic=$(BLOODBOXER_MEMORY_MIB="$invalid" timeout 10 "$sim" linux tests/no-fifo.patch tests/cmdline quiet 2>&1) || status=$?
+    test "$status" = 1
+    printf '%s\n' "$diagnostic" | grep -F "invalid BLOODBOXER_MEMORY_MIB"
+done
+status=0
+diagnostic=$(BLOODBOXER_MEMORY_MIB=3073 BB_TEST_FAULT=high-slot timeout 10 "$sim" linux tests/no-fifo.patch tests/cmdline quiet 2>&1) || status=$?
+test "$status" = 1
+printf '%s\n' "$diagnostic" | grep -F "KVM_SET_USER_MEMORY_REGION failed"
 echo "Simulated KVM checks passed"

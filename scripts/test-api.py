@@ -67,7 +67,12 @@ def main():
                 for body in (b'{}extra', b'{"vcpu_count":1,"vcpu_count":2,"mem_size_mib":256}',
                              b'{"vcpu_count":true,"mem_size_mib":256}', b'{"a":"\\xff"}'):
                     exchange(sock, [b"PUT /machine-config HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % len(body), body], 400)
-                call("/machine-config", dict(vcpu_count=1, mem_size_mib=256, huge_pages="Transparent"))
+                for mib in (256, 1025, 3072, 3073, 16384):
+                    call("/machine-config", dict(vcpu_count=1, mem_size_mib=mib, huge_pages="Transparent"))
+                    check(call("/machine-config", expected=200)["mem_size_mib"] == mib, "RAM round trip")
+                for mib in (0, 255, 16385, -1, 512.5, "512", None, True):
+                    call("/machine-config", dict(vcpu_count=1, mem_size_mib=mib), 400)
+                check(call("/machine-config", expected=200)["mem_size_mib"] == 16384, "partial RAM update")
                 call("/machine-config", dict(vcpu_count=1, mem_size_mib=256, huge_pages="bad"), 400)
                 check(call("/machine-config", expected=200)["huge_pages"] == "Transparent", "partial update")
                 metadata = {"unicode": "⚡", "nested": [False, {}, 123], "large": "a" * 32000}

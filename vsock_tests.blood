@@ -2,31 +2,31 @@ namespace bloodboxer
 
 test "only modern split queues with aligned, separate, in-RAM ranges become ready" {
     let q = empty_ring()
-    assert !valid_ring(q)
+    assert !valid_ring(q, DEFAULT_RAM)
     q.desc = 4096
     q.avail = 8192
     q.used = 12288
     q.count = 128
-    assert valid_ring(q)
+    assert valid_ring(q, DEFAULT_RAM)
     q.used = q.avail
-    assert !valid_ring(q)
-    q.used = LINUX_RAM - 12
-    assert !valid_ring(q)
+    assert !valid_ring(q, DEFAULT_RAM)
+    q.used = DEFAULT_RAM - 12
+    assert !valid_ring(q, DEFAULT_RAM)
     q.used = 12288
     q.count = 17
-    assert !valid_ring(q)
+    assert !valid_ring(q, DEFAULT_RAM)
     q.count = 256
-    assert !valid_ring(q)
+    assert !valid_ring(q, DEFAULT_RAM)
     q.count = 8
     q.desc = 4097
-    assert !valid_ring(q)
+    assert !valid_ring(q, DEFAULT_RAM)
     q.desc = 0xfffffffffffffff0
-    assert !valid_ring(q)
-    assert !in_ram(LINUX_RAM, 1)
+    assert !valid_ring(q, DEFAULT_RAM)
+    assert !in_ram(DEFAULT_RAM, 1, DEFAULT_RAM)
 }
 
 test "virtio guest can negotiate VERSION_1 and configure, kick and reset a queue" {
-    let v = new_vsock()
+    let v = new_vsock(DEFAULT_RAM)
     assert read_mmio(v.bus, 8) == 19
     assert !socket_write(mut v, 0x70, 15)
     assert socket_write(mut v, 0x14, 1) && read_mmio(v.bus, 0x10) == 1
@@ -34,7 +34,8 @@ test "virtio guest can negotiate VERSION_1 and configure, kick and reset a queue
     assert socket_write(mut v, 0x70, 11)
     assert !socket_write(mut v, 0x50, 0)
     assert !socket_write(mut v, 0x44, 1)
-    assert !socket_write(mut v, 0x84, 1)
+    assert socket_write(mut v, 0x84, 1)
+    assert socket_write(mut v, 0x84, 0)
     assert socket_write(mut v, 0x38, 128)
     assert socket_write(mut v, 0x80, 4096)
     assert socket_write(mut v, 0x90, 8192)
@@ -53,7 +54,7 @@ test "virtio guest can negotiate VERSION_1 and configure, kick and reset a queue
 }
 
 test "reboot clears outstanding interrupts without recycling a live backend" {
-    let v = new_vsock()
+    let v = new_vsock(DEFAULT_RAM)
     v.connected_once = true
     v.peer = 1234
     v.bus.irq = true
@@ -69,4 +70,23 @@ test "queue indices wrap at 16 bits" {
     assert cursor.wrapping_add(1) == 0
     let available: u16 = 2
     assert available.wrapping_sub(cursor) == 3
+}
+
+test "high ring addresses survive either register order and validate at ready" {
+    let v = new_vsock(MAX_RAM)
+    assert socket_write(mut v, 0x38, 128)
+    assert socket_write(mut v, 0x84, 1)
+    assert socket_write(mut v, 0x80, 4096)
+    assert socket_write(mut v, 0x90, 8192)
+    assert socket_write(mut v, 0x94, 2)
+    assert socket_write(mut v, 0xa0, 12288)
+    assert socket_write(mut v, 0xa4, 5)
+    assert !socket_write(mut v, 0x44, 1)
+    assert socket_write(mut v, 0xa4, 4)
+    assert socket_write(mut v, 0x44, 1)
+    let q = v.bus.rings[0]
+    assert q.desc == HIGH_BASE + 4096 && q.avail == 2 * HIGH_BASE + 8192
+    assert q.used == 4 * HIGH_BASE + 12288
+    assert !valid_ring(q, DEFAULT_RAM)
+    assert socket_write(mut v, 0x70, 0) && v.bus.ram_bytes == MAX_RAM
 }

@@ -17,7 +17,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 
 | Component | Current support |
 | --- | --- |
-| Machine | One x86-64 vCPU and 256 MiB of RAM. Tested on Intel KVM. |
+| Machine | One x86-64 vCPU with [256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Tested on Intel KVM. |
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
@@ -58,15 +58,36 @@ To boot your own kernel and initramfs from the repository root, run
 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/cmdline)"
 ```
 
+Linux boots with 256 MiB by default. Set `BLOODBOXER_MEMORY_MIB=4096`
+for a 4 GiB command-line boot or use `mem_size_mib` in the API. Restores
+use the saved capacity. Live memory growth is still on the roadmap.
+
 See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.
 
 ## Benchmarks
 
-These selected workloads had lower median latency on Bloodboxer than on
-Firecracker v1.19.0. Both VMMs ran on an Intel Core i7-7700 with Linux
-7.1.6, one vCPU, 256 MiB of RAM and a Linux 6.1.155 guest. Bloodboxer
-used its Intel no-PMU profile. Firecracker used its default CPU settings.
+The [memory comparison](benchmarks/intel-memory/README.md) covers six
+sizes from 256 MiB to 16 GiB on one Intel Core i7-7700. At **16 GiB**,
+Bloodboxer saved a mostly idle VM in **84.3% less time**. Firecracker
+restored it faster and led warm commands.
+
+| Median at 16 GiB | Bloodboxer | Firecracker v1.19.0 |
+| --- | ---: | ---: |
+| Launch to disk-backed agent ready | 101.25 ms | 100.19 ms |
+| Warm `/bin/true` over vsock | 375.11 µs | 365.17 µs |
+| First full snapshot | 675.83 ms | 4,304.59 ms |
+| Restore request to first serial reply | 13.23 ms | 10.39 ms |
+
+Both VMMs requested transparent huge pages. The snapshot tests used
+RAM-backed storage and a separate serial guest. Bloodboxer's sparse file
+occupied 251 MiB. Savings depend on how much guest memory contains data.
+
+The charts below show selected workloads from earlier builds where
+Bloodboxer had lower median latency than Firecracker v1.19.0. Both VMMs
+ran on an Intel Core i7-7700 with Linux 7.1.6, one vCPU, 256 MiB of RAM
+and a Linux 6.1.155 guest. Bloodboxer used its Intel no-PMU profile.
+Firecracker used its default CPU settings.
 
 ### Snapshots and restore
 
@@ -105,7 +126,7 @@ reduced continuous ping latency but increased CPU use and p95 latency.
 
 </details>
 
-The [latest comparison](benchmarks/intel-machine/README.md) covers snapshots,
+The [machine profile comparison](benchmarks/intel-machine/README.md) covers snapshots,
 vsock, startup and CPU time. The minimal machine cut startup exits by 7%
 without improving median time to readiness. The compatible machine remains
 the default. The [serial measurements](benchmarks/intel-serial/README.md)

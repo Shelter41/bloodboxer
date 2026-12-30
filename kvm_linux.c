@@ -77,8 +77,9 @@ int bb_map_run(int cpu, uint64_t size, uint64_t *address) {
 void bb_unmap(uint64_t address, uint64_t size) { munmap((void *)address, size); }
 void bb_close(int fd) { close(fd); }
 
-int bb_register(int vm, uint64_t address, uint64_t size) {
+int bb_register(int vm, uint32_t slot, uint64_t gpa, uint64_t address, uint64_t size) {
     struct kvm_userspace_memory_region region = {
+        .slot = slot, .guest_phys_addr = gpa,
         .userspace_addr = address, .memory_size = size,
     };
     return result(ioctl(vm, KVM_SET_USER_MEMORY_REGION, &region));

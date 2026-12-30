@@ -21,9 +21,9 @@ api, check, count, elapsed, read, supervisor = (
 
 
 @contextmanager
-def seed(binary, sock, boot, huge="None", *, fc=False):
+def seed(binary, sock, boot, capacity, huge="None", *, fc=False):
     with supervisor(binary, sock, firecracker=fc) as p:
-        api(sock, "/machine-config", dict(vcpu_count=1, mem_size_mib=256, huge_pages=huge))
+        api(sock, "/machine-config", dict(vcpu_count=1, mem_size_mib=capacity, huge_pages=huge))
         api(sock, "/boot-source", boot)
         api(sock, "/actions", dict(action_type="InstanceStart"))
         read(p, b"BB_READY\n")
@@ -40,7 +40,7 @@ def faults(child):
     return int(fields[7])  # minflt, field 10
 
 
-def save(sock, pair, mode, pid):
+def save(sock, pair, mode, pid, capacity):
     state, ram = pair
     request = dict(snapshot_type="Full", snapshot_path=str(state), mem_file_path=str(ram))
     if mode == "Dense":
@@ -51,11 +51,20 @@ def save(sock, pair, mode, pid):
     latency = elapsed(start)
     minor = faults(pid) - before
     stat = ram.stat()
-    check(stat.st_size == (256 << 20) + (0 if mode == "Firecracker" else 4096), "wrong RAM size")
+    check(stat.st_size == (capacity << 20) + (0 if mode == "Firecracker" else 4096), "wrong RAM size")
     if mode != "Firecracker":
         with state.open("rb") as a, ram.open("rb") as b:
             check(a.read(40) == b.read(40), "mismatched generation")
     return dict(create_ms=latency, allocated_bytes=stat.st_blocks * 512, minor_faults=minor)
+
+
+def high_fill_pages(ram):
+    # Count full pages of the agent's fill pattern above the 3 GiB split.
+    # A nonzero result plus the guest's V check exercises high RAM restore.
+    pattern = b"\x5a" * 4096
+    with ram.open("rb") as f:
+        f.seek(4096 + (3072 << 20))
+        return sum(chunk.count(pattern) for chunk in iter(lambda: f.read(1 << 20), b""))
 
 
 def compare(dense, sparse):
@@ -109,7 +118,16 @@ def main():
     parser.add_argument("--previous", type=Path, help="also check v1 compatibility in both directions")
     parser.add_argument("--time-previous", action="store_true",
                         help="include the previous sparse writer in all timed rotations")
+    parser.add_argument("--memory-mib", type=int, default=256,
+                        help="allow disk space for three simultaneous full snapshots")
+    parser.add_argument("--first-only", action="store_true",
+                        help="save and restore one fresh guest at a time, skipping simultaneous RAM files")
     args = parser.parse_args()
+    if args.first_only and args.previous:
+        parser.error("checking both directions with --previous requires repeated saves")
+    capacity = args.memory_mib
+    if not 256 <= capacity <= 16384:
+        parser.error("--memory-mib must be between 256 and 16384")
     if args.time_previous and not args.previous:
         parser.error("--time-previous requires --previous")
     if args.runs < 1:
@@ -122,6 +140,14 @@ def main():
     boot = dict(kernel_image_path=str(kernel), initrd_path=str(init),
                 boot_args=(ROOT / "tests/command-cmdline").read_text().strip())
     results = []
+
+    def report(first_save):
+        print(json.dumps(dict(host_kernel=platform.release(), cmdline=boot["boot_args"],
+            cpu_profile=os.getenv("BLOODBOXER_CPU", "host"), guest_bytes=capacity << 20,
+            firecracker_version=subprocess.check_output([reference, "--version"], text=True).splitlines()[0],
+            sha256={k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in files.items()},
+            first_save=first_save, levels=results), indent=2))
+
     with tempfile.TemporaryDirectory() as tmp:
         sock = Path(tmp) / "api"
         fc_sock = Path(tmp) / "reference"
@@ -131,9 +157,9 @@ def main():
         if args.previous:
             previous = args.previous.resolve(strict=True)
             files.update(previous=previous)
-            with seed(previous, sock, boot) as (_, child):
+            with seed(previous, sock, boot, capacity) as (_, child):
                 api(sock, "/vm", {"state": "Paused"}, "PATCH")
-                save(sock, pairs["Sparse"], "Sparse", child)
+                save(sock, pairs["Sparse"], "Sparse", child, capacity)
                 api(sock, "/vm", {"state": "Resumed"}, "PATCH")
             restore(binary, pairs["Sparse"], 0)
             for path in pairs["Sparse"]:
@@ -151,9 +177,9 @@ def main():
                 for m in rotate(pairs, i):
                     fc = m == "Firecracker"
                     path = fc_sock if fc else sock
-                    with seed(binaries[m], path, boot, huge, fc=fc) as (_, child):
+                    with seed(binaries[m], path, boot, capacity, huge, fc=fc) as (_, child):
                         api(path, "/vm", {"state": "Paused"}, "PATCH")
-                        row[m] = save(path, pairs[m], m, child)
+                        row[m] = save(path, pairs[m], m, child, capacity)
                         api(path, "/vm", {"state": "Resumed"}, "PATCH")
                     row[m].update(restore(binaries[m], pairs[m], 0, fc=fc))
                     for path in pairs[m]:
@@ -161,6 +187,9 @@ def main():
                 if i:
                     first.append(row)
             first_save[huge] = dict(median=summarize(first), samples=first)
+        if args.first_only:
+            report(first_save)
+            return
         # Save dense and sparse from the same paused guest. Other
         # executables get their own guests with the same fill pattern.
         with ExitStack() as stack:
@@ -170,7 +199,7 @@ def main():
                     targets[mode] = targets["Sparse"]
                     continue
                 path = Path(tmp) / (mode + ".api")
-                proc, pid = stack.enter_context(seed(binaries[mode], path, boot, fc=mode == "Firecracker"))
+                proc, pid = stack.enter_context(seed(binaries[mode], path, boot, capacity, fc=mode == "Firecracker"))
                 targets[mode] = (path, pid)
                 guests.append((proc, path))
             for mib, cmd in ((0, b"V"), (64, b"M"), (160, b"H"), (208, b"F")):
@@ -184,10 +213,12 @@ def main():
                     row = {}
                     for m in order:
                         path, owner = targets[m]
-                        row[m] = save(path, pairs[m], m, owner)
+                        row[m] = save(path, pairs[m], m, owner, capacity)
                     for m in order:
                         row[m].update(restore(binaries[m], pairs[m], mib, fc=m == "Firecracker"))
                     compare(pairs["Dense"][1], pairs["Sparse"][1])
+                    if not i and capacity > 3072:
+                        high_pages = high_fill_pages(pairs["Sparse"][1])
                     if args.previous and not i:
                         restore(previous, pairs["Sparse"], mib)
                     for pair in pairs.values():
@@ -197,12 +228,9 @@ def main():
                         samples.append(row)
                 for _, path in guests:
                     api(path, "/vm", {"state": "Resumed"}, "PATCH")
-                results.append(dict(filled_mib=mib, median=summarize(samples), samples=samples))
-        print(json.dumps(dict(host_kernel=platform.release(), cmdline=boot["boot_args"],
-            cpu_profile=os.getenv("BLOODBOXER_CPU", "host"), guest_bytes=256 << 20,
-            firecracker_version=subprocess.check_output([reference, "--version"], text=True).splitlines()[0],
-            sha256={k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in files.items()},
-            first_save=first_save, levels=results), indent=2))
+                results.append(dict(filled_mib=mib, median=summarize(samples), samples=samples,
+                                    **({"high_fill_pages": high_pages} if capacity > 3072 else {})))
+        report(first_save)
 
 
 if __name__ == "__main__":

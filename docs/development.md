@@ -39,6 +39,29 @@ cannot verify CPU execution, guest register validity or host isolation.
 
 See the [roadmap](../ROADMAP.md) and [development guide](../CONTRIBUTING.md).
 
+## Guest memory
+
+[Blood owns the memory map](../memory.blood). One linear mapping backs up
+to two KVM slots. The first starts at zero and covers up to 3 GiB. Additional
+RAM starts at physical address 4 GiB, leaving a gap for virtio MMIO, the
+APICs and the Intel TSS. A 16 GiB guest ends at 17 GiB, well within the
+39-bit physical address space on the test CPU. Future memory growth must
+stay within the host and guest address widths.
+
+The [loader](../linux.blood) identity maps low RAM for early Linux startup.
+It describes the high slot through E820. [Virtio](../virtio.blood) accepts
+both halves of a queue address in either order, validates the complete
+ring when it becomes ready and checks each DMA range against one slot.
+[Device services](../device_io.blood) translate to packed offsets before
+calling Linux. A buffer cannot cross the gap.
+
+Snapshot version 1 stores the low and high bytes consecutively. The
+[reader](../snapshot.blood) checks the saved capacity, file lengths and
+paired headers before mapping. The same capacity determines the KVM
+slots and validates the saved block ring. The first supervisor
+acknowledgement carries the active MiB count, including on paused restore.
+The original 256 MiB layout is unchanged.
+
 ## Blood and C responsibilities
 
 The [machine profile](../machine.blood) selects the virtual hardware and

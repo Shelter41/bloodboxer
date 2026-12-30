@@ -42,9 +42,10 @@ priv fn close_vcpu(move owner: Vcpu) needs { Kvm } {
     Kvm.close(fd)
 }
 
-priv fn map_guest(size: u64, thp: bool, args: Vec<str>, mut image: [u8]) -> Mapping needs { Kvm } fails { AcquireError } {
+priv fn map_guest(requested: u64, thp: bool, args: Vec<str>, mut image: [u8]) -> Mapping needs { Kvm } fails { AcquireError } {
+    let size = requested
     let address: u64 = 0
-    let rc = if args[0] == "restore" { restore_ram(args[1], args[2], size, mut image, mut address) }
+    let rc = if args[0] == "restore" { restore_ram(args[1], args[2], mut size, mut image, mut address) }
         else { Kvm.map_ram(size, if thp { 1 } else { 0 }, mut address) }
     if rc < 0 { fail AcquireError { rc } }
     Mapping { address, size }

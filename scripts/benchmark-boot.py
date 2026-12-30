@@ -113,6 +113,15 @@ def measure(argv, work, trace=None, thp=False, cpu_mode=""):
                 proc.kill()
     if rc or ready is None or b"System RAM" not in log or b"Restarting system" not in log:
         raise RuntimeError(f"invalid boot (exit {rc}): {log[-800:]!r}")
+    ranges = [(int(a, 16), int(b, 16)) for a, b in
+              re.findall(rb"([0-9a-f]+)-([0-9a-f]+) : System RAM", log)]
+    # Linux excludes the legacy firmware area. Check the guest view on
+    # every boot so a VMM that ignored the requested size cannot win.
+    expected = int(env["BLOODBOXER_MEMORY_MIB"]) << 20
+    total = sum(b - a + 1 for a, b in ranges)
+    if not expected - (1 << 20) < total <= expected:
+        raise RuntimeError(f"expected {expected} bytes, saw {ranges}")
+    profile["system_ram"] = ranges
     if trace and b"BB_COUNT " in log:
         profile["initcalls_seen"] = int(re.search(rb"BB_COUNT (\d+)", log)[1])
         profile["initcalls_ge_100us"] = [
@@ -134,7 +143,10 @@ def main():
     parser.add_argument("--cpu-experiment", action="store_true",
                         help="Intel only, use the cpu-profile test binary with THP on both VMMs")
     parser.add_argument("--cmdline", type=Path, default=TESTS / "cmdline")
+    parser.add_argument("--memory-mib", type=int, default=256)
     args = parser.parse_args()
+    if not 256 <= args.memory_mib <= 16384:
+        parser.error("--memory-mib must be between 256 and 16384")
     if args.runs < 1:
         parser.error("--runs must be positive")
     if args.cpu_experiment and (args.bloodboxer.name != "cpu-profile" or args.baseline
@@ -143,6 +155,8 @@ def main():
     paths = {k: v.resolve(strict=True) for k, v in vars(args).items() if isinstance(v, Path) and k != "cmdline"}
     cmdline = args.cmdline.read_text().strip()
     config = json.loads((TESTS / "reference-boot.json").read_text())
+    config["machine-config"]["mem_size_mib"] = args.memory_mib
+    os.environ["BLOODBOXER_MEMORY_MIB"] = str(args.memory_mib)
     config["boot-source"]["boot_args"] = cmdline
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -167,6 +181,7 @@ def main():
                 commands[name] = commands["bloodboxer_thp"]
         if args.baseline:
             commands["baseline"] = [paths["baseline"], *guest]
+        maps = {}
         samples = {name: [] for name in commands}
         profiles = {name: [] for name in commands}
         names = list(commands)
@@ -180,16 +195,21 @@ def main():
                         elapsed, profile = measure(commands[name], work, trace, thp, mode)
                 else:
                     elapsed, profile = measure(commands[name], work, thp=thp, cpu_mode=mode)
+                ranges = profile.pop("system_ram")
+                if maps.setdefault(name, ranges) != ranges:
+                    raise RuntimeError("inconsistent guest RAM map")
                 if i:
                     samples[name].append(elapsed)
                     if args.profile:
                         profiles[name].append(profile)
             names = names[1:] + names[:1]
     print(json.dumps({
+        "memory_mib": args.memory_mib,
         "host_kernel": platform.release(),
         "cpu_profile": os.getenv("BLOODBOXER_CPU", "host"),
         "cmdline": cmdline,
         "sha256": {k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in paths.items()},
+        "system_ram_inclusive": maps,
         "process_to_init_ms": samples,
         **({"profiles": profiles, "clock_ticks_per_sec": os.sysconf("SC_CLK_TCK")}
            if args.profile else {}),

@@ -1,0 +1,61 @@
+{
+  "supervisor": "native",
+  "settle_ms": 0,
+  "prewarm": false,
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "cpu_profile": "intel-no-pmu",
+  "sha256": {
+    "bloodboxer": "cbab12f736a915cce19fec1ea44f3b0e0ddf52cc3058fd97c7926bd2e55119bd",
+    "vmlinux": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "initramfs": "1d9767e10f3f005fa2f9c7bb6413ab755c4d1c24d6f64d2f1a1bbb766892c3f0"
+  },
+  "memory_mib": 16384,
+  "disk": false,
+  "state_bytes": 16224,
+  "memory_bytes": 17179873280,
+  "pause_ms": 0.385,
+  "snapshot_ms": 5219.437,
+  "samples": [
+    {
+      "launch_to_ping_ms": 9.559,
+      "pss_kib": 3896,
+      "first_true_ms": 5.924,
+      "launch_to_true_ms": 16.465,
+      "api_launch_to_ping_ms": 13.78,
+      "load_resume_api_ms": 10.15,
+      "api_socket_ready_ms": 1.394,
+      "api_request_to_ping_ms": 12.385
+    },
+    {
+      "launch_to_ping_ms": 13.785,
+      "pss_kib": 4128,
+      "first_true_ms": 7.101,
+      "launch_to_true_ms": 16.452,
+      "api_launch_to_ping_ms": 13.792,
+      "load_resume_api_ms": 10.151,
+      "api_socket_ready_ms": 1.399,
+      "api_request_to_ping_ms": 12.392
+    },
+    {
+      "launch_to_ping_ms": 9.852,
+      "pss_kib": 4204,
+      "first_true_ms": 7.11,
+      "launch_to_true_ms": 20.655,
+      "api_launch_to_ping_ms": 13.865,
+      "load_resume_api_ms": 10.219,
+      "api_socket_ready_ms": 1.381,
+      "api_request_to_ping_ms": 12.483
+    }
+  ],
+  "median": {
+    "launch_to_ping_ms": 9.852,
+    "pss_kib": 4128,
+    "first_true_ms": 7.101,
+    "launch_to_true_ms": 16.465,
+    "api_launch_to_ping_ms": 13.792,
+    "load_resume_api_ms": 10.151,
+    "api_socket_ready_ms": 1.394,
+    "api_request_to_ping_ms": 12.392
+  }
+}

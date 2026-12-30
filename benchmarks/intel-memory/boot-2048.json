@@ -1,0 +1,54 @@
+{
+  "memory_mib": 2048,
+  "host_kernel": "7.1.6",
+  "cpu_profile": "intel-no-pmu",
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off acpi=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd",
+  "sha256": {
+    "bloodboxer": "cbab12f736a915cce19fec1ea44f3b0e0ddf52cc3058fd97c7926bd2e55119bd",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "initramfs": "8f3a330fc13d75f049c7205a9356d6e340967753e3e3b38803a12913d76f1eba"
+  },
+  "system_ram_inclusive": {
+    "bloodboxer": [
+      [
+        4096,
+        654335
+      ],
+      [
+        1048576,
+        2147483647
+      ]
+    ],
+    "firecracker": [
+      [
+        4096,
+        654335
+      ],
+      [
+        1048576,
+        2147483647
+      ]
+    ]
+  },
+  "process_to_init_ms": {
+    "bloodboxer": [
+      197.767,
+      194.55,
+      194.321,
+      196.586,
+      195.243
+    ],
+    "firecracker": [
+      224.22,
+      224.633,
+      222.616,
+      218.527,
+      220.843
+    ]
+  },
+  "median_ms": {
+    "bloodboxer": 195.243,
+    "firecracker": 222.616
+  }
+}

@@ -295,8 +295,19 @@ static int fake_ioctl(int fd, unsigned long op, ...) {
     case KVM_SET_TSS_ADDR: assert(fd == vm); break;
     case KVM_SET_USER_MEMORY_REGION:
         if (fault("register")) { errno = EINVAL; rc = -1; break; }
-        ram = *va_arg(args, struct kvm_userspace_memory_region *);
-        assert(fd == vm && ram.guest_phys_addr == 0 && ram.slot == 0);
+        struct kvm_userspace_memory_region slot = *va_arg(args, struct kvm_userspace_memory_region *);
+        assert(fd == vm && !slot.flags);
+        if (slot.slot == 0) {
+            ram = slot;
+            assert(!ram.guest_phys_addr && ram.userspace_addr == (uintptr_t)memory);
+            assert(ram.memory_size == (memory_size > 0xc0000000 ? 0xc0000000 : memory_size));
+        } else {
+            assert(slot.slot == 1 && slot.guest_phys_addr == 0x100000000ULL);
+            assert(slot.userspace_addr == ram.userspace_addr + ram.memory_size);
+            assert(slot.memory_size == memory_size - ram.memory_size);
+            assert(slot.memory_size && ram.memory_size == 0xc0000000);
+            if (fault("high-slot")) { errno = EINVAL; rc = -1; }
+        }
         break;
     case KVM_CREATE_IRQCHIP:
     case KVM_CREATE_PIT2: assert(fd == vm && cpu == -1); break;

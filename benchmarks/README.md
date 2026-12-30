@@ -5,6 +5,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 | Experiment | Measurements |
 | --- | --- |
+| [Guest memory](intel-memory/README.md) | Linux RAM maps, startup, vsock commands and snapshot restore across guest sizes |
 | [Machine profiles and snapshots](intel-machine/README.md) | Startup exits, command latency, memory, CPU time and sparse saves at four RAM loads |
 | [Vsock notification modes](intel-notify/README.md) | Signal delivery, IRQFD and a Blood polling task under continuous and spaced traffic |
 | [Serial input](intel-serial/README.md) | Command latency, pause and resume, snapshots and API changes |

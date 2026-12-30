@@ -58,7 +58,7 @@ test "snapshot extents reconstruct every eight-page occupancy pattern including 
 }
 
 test "device v1 preserves the UART and i8042 and rejects invalid flags and untagged disk state" {
-    let disk = Disk { bus: transport(1, BLOCK_FEATURES), fd: -1, sectors: 0, generation: 0 }
+    let disk = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: -1, sectors: 0, generation: 0 }
     let devices = reset_devices()
     devices.uart[1] = 3
     devices.uart[9] = 255
@@ -67,39 +67,39 @@ test "device v1 preserves the UART and i8042 and rejects invalid flags and untag
     devices.controller.response = 85
     let bytes = Vec.filled<u8>(80, 255)
     save_devices(devices.uart, devices.controller, disk, mut bytes)
-    let .Some(saved) = decode_devices(bytes) else { fail std.NotFound {} }
+    let .Some(saved) = decode_devices(bytes, DEFAULT_RAM) else { fail std.NotFound {} }
     assert saved.uart[1] == 3 && saved.uart[9] == 255 && saved.uart[10] == 1
     assert saved.controller.config == 4 && saved.controller.writing && !saved.controller.ready
     assert saved.controller.response == 85 && saved.block is .None
     for offset in [10u64, 12, 13, 15, 16, 79] {
         let old = bytes[offset]
         bytes[offset] = 2
-        assert decode_devices(bytes) is .None
+        assert decode_devices(bytes, DEFAULT_RAM) is .None
         bytes[offset] = old
     }
 }
 
 test "snapshot v1 pairs bind generation, machine size and RAM size" {
     let image: [u8; 96] = [0; 96]
-    encode_prefix(mut image, LINUX_RAM)
+    encode_prefix(mut image, DEFAULT_RAM)
     image[39] = 255
     let header: [u8; 40] = [0; 40]
     for i in 0..40 { header[i] = image[i] }
-    assert matching_pair(image, header, LINUX_RAM)
-    assert !matching_pair(image, header, LINUX_RAM - 4096)
-    assert !matching_pair(image[0..47], header, LINUX_RAM)
-    assert !matching_pair(image[0..95], header, LINUX_RAM)
-    assert !matching_pair(image, header[0..39], LINUX_RAM)
+    assert matching_pair(image, header, DEFAULT_RAM)
+    assert !matching_pair(image, header, DEFAULT_RAM - 4096)
+    assert !matching_pair(image[0..47], header, DEFAULT_RAM)
+    assert !matching_pair(image[0..95], header, DEFAULT_RAM)
+    assert !matching_pair(image, header[0..39], DEFAULT_RAM)
     for i in 0..40 {
         header[i] ^= 1
-        assert !matching_pair(image, header, LINUX_RAM)
+        assert !matching_pair(image, header, DEFAULT_RAM)
         header[i] ^= 1
     }
     // Identical but unsupported magic, version or size must still fail.
     for i in [0u64, 8, 16] {
         image[i] ^= 1
         header[i] ^= 1
-        assert !matching_pair(image, header, LINUX_RAM)
+        assert !matching_pair(image, header, DEFAULT_RAM)
         image[i] ^= 1
         header[i] ^= 1
     }

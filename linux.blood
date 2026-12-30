@@ -1,7 +1,5 @@
 namespace bloodboxer
 
-// One low RAM slot, below the x86 MMIO hole. All addresses are guest physical.
-priv const LINUX_RAM: u64 = 256 * 1024 * 1024
 priv const HIMEM: u64 = 0x100000
 priv const PARAMS: u64 = 0x7000
 priv const GDT: u64 = 0x500
@@ -63,17 +61,27 @@ priv fn parse_segments(data: [u8], entry: u64, file_size: u64, limit: u64) -> Op
 
 // Linux x86 boot protocol, 64-bit entry. Build the zero page by byte offset
 // so the result is independent of the host compiler's structure packing.
-priv fn low_memory(cmd: [u8], initrd: u64, length: u64) -> Option<Vec<u8>> {
-    if cmd.len() >= 2048 || (length == 0 && initrd != 0) || (length != 0 && initrd < HIMEM)
-        || initrd > LINUX_RAM || length > LINUX_RAM - initrd { return .None }
+priv fn low_memory(cmd: [u8], initrd: u64, length: u64, bytes: u64) -> Option<Vec<u8>> {
+    let low = low_bytes(bytes)
+    if !valid_memory(bytes) || cmd.len() >= 2048 || (length == 0 && initrd != 0) || (length != 0 && initrd < HIMEM)
+        || initrd > low || length > low - initrd { return .None }
     let mem = Vec.filled<u8>(CMDLINE + 2048, 0)
     mem.put_u64_le(GDT + 8, 0x00af9b000000ffff)
     mem.put_u64_le(GDT + 16, 0x00cf93000000ffff)
     mem.put_u64_le(PML4, (PML4 + 4096) | 3)
-    mem.put_u64_le(PML4 + 4096, (PML4 + 8192) | 3)
-    // Identity map low memory in 2 MiB pages.
-    for i in 0..(LINUX_RAM / 0x200000) {
+    // Linux builds its own high mappings from E820. The bootstrap tables
+    // need only low RAM, including the entire initrd below the MMIO gap.
+    for i in 0..((low + 0x3fffffff) / 0x40000000) {
+        mem.put_u64_le(PML4 + 4096 + i * 8, (PML4 + 8192 + i * 4096) | 3)
+    }
+    for i in 0..(low / 0x200000) {
         mem.put_u64_le(PML4 + 8192 + i * 8, (i * 0x200000) | 0x83)
+    }
+    if low % 0x200000 != 0 {
+        // One final MiB uses 4 KiB pages to avoid mapping past the slot.
+        let pt = PML4 + 5 * 4096
+        mem.put_u64_le(PML4 + 8192 + (low / 0x200000) * 8, pt | 3)
+        for i in 0..256 { mem.put_u64_le(pt + i * 8, (low - MIB + i * 4096) | 3) }
     }
     mem.put_u16_le(PARAMS + 0x1fe, 0xaa55)
     mem.put_u32_le(PARAMS + 0x202, 0x53726448)
@@ -90,12 +98,18 @@ priv fn low_memory(cmd: [u8], initrd: u64, length: u64) -> Option<Vec<u8>> {
     mem.put_u64_le(e820 + 8, 0x9fc00)
     mem.put_u32_le(e820 + 16, 1)
     mem.put_u64_le(e820 + 20, HIMEM)
-    mem.put_u64_le(e820 + 28, LINUX_RAM - HIMEM)
+    mem.put_u64_le(e820 + 28, low - HIMEM)
     mem.put_u32_le(e820 + 36, 1)
+    if bytes > low {
+        mem[PARAMS + 0x1e8] = 3
+        mem.put_u64_le(e820 + 40, HIGH_BASE)
+        mem.put_u64_le(e820 + 48, bytes - low)
+        mem.put_u32_le(e820 + 56, 1)
+    }
     .Some(move mem)
 }
 
-priv fn load_linux(ram: u64, args: Vec<str>, net: bool, hardware: Machine) -> Option<u64> needs { Kvm, HostIo } {
+priv fn load_linux(ram: Ram, args: Vec<str>, net: bool, hardware: Machine) -> Option<u64> needs { Kvm, HostIo } {
     // Read only ELF metadata into Blood. After validation, pread the payloads
     // directly into fresh guest memory without staging a second kernel image.
     let size: u64 = 0
@@ -112,22 +126,22 @@ priv fn load_linux(ram: u64, args: Vec<str>, net: bool, hardware: Machine) -> Op
     let init = if disk { -1 } else { Kvm.image_open(args[2], mut length) }
     if !disk && init < 0 { return .None }
     defer { if init >= 0 { Kvm.close(init) } }
-    if length >= LINUX_RAM { return .None }
-    let address = (LINUX_RAM - length) / 4096 * 4096
+    if length >= low_bytes(ram.bytes) { return .None }
+    let address = (low_bytes(ram.bytes) - length) / 4096 * 4096
     let entry = std.bytes.load_u64_le(header, 24)
     let .Some(kernel) = parse_segments(table, entry, size, address) else { return .None }
-    let .Some(low) = low_memory(args[3], if disk { 0 } else { address }, length) else { return .None }
+    let .Some(low) = low_memory(args[3], if disk { 0 } else { address }, length, ram.bytes) else { return .None }
     if disk || net || args.len() == 5 {
         low.put_u64_le(PARAMS + 0x70, RSDP)
         let tables = device_tables(args.len() == 5, disk, net, hardware)
-        if HostIo.load(ram, LINUX_RAM, RSDP, tables) < 0 { return .None }
+        if HostIo.load(ram.base, ram.bytes, RSDP, tables) < 0 { return .None }
     }
-    if HostIo.load(ram, LINUX_RAM, 0, low) < 0 || (!disk && HostIo.disk_io(init, ram, LINUX_RAM, address, length, 0, 0) < 0) {
+    if HostIo.load(ram.base, ram.bytes, 0, low) < 0 || (!disk && HostIo.disk_io(init, ram.base, ram.bytes, address, length, 0, 0) < 0) {
         return .None
     }
     for s in kernel.segments {
         // The untouched tail of a new anonymous mapping is already zero (BSS).
-        if HostIo.disk_io(fd, ram, LINUX_RAM, s.address, s.length, s.offset, 0) < 0 {
+        if HostIo.disk_io(fd, ram.base, ram.bytes, s.address, s.length, s.offset, 0) < 0 {
             return .None
         }
     }
@@ -184,12 +198,12 @@ priv fn controller_read(mut ctl: Controller, port: u16) -> u8 {
     ctl.response
 }
 
-priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: u64, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
+priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: Ram, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
     let bytes: u64 = 0
     if fd >= 0 && Kvm.disk_size(fd, mut bytes) < 0 { return 1 }
-    let disk = Disk { bus: transport(1, BLOCK_FEATURES), fd, sectors: bytes / 512, generation: 0 }
-    let vsock = new_vsock()
-    let nic = transport(2, 0)
+    let disk = Disk { bus: transport(1, BLOCK_FEATURES, ram.bytes), fd, sectors: bytes / 512, generation: 0 }
+    let vsock = new_vsock(ram.bytes)
+    let nic = transport(2, 0, ram.bytes)
     if devices.block is .Some(image) && !apply_block(mut disk, image) { return error("restore block queue", -22) }
     let regs = devices.uart
     let rx = receiver()
@@ -197,11 +211,12 @@ priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: u64,
     let state = Vec.filled<u8>(DEVICE_BYTES, 0)
     let event = Exit { reason: 0, port: 0, value: 0, direction: 0 }
     let mode = Kvm.control_mode()
+    let initial = mode == 2
     let pending: u8 = if mode == 2 { WAKE_PAUSE } else { 0 }
     // Probe after enabling SIGIO so preloaded bytes cannot be stranded.
     // A paused restore must wait for resume before probing the host pipe.
     if stdin { pending |= WAKE_INPUT }
-    if mode == 1 && Kvm.ack(0) < 0 { return error("control", -32) }
+    if mode == 1 && Kvm.ack((ram.bytes / MIB).to_i32()) < 0 { return error("control", -32) }
     loop {
         if pending != 0 {
             let .Some(wake) = next_wake(mut pending) else { return error("unknown wake source", -22) }
@@ -218,8 +233,9 @@ priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: u64,
                     // Hold the device lock through the pause acknowledgement
                     // and resume. The worker cannot DMA while the guest sleeps.
                     let result = if route.worker {
-                        shared.with { mut _device => paused_vm(cpu, ram, state, false) }
-                    } else { paused_vm(cpu, ram, state, stdin && !socket && !net) }
+                        shared.with { mut _device => paused_vm(cpu, ram, state, initial, false) }
+                    } else { paused_vm(cpu, ram, state, initial, stdin && !socket && !net) }
+                    initial = false
                     if result < 0 { return error("control", result) }
                 },
                 .Input => {

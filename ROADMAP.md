@@ -38,6 +38,9 @@ should run independently against the same test fixtures.
     with the same disk, command agent and Firecracker reference.
 13. [x] [Audit the C boundary](docs/development.md#blood-and-c-responsibilities)
     and move CPUID feature selection into [Blood](machine.blood).
+14. [x] Put [boot memory sizing and translation](memory.blood) in Blood.
+    Compare [256 MiB through 16 GiB](benchmarks/intel-memory/README.md)
+    with Firecracker and check version 1 restores.
 
 ## 1. First guest — in progress
 
@@ -60,6 +63,8 @@ should run independently against the same test fixtures.
 1. The ELF loader, initramfs, boot parameters, memory map, page tables, CPUID,
    interrupt setup, timer and serial paths are implemented. Both the Intel KVM and
    emulated boots reached PID 1, reported RAM and rebooted.
+   Configurable boot RAM now spans 256–16384 MiB. Linux, virtio and
+   snapshot restore share the same address layout.
 2. Start secondary CPUs, then pause and resume every vCPU under load. Test
    reset, interruption and halt with a consistent view of guest time.
 3. Virtio-block boots writable ext4 images and LVM thin snapshots on Intel KVM.

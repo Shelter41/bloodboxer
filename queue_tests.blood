@@ -9,6 +9,7 @@ priv fn test_memory(src: [u8]) -> Vec<std.cell.Cell<u8>> {
 }
 
 priv layer GuestMemory.Test(move bytes: Vec<std.cell.Cell<u8>>): GuestMemory {
+    fn capacity() -> u64 { DEFAULT_RAM }
     fn read(addr: u64, mut dst: [u8]) -> bool {
         if addr > bytes.len() || dst.len > bytes.len() - addr { return false }
         for i in 0..dst.len { dst[i] = bytes[addr + i].get() }
@@ -103,7 +104,7 @@ test "virtio-block reads a split chain without allocating and reports the writte
     entry(mut mem, 2, 600, 1, 2, 0)
     mem.put_u64_le(520, 1)
     mem[600] = 255
-    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 8, generation: 0 }
+    let d = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: 7, sectors: 8, generation: 0 }
     d.bus.status = 15
     d.bus.rings[0] = test_queue()
     provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
@@ -133,7 +134,7 @@ test "vsock gathers a split packet without allocating" {
     mem.put_u16_le(540, 1)
     mem.put_u16_le(542, 5)
     mem[600] = 42
-    let v = new_vsock()
+    let v = new_vsock(DEFAULT_RAM)
     v.bus.status = 15
     v.bus.rings[1] = test_queue()
     v.peer = 9000
@@ -149,7 +150,7 @@ test "network receive and transmit preserve header and payload without allocatin
     let mem = Vec.filled<u8>(1024, 0)
     mem.put_u16_le(130, 1)
     entry(mut mem, 0, 512, 26, 2, 0)
-    let bus = transport(2, 0)
+    let bus = transport(2, 0, DEFAULT_RAM)
     bus.status = 15
     bus.rings[0] = test_queue()
     bus.rings[1] = test_queue()
@@ -169,7 +170,7 @@ test "queue processing rejects cycles, wrong directions and inaccessible descrip
     let mem = Vec.filled<u8>(1024, 0)
     mem.put_u16_le(130, 1)
     entry(mut mem, 0, 512, 16, 1, 0)
-    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 8, generation: 0 }
+    let d = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: 7, sectors: 8, generation: 0 }
     d.bus.status = 15
     d.bus.rings[0] = test_queue()
     provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
@@ -192,7 +193,7 @@ test "queue processing rejects cycles, wrong directions and inaccessible descrip
 test "block queue handles all 126 data descriptors without growing the scratch space" {
     let mem = Vec.filled<u8>(8192, 0)
     let q = Ring { desc: 0, avail: 2048, used: 4096, count: 128, cursor: 0, ready: true }
-    assert valid_ring(q)
+    assert valid_ring(q, DEFAULT_RAM)
     mem.put_u16_le(2050, 1)
     entry(mut mem, 0, 6144, 16, 1, 1)
     mem.put_u64_le(6152, 1)
@@ -200,7 +201,7 @@ test "block queue handles all 126 data descriptors without growing the scratch s
         entry(mut mem, i, 1024, 512, 3, (i + 1).to_u16())
     }
     entry(mut mem, 127, 6160, 1, 2, 0)
-    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 128, generation: 0 }
+    let d = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: 7, sectors: 128, generation: 0 }
     d.bus.status = 15
     d.bus.rings[0] = q
     provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
@@ -216,7 +217,7 @@ test "block queue handles all 126 data descriptors without growing the scratch s
 test "vsock preserves readiness across empty RX and zero credit and rearms refill notifications" {
     let mem = Vec.filled<u8>(1024, 0)
     entry(mut mem, 0, 512, 64, 2, 0)
-    let v = new_vsock()
+    let v = new_vsock(DEFAULT_RAM)
     v.bus.status = 15
     v.bus.rings[0] = test_queue()
     v.peer = 9000
@@ -247,7 +248,7 @@ test "vsock control replies bypass the host input readiness gate" {
     let mem = Vec.filled<u8>(1024, 0)
     entry(mut mem, 0, 512, 64, 2, 0)
     mem.put_u16_le(130, 1)
-    let v = new_vsock()
+    let v = new_vsock(DEFAULT_RAM)
     v.bus.status = 15
     v.bus.rings[0] = test_queue()
     v.peer = 9000
@@ -268,7 +269,7 @@ test "vsock receive respects the posted chain capacity before reading the stream
     entry(mut mem, 4, 832, 96, 3, 4)
     entry(mut mem, 5, 1024, 8192, 2, 0)
     mem.put_u16_le(130, 1)
-    let v = new_vsock()
+    let v = new_vsock(DEFAULT_RAM)
     v.bus.status = 15
     v.bus.rings[0] = test_queue()
     v.peer = 9000
@@ -348,7 +349,7 @@ test "a worker keeps refill kicks enabled through credit stalls and reset" {
     let mem = Vec.filled<u8>(1024, 0)
     entry(mut mem, 0, 512, 64, 2, 0)
     mem.put_u16_le(130, 1)
-    let v = new_vsock()
+    let v = new_vsock(DEFAULT_RAM)
     v.concurrent = true
     v.bus.status = 15
     v.bus.rings[0] = test_queue()

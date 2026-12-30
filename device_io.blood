@@ -3,16 +3,20 @@ namespace bloodboxer
 // Install both layers once per task. Queue code sees guest offsets only.
 // The live layer keeps the existing checked copies at the Linux boundary.
 priv service GuestMemory {
+    fn capacity() -> u64
     fn read(addr: u64, mut dst: [u8]) -> bool
     fn write(addr: u64, src: [u8]) -> bool
 }
 
-priv layer GuestMemory.Live(ram: u64): GuestMemory needs { HostIo } {
+priv layer GuestMemory.Live(ram: Ram): GuestMemory needs { HostIo } {
+    fn capacity() -> u64 { ram.bytes }
     fn read(addr: u64, mut dst: [u8]) -> bool {
-        HostIo.fetch(ram, LINUX_RAM, addr, mut dst) == 0
+        let off = ram_offset(ram.bytes, addr, dst.len) ?? return false
+        HostIo.fetch(ram.base, ram.bytes, off, mut dst) == 0
     }
     fn write(addr: u64, src: [u8]) -> bool {
-        HostIo.load(ram, LINUX_RAM, addr, src) == 0
+        let off = ram_offset(ram.bytes, addr, src.len) ?? return false
+        HostIo.load(ram.base, ram.bytes, off, src) == 0
     }
 }
 
@@ -28,10 +32,11 @@ priv service DeviceIo {
     fn tap_write(data: [u8]) -> i32
 }
 
-priv layer DeviceIo.Live(ram: u64, input: i32, stream: i32, tap: i32): DeviceIo needs { HostIo } {
+priv layer DeviceIo.Live(ram: Ram, input: i32, stream: i32, tap: i32): DeviceIo needs { HostIo } {
     fn disk_sync(fd: i32) -> i32 { HostIo.disk_sync(fd) }
     fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32 {
-        HostIo.disk_io(fd, ram, LINUX_RAM, addr, length, offset, writing)
+        let off = ram_offset(ram.bytes, addr, length) ?? return -14
+        HostIo.disk_io(fd, ram.base, ram.bytes, off, length, offset, writing)
     }
     fn serial_recv(mut data: [u8]) -> i32 { HostIo.read_ready(input, mut data) }
     fn stream_recv(mut data: [u8]) -> i32 { HostIo.stream_recv(stream, mut data) }
@@ -40,7 +45,7 @@ priv layer DeviceIo.Live(ram: u64, input: i32, stream: i32, tap: i32): DeviceIo 
     fn tap_write(data: [u8]) -> i32 { HostIo.tap_write(tap, data) }
 }
 
-priv fn socket_worker(shared: std.sync.Mutex<Vsock>, ram: u64, stream: i32, kick: i32, stop: i32, irq: i32) -> bool needs { std.sys.Poll, HostIo } {
+priv fn socket_worker(shared: std.sync.Mutex<Vsock>, ram: Ram, stream: i32, kick: i32, stop: i32, irq: i32) -> bool needs { std.sys.Poll, HostIo } {
     provide { GuestMemory.Live(ram), DeviceIo.Live(ram, -1, stream, -1) } {
         // Never enter a blocking poll on an inline fallback task.
         let ok = HostIo.worker_thread() != 0 && poll_socket(shared, stream, kick, stop, irq)
@@ -49,8 +54,8 @@ priv fn socket_worker(shared: std.sync.Mutex<Vsock>, ram: u64, stream: i32, kick
     }
 }
 
-priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: u64, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
-    let socket = new_vsock()
+priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: Ram, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
+    let socket = new_vsock(ram.bytes)
     socket.concurrent = mode is .Eventfd
     let shared = std.sync.Mutex.new(move socket)
     defer { let _ = std.sync.Mutex.into_inner(move shared) }

@@ -1,9 +1,9 @@
 namespace bloodboxer
 
 test "disk boot has no initrd and ACPI can expose both devices" {
-    let .Some(low) = low_memory("root=/dev/vda rw", 0, 0) else { fail std.NotFound {} }
+    let .Some(low) = low_memory("root=/dev/vda rw", 0, 0, DEFAULT_RAM) else { fail std.NotFound {} }
     assert std.bytes.load_u64_le(low, PARAMS + 0x218) == 0
-    assert low_memory("bad", 0, 1) is .None
+    assert low_memory("bad", 0, 1, DEFAULT_RAM) is .None
     let tables = device_tables(true, true, false, .Compatible)
     assert checksum(tables[640..851]) == 0
     assert std.bytes.load_u32_le(tables, 783) == DISK_MMIO.to_u32()
@@ -21,7 +21,7 @@ test "disk request bounds do not wrap on hostile sector numbers" {
 }
 
 test "capacity changes are grow-only, idempotent and distinct from ring interrupts" {
-    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: -1, sectors: 8, generation: 0 }
+    let d = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: -1, sectors: 8, generation: 0 }
     assert disk_config(d, 8) == 2 && disk_config(d, 0x10) == 516
     assert disk_config(d, 0x10c) == 126
     assert write_mmio(mut d.bus, 0x30, 1) && disk_config(d, 0x34) == 0
@@ -36,27 +36,33 @@ test "capacity changes are grow-only, idempotent and distinct from ring interrup
 }
 
 priv fn restore_block(mut d: Disk, state: [u8]) -> bool {
-    let .Some(devices) = decode_devices(state) else { return false }
+    let .Some(devices) = decode_devices(state, DEFAULT_RAM) else { return false }
     let .Some(image) = devices.block else { return false }
     apply_block(mut d, image)
 }
 
 test "block snapshot preserves cursor and rejects size mismatch and malformed rings" {
-    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 8, sectors: 4096, generation: 3 }
+    let d = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: 8, sectors: 4096, generation: 3 }
     d.bus.rings[0] = Ring { desc: 4096, avail: 8192, used: 12288, count: 128, cursor: 65535, ready: true }
     d.bus.irq = true
     let bytes = Vec.filled<u8>(80, 0)
     let devices = reset_devices()
     devices.controller.response = 42
     save_devices(devices.uart, devices.controller, d, mut bytes)
-    let other = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 4096, generation: 0 }
+    let other = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: 7, sectors: 4096, generation: 0 }
     assert restore_block(mut other, bytes)
     assert other.fd == 7 && other.generation == 3 && other.bus.irq && other.bus.rings[0].cursor == 65535
     other.sectors = 8192
     assert !restore_block(mut other, bytes)
     other.sectors = 4096
-    bytes.put_u64_le(48, LINUX_RAM)
+    bytes.put_u64_le(48, DEFAULT_RAM)
     assert !restore_block(mut other, bytes)
+    bytes.put_u64_le(48, HIGH_BASE)
+    assert decode_devices(bytes, LOW_LIMIT + MIB) is .Some(_)
+    assert decode_devices(bytes, LOW_LIMIT) is .None
+    // An aligned descriptor ring starting in RAM can still end in the gap.
+    bytes.put_u64_le(48, LOW_LIMIT - 16)
+    assert decode_devices(bytes, MAX_RAM) is .None
 }
 
 @budget(max_heap_allocs: 0)
@@ -64,11 +70,11 @@ priv fn block_roundtrip(d: Disk, mut bytes: Vec<u8>) -> bool {
     let devices = reset_devices()
     devices.controller.response = 42
     save_devices(devices.uart, devices.controller, d, mut bytes)
-    decode_devices(bytes) is .Some(_)
+    decode_devices(bytes, DEFAULT_RAM) is .Some(_)
 }
 
 test "block v1 matches legacy bytes and fails atomically on malformed or incomplete input" {
-    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 0x100000002, generation: 3 }
+    let d = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: 7, sectors: 0x100000002, generation: 3 }
     d.bus.selected = 4
     d.bus.dev_sel = 5
     d.bus.driver_sel = 6
@@ -86,7 +92,7 @@ test "block v1 matches legacy bytes and fails atomically on malformed or incompl
     ]
     assert bytes.len() == 80
     for i in 0..expected.len { assert bytes[14 + i] == expected[i] }
-    for n in 0..80 { assert decode_devices(bytes[0..n]) is .None }
+    for n in 0..80 { assert decode_devices(bytes[0..n], DEFAULT_RAM) is .None }
     for offset in [15u64, 44, 45, 46, 47, 78, 79] {
         let old = bytes[offset]
         bytes[offset] = 2
@@ -96,5 +102,5 @@ test "block v1 matches legacy bytes and fails atomically on malformed or incompl
         bytes[offset] = old
     }
     bytes.push(0)
-    assert decode_devices(bytes) is .None
+    assert decode_devices(bytes, DEFAULT_RAM) is .None
 }

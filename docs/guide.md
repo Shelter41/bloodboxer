@@ -46,6 +46,18 @@ supply its path, an initramfs containing /init and one quoted command line.
 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/cmdline)"
 ```
 
+A Linux guest boots with 256 MiB by default. Set `BLOODBOXER_MEMORY_MIB`
+to a whole number from 256 to 16384 for direct Linux commands. For example,
+to boot with 4 GiB, run
+
+```sh
+BLOODBOXER_MEMORY_MIB=4096 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/cmdline)"
+```
+
+Size the host for the guest working set plus VMM overhead. RAM is mapped
+on demand. Boot capacity is fixed until shutdown. The kernel and initramfs
+must fit below the [3 GiB device boundary](development.md#guest-memory).
+
 The kernel needs a physical ELF entry inside a file-backed executable segment,
 initramfs support and a built-in 8250 serial console. Use an initramfs that can
 run without a root disk or network. The default console is output-only.
@@ -236,7 +248,7 @@ ends the instance because the supervisor cannot establish its state.
 
 | Operation | Current subset |
 | --- | --- |
-| Configure | PUT /machine-config with one vCPU and 256 MiB, PUT /boot-source with a kernel and boot arguments, plus an initrd or one writable /drives/rootfs |
+| Configure | PUT /machine-config with one vCPU and 256–16384 MiB, PUT /boot-source with a kernel and boot arguments, plus an initrd or one writable /drives/rootfs |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
 | Save | Pause, then PUT /snapshot/create with Full, snapshot_path and mem_file_path. Choose two unused paths. |
@@ -244,8 +256,12 @@ ends the instance because the supervisor cannot establish its state.
 | Metadata | PUT and GET /mmds store JSON in the supervisor for host access only. |
 
 See [the integration test](../scripts/test-snapshot.py) for complete requests.
-The pre-boot machine query mirrors the reference default of 128 MiB. Only
-256 MiB is supported at launch. Configure it explicitly for portability.
+For HTTP or JSON launches, use `"machine-config": {"vcpu_count": 1, "mem_size_mib": 4096}`
+for 4 GiB. The supervisor takes the size from configuration, independent
+of the CLI environment. For compatibility the unconfigured pre-boot query
+reports 128 MiB. Omitting machine configuration boots with 256 MiB.
+Set it explicitly for portability. After launch or restore, `GET /machine-config`
+reports the active guest size.
 
 Pause can return a busy error until the guest consumes bytes already in
 the serial receiver. Input sent while paused remains in the host pipe for
@@ -263,7 +279,9 @@ checks the first eight bytes of each 4 KiB page for long runs of populated
 pages. It can write those runs directly from paused guest RAM. A zero
 prefix is inconclusive, so mixed batches still get a full SIMD scan.
 Zero pages read back as zeros, including at the end of RAM.
-Logical size stays at 256 MiB plus a 4 KiB header. Allocated storage depends
+Logical size is the configured RAM plus a 4 KiB header. A restore uses
+the saved capacity. The gap between 3 GiB and 4 GiB takes no space
+in the file. Allocated storage depends
 on the filesystem and can grow when copying or mapping a sparse file.
 The optional Bloodboxer field `memory_mode` on `PUT /snapshot/create`
 accepts `"Sparse"` or `"Dense"`. Dense can save time on nearly full guests.

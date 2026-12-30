@@ -1,5 +1,8 @@
 namespace bloodboxer
 
+// Bound work and the 32-bit used length independently of VM capacity.
+priv const MAX_BLOCK_REQUEST: u64 = 256 * MIB
+
 // One synchronous virtio-blk queue. SEG_MAX reserves room for the request
 // header and status byte. FLUSH lets ext4 order journal commits.
 priv const BLOCK_FEATURES: u32 = (1 << 2) | (1 << 9)
@@ -47,7 +50,7 @@ priv fn block_status(d: Disk, op: u32, sector: u64, buffers: [Buffer]) -> u8 nee
     if op > 1 { return 2 }
     let bytes: u64 = 0
     for buf in buffers {
-        if buf.writable != (op == 0) || buf.length > LINUX_RAM - bytes { return 1 }
+        if buf.writable != (op == 0) || buf.length > MAX_BLOCK_REQUEST - bytes { return 1 }
         bytes += buf.length
     }
     if !block_range(d.sectors, sector, bytes) { return 1 }
@@ -82,7 +85,7 @@ priv fn block_request(d: Disk, mut q: Ring, first: u32) -> bool needs { GuestMem
             return complete(mut q, first, if status == 0 { written } else { 1 })
         } else {
             if flags == 3 {
-                if length >= LINUX_RAM || written.to_u64() + length > LINUX_RAM { return false }
+                if length >= MAX_BLOCK_REQUEST || written.to_u64() + length > MAX_BLOCK_REQUEST { return false }
                 written += length.to_u32()
             }
             if used >= buffers.len { return false }
@@ -166,7 +169,7 @@ priv fn append_block_v1(d: Disk, mut state: Vec<u8>) {
     state.push_u16_le(0)
 }
 
-priv fn decode_block_v1(mut r: std.bytes.Reader) -> Option<BlockV1> {
+priv fn decode_block_v1(mut r: std.bytes.Reader, capacity: u64) -> Option<BlockV1> {
     let sectors = r.u64_le() ?? return .None
     let generation = r.u32_le() ?? return .None
     let selected = r.u32_le() ?? return .None
@@ -185,7 +188,7 @@ priv fn decode_block_v1(mut r: std.bytes.Reader) -> Option<BlockV1> {
     let reserved = r.u16_le() ?? return .None
     if reserved != 0 || !r.is_empty() { return .None }
     let ring = Ring { desc, avail, used, count, cursor, ready }
-    if ready && !valid_ring(ring) { return .None }
+    if ready && !valid_ring(ring, capacity) { return .None }
     .Some(BlockV1 { sectors, generation, selected, dev_sel, driver_sel, status, modern, irq, changed, ring })
 }
 

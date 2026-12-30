@@ -10,8 +10,8 @@ priv struct Vsock {
     concurrent: bool, readable: bool, connected_once: bool, peer: u32, sent: u32, received: u32, space: u32, reply: u16,
 }
 
-priv fn new_vsock() -> Vsock {
-    Vsock { bus: transport(3, 0), concurrent: false, readable: false, connected_once: false, peer: 0, sent: 0, received: 0, space: 0, reply: 0 }
+priv fn new_vsock(ram_bytes: u64) -> Vsock {
+    Vsock { bus: transport(3, 0, ram_bytes), concurrent: false, readable: false, connected_once: false, peer: 0, sent: 0, received: 0, space: 0, reply: 0 }
 }
 
 priv fn accept_packet(mut v: Vsock, p: [u8]) -> bool needs { DeviceIo } {
@@ -146,7 +146,7 @@ priv fn socket_write(mut v: Vsock, reg: u64, value: u32) -> bool {
     if reg == 0x70 && value == 0 {
         let concurrent = v.concurrent
         let used = v.connected_once
-        v = new_vsock()
+        v = new_vsock(v.bus.ram_bytes)
         v.concurrent = concurrent
         v.connected_once = used
         return true
