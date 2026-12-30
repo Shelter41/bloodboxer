@@ -14,3 +14,7 @@ from changes and bug reports.
 
 For a compiler update, change the toolchain pin and platform checksums together.
 Compare both archives with the publisher's release metadata, then run both suites.
+
+After updating the Intel benchmark JSON files, run `./scripts/plot-benchmarks.py`
+with [uv](https://docs.astral.sh/uv/) installed to regenerate the README charts.
+Check the tables and image descriptions against the new results.

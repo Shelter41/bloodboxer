@@ -156,6 +156,8 @@ The guest uses Linux 6.1.155, one vCPU and 256 MiB. Warm command timings
 exclude boot and mostly hit the guest page cache. They do not measure disk
 throughput or the startup time of a full distribution with systemd.
 
+![Warm commands on ext4 took less than 0.7 ms at the median for both VMMs.](.github/assets/intel-disk.png)
+
 | Request | Bloodboxer p50 | Firecracker p50 | Bloodboxer p95 | Firecracker p95 |
 | --- | ---: | ---: | ---: | ---: |
 | `/bin/true`, timed reply | 0.532 | 0.528 | 0.568 | 0.597 |
@@ -204,6 +206,8 @@ i7-7700 running Linux 7.1.6, with a Linux 6.1.155 guest. Each binary ran one
 warm-up and 12 measured boots. Times are host wall-clock milliseconds from
 process launch to the userspace marker. The guest's subsequent one-second
 wait and reboot are excluded.
+
+![Median boot time fell from 894.7 to 346.2 ms with i8042 support. Firecracker took 343.4 ms.](.github/assets/intel-boot.png)
 
 | Binary | Minimum | Median | Maximum |
 | --- | ---: | ---: | ---: |
@@ -273,6 +277,8 @@ Direct `uname` saved 0.41 ms over invoking a shell with the same selector
 size. For commands that need no shell expansion, this is a larger saving
 than switching VMMs.
 
+![Both VMMs took longer to run true and uname over serial after a 5 ms pause, even excluding the pause.](.github/assets/intel-commands.png)
+
 With [5 ms between requests](benchmarks/intel-commands-spaced.json), each
 case ran 300 times per binary. Median full-text `uname -s` took 2.509 ms on
 Bloodboxer and 2.740 ms on Firecracker. The p95s were nearly equal at
@@ -323,6 +329,8 @@ guest archive were identical across transports. The vsock launch enables
 device discovery in Bloodboxer and selects the agent's socket mode on both
 VMMs. Values are median host round trips in milliseconds on the same
 i7-7700 and Linux 7.1.6 host.
+
+![For a 256-byte reply, switching from serial to vsock cut median latency from 3.040 to 0.664 ms on Bloodboxer and from 3.529 to 0.662 ms on Firecracker.](.github/assets/intel-transport.png)
 
 | Request | Bloodboxer serial | Bloodboxer vsock | Firecracker serial | Firecracker vsock |
 | --- | ---: | ---: | ---: | ---: |
