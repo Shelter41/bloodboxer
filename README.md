@@ -1,4 +1,6 @@
-# Bloodboxer
+<h1 align="center">
+  <img src=".github/assets/bloodboxer.png" alt="BloodBoxer" width="600">
+</h1>
 
 Bloodboxer is a standalone microVM monitor for x86-64 Linux. It boots Linux
 directly on [KVM](https://docs.kernel.org/virt/kvm/api.html). The VM lifecycle,
