@@ -100,7 +100,7 @@ API startup has the largest measured payoff for the HTTP path.
 On a Docker build machine with curl, cpio, patch and gzip, run
 `./scripts/prepare-milestones.sh` from the project root. The resulting
 `build/boot-fixture` directory is portable to a dedicated x86-64 Intel KVM
-host. From that directory, with the [kernel build dependencies](../../README.md#profile-startup-and-memory),
+host. From that directory, with the [kernel build dependencies](../README.md#profile-startup-and-memory),
 Python 3, e2fsprogs, GNU coreutils, tar, iproute2, unshare and permission to
 create an isolated TAP namespace, run the following commands. Supply a local
 Firecracker v1.19.0 executable.

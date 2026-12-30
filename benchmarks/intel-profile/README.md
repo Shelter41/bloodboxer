@@ -136,7 +136,7 @@ Bloodboxer has no restore or networking implementation to compare yet.
 
 ## Reproduce
 
-Use the [boot and disk prerequisites](../../README.md) on a dedicated x86-64
+Use the [boot and disk prerequisites](../../docs/guide.md) on a dedicated x86-64
 Linux KVM host. Use trusted inputs only. The shell commands below assume a
 local Firecracker v1.19.0 binary supplied through FC and an earlier Bloodboxer
 binary supplied through BASE for the two legacy comparisons. BASE was the

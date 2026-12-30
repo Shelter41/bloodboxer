@@ -126,7 +126,7 @@ The earlier Bloodboxer build was measured only with default pages.
 Run `./scripts/prepare-milestones.sh` from the project root with Docker,
 curl, cpio, patch and gzip. Use the resulting `build/boot-fixture` directory
 on an isolated Intel x86-64 KVM host. The host needs a local Firecracker
-v1.19.0 executable, [kernel build dependencies](../../README.md#profile-startup-and-memory),
+v1.19.0 executable, [kernel build dependencies](../README.md#profile-startup-and-memory),
 Python 3, procps, GNU coreutils, e2fsprogs, tar and a tmpfs with at least
 2 GiB free. From the fixture directory, set TMPDIR to that tmpfs.
 

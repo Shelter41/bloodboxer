@@ -73,7 +73,7 @@ for the current schedule and timings.
 Run `./scripts/prepare-milestones.sh` from the project root on a Docker build
 machine with curl, cpio, patch and gzip. Use the resulting
 `build/boot-fixture` on a dedicated Intel x86-64 KVM host with the
-[kernel build dependencies](../../README.md#profile-startup-and-memory),
+[kernel build dependencies](../README.md#profile-startup-and-memory),
 Python 3, procps, e2fsprogs, tar and a tmpfs with at least 2 GiB free.
 Run from the fixture directory, choosing a tmpfs path for TMPDIR.
 

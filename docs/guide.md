@@ -1,0 +1,281 @@
+# Running Bloodboxer
+
+[Build](#build-and-run) · [Linux](#boot-linux) · [Root disk](#boot-a-writable-root-disk) · [Vsock](#persistent-virtio-vsock-stream) · [Networking](#guest-networking) · [HTTP API](#snapshots-and-the-control-api)
+
+Use an isolated x86-64 Linux host and trusted inputs. Run commands from the
+project root unless the instructions specify a fixture directory.
+
+## Build and run
+
+Use x86-64 Linux with a CPU supported by Blood 0.0.25, glibc, Clang 16 or newer,
+Linux UAPI and libc development headers, curl, tar and coreutils. The process
+needs read/write access to /dev/kvm to run a guest. Ubuntu 24.04 is the reference
+build environment in the [Dockerfile](../Dockerfile).
+
+```sh
+./scripts/build.sh
+./build/bloodboxer probe
+./build/bloodboxer hello
+```
+
+Expected guest output
+
+```text
+Hello from Bloodboxer!
+```
+
+The build fetches the compiler pinned in [package.blood](../package.blood), verifies
+its archive against [the checksums](../scripts/toolchains.sha256) and caches it under
+`$XDG_CACHE_HOME/bloodboxer` or `~/.cache/bloodboxer`. No global install is needed.
+The executable runs directly against KVM. The `hello` command needs
+no guest files.
+
+For a container build on an x86-64 Linux host with Docker and KVM access
+
+```sh
+./scripts/build-image.sh
+docker run --rm --device /dev/kvm bloodboxer:local hello
+```
+
+## Boot Linux
+
+To boot a trusted, uncompressed, little-endian x86-64 Linux ELF on a KVM host,
+supply its path, an initramfs containing /init and one quoted command line.
+
+```sh
+./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/cmdline)"
+```
+
+The kernel needs a physical ELF entry inside a file-backed executable segment,
+initramfs support and a built-in 8250 serial console. Use an initramfs that can
+run without a root disk or network. The default console is output-only.
+For a trusted test process with a dedicated stdin pipe, `linux-stdio` also
+forwards input to COM1. The process must be able to reopen the read end
+through `/proc/self/fd/0`. This gives the VM private nonblocking and signal
+settings. The [Blood receiver](../serial.blood) reads up to 64 bytes at a time
+on the vCPU thread and shares IRQ4 with the transmitter.
+The console implements the FIFO status bits used by Linux for transmit
+bursts. It does not model exact UART timing, receive thresholds or flow
+control. A keyboard controller reset request from `reboot=k` terminates the VM. Compressed bzImage
+kernels are unsupported.
+
+For a reproducible smoke test, use Docker, curl and cpio. The script verifies
+the [pinned kernel](../tests/kernel.sha256), builds a static [PID 1](../tests/init.c)
+and checks the serial log for the RAM map, userspace marker and reboot.
+On Apple Silicon, Docker needs amd64 emulation for the build.
+
+```sh
+./scripts/test-linux.sh --tcg
+```
+
+The TCG test exports the simulator's RAM and register inputs just before
+the first vCPU run. A [test-only reset ROM](../tests/reset.asm) switches the
+emulated CPU to long mode using the supplied GDT, page tables, entry and
+boot parameters. QEMU provides CPU execution and devices in this test.
+The separate hardware test exercises Bloodboxer's own KVM and serial paths.
+
+## Boot a writable root disk
+
+Use a trusted, disposable raw filesystem image or an unmounted Linux block
+device dedicated to the guest. **This command writes directly to its backing
+store.** The file must be nonempty and a multiple of 512 bytes. A relative
+symlink is supported. The kernel needs ACPI, virtio-MMIO, virtio-blk and
+ext4 built in. The device appears as `/dev/vda` without a partition table or
+initramfs. The guest must provide its own init.
+
+```sh
+./build/bloodboxer linux-block ./vmlinux ./rootfs "$(cat tests/disk-cmdline)"
+```
+
+[block.blood](../block.blood) implements a single synchronous queue with
+read, write and flush. It validates descriptor chains and sector bounds
+before transferring data between guest RAM and the opened disk. Storage
+provisioning and copy-on-write snapshots belong to the host. After growing
+the backing store, the host can send `SIGUSR1` to the VMM to recheck its
+capacity. A configuration interrupt announces growth to Linux. The guest
+can then expand ext4 with `resize2fs /dev/vda`. Shrinking the live disk or
+replacing its backing file is unsupported. A failed rescan stops the VM.
+The Firecracker HTTP drive refresh endpoint is still pending.
+
+### Reproduce the disk checks
+
+From the project root, use Docker, curl and cpio to prepare a bundle with
+a [pinned Ubuntu 24.04 base](../tests/disk-image), a [test PID 1](../tests/disk-init.c)
+and the command agent. Keep generated artifacts local. Run these tests from
+`build/boot-fixture/` on an isolated Linux x86-64 KVM host with Bash,
+GNU coreutils, tar, gzip and e2fsprogs.
+
+```sh
+./scripts/prepare-disk.sh
+cd build/boot-fixture
+./scripts/test-disk.sh --file
+```
+
+Run the file test as a user with KVM access. Look for `BB_RESIZED 402653184`
+on the first boot, `BB_PERSISTED` on the second and `Disk test passed (--file)`.
+
+The optional LVM test (`sudo ./scripts/test-disk.sh --lvm`) also
+needs LVM2, thin provisioning, util-linux and root to create and remove a
+temporary loop-backed pool. It restricts LVM commands to that loop device
+and runs the VMM as `nobody` with group `kvm`. Use a bundle and temporary
+directory reachable by that account. Use only trusted test bundles.
+
+Both tests boot from the relative path `rootfs`, write and flush a 64 KiB
+pattern, grow the mounted root from 256 to 384 MiB, reboot and check the
+pattern. They run `e2fsck -fn` after each shutdown. The LVM test also checks
+that the original thin volume is byte-identical to its initial image. Both
+passed on Intel KVM. The simulator checks that a failed flush and a write
+extending beyond the disk return I/O errors to the guest.
+
+## Persistent virtio-vsock stream
+
+The [command guest](../tests/command-init.c) connects once to host CID 2,
+port 5000 and handles all requests on that stream. The host listens on `UDS_BASE_5000` in a private
+directory. Bloodboxer opens this one backend at startup and answers the
+guest's connection request when it arrives. Firecracker opens its backend
+on the guest request. The runner waits for the guest's ready message before
+timing either path. No host network, kernel vhost device or shell service is
+needed.
+
+[ACPI tables](../acpi.blood) describe the device to kernels without command-line
+MMIO discovery. The [Blood device](../vsock.blood) negotiates modern virtio-MMIO
+with split rings, copies bounded descriptor chains and signals IRQ5. The
+default path uses a Unix socket and wakes KVM on input. The guest has CID 3.
+Blood remembers readable input until the socket reports EAGAIN. It retries
+when the guest posts buffers or returns credit. The default path requests
+refill notifications only when the receive queue runs out of buffers.
+Each read fits the space left in the guest buffers after the 44-byte
+header. The [pause and resume test](../scripts/test-wakeups.py) queues bursts
+across buffer boundaries on both Bloodboxer and Firecracker.
+
+This first implementation supports one guest-initiated stream per boot,
+with at most 4096 bytes per packet. The event queue is reserved for future
+transport resets. Reconnection, multiple ports, host-initiated connections
+and sustained backpressure are unsupported. Invalid packets or a blocked
+host write can stop the test VM. Use trusted fixtures only.
+
+### Experimental vsock notifications
+
+Select a path with `BLOODBOXER_VSOCK` on a vsock boot. The API child
+inherits this setting. The same binary supports all three modes.
+
+| Value | Input and queue handling | Guest interrupt |
+| --- | --- | --- |
+| `signal` (default) | SIGIO and MMIO on the vCPU thread | KVM_IRQ_LINE |
+| `irqfd` | SIGIO and MMIO on the vCPU thread | KVM_IRQFD |
+| `eventfd` | Blood task polling the host socket and a KVM_IOEVENTFD for transmit queue 1 | KVM_IRQFD |
+
+For `eventfd`, use `BLOOD_THREADS=2` as in the benchmark. The worker
+requires at least two task slots. An unsupported registration or insufficient
+task capacity fails startup. The [worker](../notify.blood) shares the device
+with the vCPU through a Blood mutex. Receive refills still exit to the
+vCPU, and the guest must leave posted buffers stable until completion.
+The worker releases the mutex before waiting. Pause takes the same mutex
+through resume, and shutdown wakes and joins the worker before releasing
+the socket or RAM. Live vsock snapshot support remains out of scope.
+
+See the [latency, CPU, memory and exit measurements](../benchmarks/intel-notify/README.md)
+and the [comparison runner](../scripts/benchmark-notify.sh). Both experimental
+modes are for isolated tests with trusted guests.
+
+## Guest networking
+
+Set `BLOODBOXER_TAP` to the name of a dedicated TAP device for a Linux
+guest with ACPI, virtio-MMIO and virtio-net. The caller provides permissions,
+addressing, routes and isolation. The device uses one receive and one
+transmit queue, a standard Ethernet MTU and no offloads. There is no built-in
+DHCP, NAT or metadata server.
+
+Run `./scripts/prepare-net.sh` on the Docker build machine. From the resulting
+`build/boot-fixture` directory on the KVM test host, run
+`./scripts/test-net.sh` with Python 3, iproute2, unshare, /dev/net/tun and
+permission to create a network namespace and TAP. The test exchanges 256
+checked UDP datagrams in each direction without an external route. Set
+`TEST_API=1` to configure the guest through the native API instead of the CLI.
+
+## Snapshots and the control API
+
+The [native HTTP supervisor](../api.blood) is built into Bloodboxer. It runs
+one VM and requires no Python installation. On Linux, run the following
+from a private directory with a trusted client. The socket must be unused.
+
+```sh
+bloodboxer --api-sock ./api.sock
+```
+
+For a local build the executable is `./build/bloodboxer`. Add
+`--config-file FILE` after the socket path to boot immediately from JSON.
+The supervisor starts a separate copy of the executable via /proc/self/exe.
+The child inherits standard streams and exits with the supervisor. The
+supervisor exits after guest shutdown. Only trusted callers should have
+access to the socket. They can supply host file paths.
+
+Use one HTTP/1.0 or HTTP/1.1 request per Unix socket connection. Send a
+Content-Length for a JSON body. Headers are limited to 8 KiB, bodies and
+config files to 64 KiB, and JSON nesting to 32 levels. Chunked requests
+are unsupported. The supervisor handles one request at a time. It allows
+five seconds to read each request and 20 seconds for a VM acknowledgement.
+A failed launch can be retried. Losing an acknowledgement after startup
+ends the instance because the supervisor cannot establish its state.
+
+| Operation | Current subset |
+| --- | --- |
+| Configure | PUT /machine-config with one vCPU and 256 MiB, PUT /boot-source with a kernel and boot arguments, plus an initrd or one writable /drives/rootfs |
+| Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
+| Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
+| Save | Pause, then PUT /snapshot/create with Full, snapshot_path and mem_file_path. Choose two unused paths. |
+| Load | On a fresh instance, PUT /snapshot/load with snapshot_path, a File mem_backend and optional resume_vm. Pass a private rootfs copy in drive_overrides for disk guests. |
+| Metadata | PUT and GET /mmds store JSON in the supervisor for host access only. |
+
+See [the integration test](../scripts/test-snapshot.py) for complete requests.
+The pre-boot machine query mirrors the reference default of 128 MiB. Only
+256 MiB is supported at launch. Configure it explicitly for portability.
+
+Pause can return a busy error until the guest consumes bytes already in
+the serial receiver. Input sent while paused remains in the host pipe for
+resume and is excluded from saved state.
+
+Full snapshots support a single serial guest with an initramfs or one
+virtio-block root disk. Disconnecting a live TAP or vsock stream is outside
+this format. Use the same host, VMM build and CPU profile. The native
+[KVM state](../snapshot.h) includes CPU, clocks, interrupt controllers, serial,
+keyboard controller and block queue state. The reader supports the original
+4 KiB XSAVE layout. These files are incompatible with Firecracker snapshots.
+
+Full snapshots default to sparse RAM files. The [Blood writer](../snapshot.blood)
+checks 4 KiB pages in 64 KiB batches and writes adjacent populated pages
+together. Zero pages read back as zeros, including at the end of RAM.
+Logical size stays at 256 MiB plus a 4 KiB header. Allocated storage depends
+on the filesystem and can grow when copying or mapping a sparse file.
+The optional Bloodboxer field `memory_mode` on `PUT /snapshot/create`
+accepts `"Sparse"` or `"Dense"`. Dense can save time on nearly full guests.
+Both use the same version 1 format and load request.
+
+Keep the state and RAM files private, trusted and immutable. The reader
+checks sizes, format, a shared generation ID and selected CPU properties.
+These checks cannot authenticate contents. Each restore privately maps
+the RAM file and faults pages in on demand. The original files must remain
+intact for the life of the VM. For disk guests, copy or snapshot the
+external disk **while paused** and provide each clone a writable copy of
+that exact image. The reader checks capacity only. Quiesce applications
+before saving and account for cloned identities, secrets and randomness.
+
+For a direct resume without HTTP, run
+`./build/bloodboxer restore STATE MEMORY [ROOTFS]` with a dedicated stdin
+pipe. For the end-to-end tests, prepare the command and disk fixtures,
+then run `./scripts/test-snapshot.py` and `./scripts/test-snapshot.py --disk`
+from the fixture directory on Linux KVM. Add `--measure-api` to include fresh
+supervisor processes.
+
+## Compatibility reference
+
+With Python 3 and a local Firecracker v1.19.0 binary, run
+`./scripts/check-reference.py /path/to/firecracker`. It starts two disposable
+instances, sends [eight pre-boot requests](../tests/preboot.json) over Unix sockets
+and compares the normalized results with [the fixture](../tests/firecracker-1.19.0.json).
+Repeat with `./scripts/check-reference.py ./build/bloodboxer`.
+Run `./scripts/test-api.py ./build/bloodboxer` to check HTTP framing,
+validation, failed launches and socket cleanup on Linux without KVM.
+The test never boots a guest or opens a disk. Matching these eight cases
+covers a small part of the Firecracker API. Unsupported configurations and
+endpoints can return different errors.

@@ -1,0 +1,76 @@
+# Bloodboxer internals and tests
+
+## How it works
+
+[main.blood](../main.blood) owns the guest program, VM lifecycle, x86 initialization
+parameters and resource lifetimes. [ownership.blood](../ownership.blood)
+uses linear types for the KVM device, VM, vCPU, guest RAM, run page,
+root disk, TAP, vsock, serial pipe and snapshot files.
+The Linux ABI still receives raw descriptor numbers and addresses.
+[events.blood](../events.blood) defines wakeup priorities and routes MMIO.
+The [vCPU loop](../linux.blood) drains pending pause, serial or vsock input,
+network and disk events before reentering KVM. Serial and vsock are
+mutually exclusive input modes. Both use SIGIO by default. The C
+adapter handles the Linux signal mask and nonblocking reads.
+[snapshot.blood](../snapshot.blood) validates the shared file header and
+generation, requests a private RAM mapping and writes the snapshot pair.
+[snapshot.h](../snapshot.h) handles the native register layout, CPU checks
+and KVM ioctl ordering.
+[device_state.blood](../device_state.blood) and [block.blood](../block.blood)
+validate the fixed-width version 1 device record before applying it.
+[linux.blood](../linux.blood) validates ELF
+segments, prepares the [Linux boot protocol](https://docs.kernel.org/arch/x86/boot.html)
+structures and handles COM1 and reset requests. [virtio.blood](../virtio.blood)
+provides the shared MMIO registers and split-ring handling for disk, network and
+socket devices. [device_io.blood](../device_io.blood) installs the guest memory
+and device I/O services once per task. The queue handlers work with guest
+offsets and fixed scratch space. [kvm_linux.c](../kvm_linux.c) translates
+Linux ioctl definitions, mapped memory and register structures into a small C ABI.
+The kernel headers define the layouts.
+[api_linux.h](../api_linux.h) handles Unix sockets, fork, exec, waitpid and poll.
+[api.blood](../api.blood) handles HTTP framing, JSON, deadlines, startup
+retry, lost acknowledgements and VM state transitions. The VMM reads the reported run-page size,
+bounds-checks I/O and closes the vCPU and VM before unmapping guest RAM.
+
+[The simulator](../tests/simulated.c) substitutes the device and ioctls only in a
+test binary. It decodes the fixture from guest memory and shares a run page with
+the production loop. It exercises interrupted calls and failure cleanup, but
+cannot verify CPU execution, guest register validity or host isolation.
+
+See the [roadmap](../ROADMAP.md) and [development guide](../CONTRIBUTING.md).
+
+## Verify
+
+| Command | What it proves |
+| --- | --- |
+| `./scripts/test.sh` | Release build, Blood checks, lint, unit tests and CLI behavior. On Linux x86-64 it also runs the Python 3 API checks and a simulator with mock KVM calls. |
+| `./scripts/test-kvm.sh` | Requires a real KVM device, probes the API and runs five fresh guests with timeouts. Missing hardware is a failure. |
+| `./scripts/test-linux.sh --tcg` | Boot the prepared image under software emulation. The simulator separately checks serial interrupts, input, output and reset. |
+| `./scripts/test-linux.sh --kvm` | Boot the same Linux fixture directly through the production VMM on x86-64 Linux with /dev/kvm. |
+
+On Apple Silicon with Xcode Command Line Tools, the portable suite runs on
+macOS 15 or newer. The native macOS binary rejects VM execution. An emulated
+Linux build cannot establish hardware compatibility or performance.
+
+### Resource ownership and snapshot compatibility
+
+The [ownership checks](../tests/check-ownership.sh) remove and duplicate each
+cleanup call in disposable source copies. They cover KVM, device, eventfd
+and snapshot resources. The compiler must reject every variant. The Linux
+simulator checks the order of descriptor closes and unmaps, including
+after partial setup.
+
+Use the [lifecycle benchmark](../scripts/benchmark-lifecycle.sh) with a local
+Firecracker executable on an isolated Intel KVM host. The optional third
+argument adds an earlier Bloodboxer build for regression checks and
+two-way disk snapshot tests. See the [fixture instructions](../benchmarks/intel-owners/README.md#reproduce).
+
+### Virtio queue checks
+
+The [portable queue tests](../queue_tests.blood) exercise the production disk,
+vsock and network queue handlers with in-memory Blood layers. They check
+descriptor bounds, cyclic chains, 16-bit cursor wrap and the maximum disk
+chain. Test wrappers enforce zero Blood heap allocations during queue
+processing. Setup, Linux calls and the wider VM lifecycle are outside that
+measurement. See the [Intel comparison](../benchmarks/intel-queues/README.md)
+for the before and after results.
