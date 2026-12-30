@@ -20,7 +20,10 @@ def exchange(address, parts, expected):
         stream.settimeout(4)
         stream.connect(str(address))
         for part in parts:
-            stream.sendall(part)
+            # A complete GET can be answered and closed before even a
+            # zero-length send. Keep the split headers, skip empty bodies.
+            if part:
+                stream.sendall(part)
         response = http.client.HTTPResponse(stream)
         response.begin()
         body = response.read()
