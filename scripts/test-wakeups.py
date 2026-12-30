@@ -47,7 +47,7 @@ def serial(binary, kernel, reference):
     print(binary.name, "passed serial bursts across six pause/resume cycles")
 
 
-def exercise(binary, kernel, reference, mode=None):
+def exercise(binary, kernel, reference, mode=None, machine=None):
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:
         base = Path(tmp)
         sock = base / "api"
@@ -66,6 +66,8 @@ def exercise(binary, kernel, reference, mode=None):
         if reference:
             argv += ["--log-path", "/dev/null"]
         env = os.environ.copy()
+        if machine:
+            env["BLOODBOXER_MACHINE"] = machine
         if mode:
             env.update(BLOODBOXER_VSOCK=mode, BLOOD_THREADS="2")
         with subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL) as p:
@@ -101,7 +103,7 @@ def exercise(binary, kernel, reference, mode=None):
             finally:
                 if p.poll() is None:
                     p.kill()
-    print(binary.name, mode or "", "passed vsock bursts across four pause/resume cycles")
+    print(binary.name, machine or mode or "", "passed vsock bursts across four pause/resume cycles")
 
 
 def worker_errors(binary, kernel):
@@ -140,6 +142,8 @@ def main():
     parser.add_argument("--kernel", type=Path, default=ROOT / "vmlinux")
     parser.add_argument("--compare-notify", action="store_true",
                         help="also exercise both experimental Bloodboxer modes and worker errors")
+    parser.add_argument("--compare-machine", action="store_true",
+                        help="exercise the headless vsock profile and reject a serial-only boot")
     args = parser.parse_args()
     kernel = args.kernel.resolve(strict=True)
     for binary, reference in ((args.binary, False), (args.firecracker, True)):
@@ -151,6 +155,13 @@ def main():
             worker_errors(path, kernel)
         else:
             exercise(path, kernel, reference)
+        if args.compare_machine and not reference:
+            exercise(path, kernel, False, machine="minimal")
+            bad = subprocess.run([path, "linux", kernel, ROOT / "commands.cpio", "quiet"],
+                                 env=dict(os.environ, BLOODBOXER_MACHINE="minimal"),
+                                 stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5)
+            if bad.returncode != 1 or b"minimal without vsock" not in bad.stderr:
+                raise RuntimeError("minimal profile accepted a guest without vsock")
 
 
 if __name__ == "__main__":

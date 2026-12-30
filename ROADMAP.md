@@ -34,8 +34,10 @@ should run independently against the same test fixtures.
 11. [x] Compare the [Blood polling task](notify.blood) with the signal
     path and an IRQ-only change. Record [three modes and Firecracker](benchmarks/intel-notify/README.md)
     under continuous and spaced command traffic.
-12. [ ] Compare a minimal virtual hardware profile with the compatible machine.
-13. [ ] Audit the remaining C boundary and keep VM policy in Blood.
+12. [x] Compare [minimal and compatible machines](benchmarks/intel-machine/README.md)
+    with the same disk, command agent and Firecracker reference.
+13. [x] [Audit the C boundary](docs/development.md#blood-and-c-responsibilities)
+    and move CPUID feature selection into [Blood](machine.blood).
 
 ## 1. First guest — in progress
 

@@ -80,12 +80,34 @@ priv fn next_extent(data: [u8], mut cursor: u64) -> Option<Extent> {
     .Some(Extent { start, end: data.len })
 }
 
-// Use one bounded copy per batch. Only write bytes we actually scanned.
-// Neither a guest pointer nor a reference to a live mapping escapes into Blood.
-priv fn sparse_ram(fd: i32) -> i32 needs { GuestMemory, Kvm } {
+// A nonzero prefix proves a page is populated. A zero prefix proves
+// nothing, so the full SIMD scan still handles that page. The paused
+// serial guest has no concurrent writer to RAM.
+@budget(max_heap_allocs: 0)
+priv fn populated_prefix(start: u64, end: u64) -> Option<u64> needs { GuestMemory } {
+    let at = start
+    let word: [u8; 8] = [0; 8]
+    while at < end {
+        if !GuestMemory.read(at, mut word) { return .None }
+        if std.bytes.load_u64_le(word, 0) == 0 { break }
+        at += SNAP_PAGE
+    }
+    .Some(at)
+}
+
+priv fn sparse_ram(fd: i32, ram: u64) -> i32 needs { GuestMemory, Kvm, HostIo } {
     let batch: [u8; 65536] = [0; 65536]
     let base: u64 = 0
     while base < LINUX_RAM {
+        // Send long runs from guest RAM in one bounded Linux write path.
+        // Short and mixed batches use the existing copy and scan.
+        let .Some(end) = populated_prefix(base, LINUX_RAM) else { return -5 }
+        if end - base >= batch.len {
+            let rc = HostIo.disk_io(fd, ram, LINUX_RAM, base, end - base, SNAP_PAGE + base, 1)
+            if rc < 0 { return rc }
+            base = end
+            continue
+        }
         let n = std.num.min<u64>(batch.len, LINUX_RAM - base)
         if !GuestMemory.read(base, mut batch[0..n]) { return -5 }
         let cursor: u64 = 0
@@ -124,7 +146,7 @@ priv fn save_snapshot(cpu: i32, ram: u64, serial: [u8], state: [u8], memory: [u8
     if rc == 0 { rc = Kvm.image_write(fd, 0, image[0..40]) }
     if rc == 0 {
         rc = if dense { HostIo.disk_io(fd, ram, LINUX_RAM, 0, LINUX_RAM, SNAP_PAGE, 1) }
-            else { sparse_ram(fd) }
+            else { sparse_ram(fd, ram) }
     }
     rc = finish_file(move backing, rc)
     if rc == 0 {

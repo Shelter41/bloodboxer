@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Measure sequential requests on a warm KVM guest over serial or virtio-vsock."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -119,15 +120,48 @@ def task_times(pid):
             for t in Path(f"/proc/{pid}/task").iterdir()}
 
 
-def run(argv, work, count, idle_ms, listener, wrap_test, trace_count, mode):
+@contextmanager
+def launch_trace(enabled):
+    """Count exits from launch to BB_READY. Never use traced boots for latency."""
+    if not enabled:
+        yield None
+        return
+    root = Path("/sys/kernel/tracing/instances") / f"launch-{os.getpid()}"
+    root.mkdir()
+    try:
+        (root / "tracing_on").write_text("0")
+        (root / "set_event_pid").write_text(str(os.getpid()))
+        (root / "options/event-fork").write_text("1")
+        (root / "events/kvm/kvm_userspace_exit/enable").write_text("1")
+        (root / "tracing_on").write_text("1")
+        yield root
+    finally:
+        root.rmdir()
+
+
+def launch_counts(root):
+    (root / "tracing_on").write_text("0")
+    trace = (root / "trace").read_text()
+    sizes = re.search(r"entries-in-buffer/entries-written:\s*(\d+)/(\d+)", trace)
+    exits = trace.count(": kvm_userspace_exit:")
+    if not sizes or not exits or exits != int(sizes[2]) or sizes[1] != sizes[2]:
+        raise RuntimeError("incomplete launch trace")
+    return dict(boot_exits=exits, boot_io=trace.count("reason KVM_EXIT_IO "),
+                boot_mmio=trace.count("reason KVM_EXIT_MMIO "))
+
+
+def run(argv, work, count, idle_ms, listener, wrap_test, trace_count, mode, machine):
     samples = {name: [] for name, _ in CASES.values()}
     stream = None
     output = subprocess.DEVNULL if listener else subprocess.PIPE
     env = os.environ.copy()
+    if machine:
+        env["BLOODBOXER_MACHINE"] = machine
     if mode:
         env["BLOODBOXER_VSOCK"] = mode
     launched = time.monotonic_ns()
-    with subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.PIPE, stdout=output, bufsize=0) as proc:
+    with launch_trace(machine and trace_count) as launch, subprocess.Popen(
+            argv, cwd=work, env=env, stdin=subprocess.PIPE, stdout=output, bufsize=0) as proc:
         try:
             if listener:
                 stream, _ = listener.accept()
@@ -136,6 +170,7 @@ def run(argv, work, count, idle_ms, listener, wrap_test, trace_count, mode):
                 reader, writer = proc.stdout, proc.stdin
             read_until(reader, marker=b"BB_READY\n")
             boot_ms = round((time.monotonic_ns() - launched) / 1e6, 3)
+            boot_trace = launch_counts(launch) if launch else {}
             time.sleep(0.2)
             pss = int(next(line for line in Path(f"/proc/{proc.pid}/smaps_rollup").read_text().splitlines()
                            if line.startswith("Pss:")).split()[1])
@@ -144,6 +179,8 @@ def run(argv, work, count, idle_ms, listener, wrap_test, trace_count, mode):
             time.sleep(1)
             idle_percent = 100 * (cpu_seconds(proc.pid) - cpu) / (time.monotonic() - start)
             trace = trace_pings(proc.pid, stream, trace_count) if trace_count else None
+            if trace:
+                trace.update(boot_trace)
             if wrap_test:
                 # Each exchange consumes at least one TX and RX entry. Force
                 # both 16-bit indices to wrap on one live connection.
@@ -208,7 +245,13 @@ def main():
     parser.add_argument("--raw", type=Path, help="save per-boot pairs [wall_ns, guest_ns]")
     parser.add_argument("--compare-notify", action="store_true",
                         help="rotate signal, irqfd and eventfd modes with Firecracker on vsock")
+    parser.add_argument("--compare-machine", action="store_true",
+                        help="rotate compatible and minimal hardware with Firecracker on vsock")
     args = parser.parse_args()
+    if args.compare_machine and (args.transport != "vsock" or args.compare_notify or not args.firecracker):
+        parser.error("--compare-machine requires vsock, --firecracker and no --compare-notify")
+    if args.bloodboxer.name == "cpu-profile" and "pmu-off" in os.getenv("BB_TEST_CPU", ""):
+        os.environ["BLOODBOXER_CPU"] = "intel-no-pmu"
     if args.compare_notify and args.transport != "vsock":
         parser.error("--compare-notify requires --transport vsock")
     if args.worker:
@@ -268,6 +311,12 @@ def main():
                 paths[variant] = paths["bloodboxer"]
                 modes[variant] = variant
                 names.append(variant)
+        machines = {}
+        if args.compare_machine:
+            paths["minimal"] = paths["bloodboxer"]
+            names.append("minimal")
+            modes = {name: "signal" for name in names}
+            machines = {name: "minimal" if name == "minimal" else "compatible" for name in names}
         usage = {name: [] for name in names}
         samples = {name: [] for name in names}
         traces = {name: [] for name in names}
@@ -289,7 +338,7 @@ def main():
                 if args.vmm_cpu is not None:
                     argv = ["taskset", "-c", str(args.vmm_cpu), *argv]
                 batch, cpu, boot, pss, trace, stats = run(argv, work, args.count, args.idle_ms,
-                                 listener if vsock else None, args.wrap_test, args.trace_pings, modes.get(name))
+                                 listener if vsock else None, args.wrap_test, args.trace_pings, modes.get(name), machines.get(name))
                 if stats:
                     usage[name].append(stats)
                 if trace:
@@ -324,6 +373,7 @@ def main():
         "sha256": {k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in paths.items()},
         **({"notification_modes": {**modes, "firecracker": "reference"},
             "blood_threads": os.getenv("BLOOD_THREADS"), "task_usage": usage} if modes else {}),
+        **({"machines": {**machines, "firecracker": "reference"}} if machines else {}),
         **({"ping_traces": traces} if args.trace_pings else {}),
         "idle_cpu_percent_per_boot": idle_cpu,
         "launch_to_ready_ms": ready_ms, "idle_pss_kib": pss_kib,

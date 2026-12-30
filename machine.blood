@@ -1,0 +1,80 @@
+namespace bloodboxer
+
+@derive(Copy)
+priv enum Machine { Compatible, Minimal }
+
+// Minimal guests must have a command channel independent of COM1.
+// A v1 restore always needs the compatible UART and controller state.
+priv fn machine_profile(name: str, vsock: bool) -> Option<Machine> {
+    if name == "compatible" { return .Some(.Compatible) }
+    if name == "minimal" && vsock { return .Some(.Minimal) }
+    .None
+}
+
+// Linux x86 KVM CPUID2 has an 8-byte header and 40-byte entries.
+// kvm_linux.c checks these offsets against the build host's UAPI.
+
+priv fn apply_cpu_policy(mut ids: [u8], mask: bool) -> Option<u32> {
+    if ids.len < 8 { return .None }
+    let count = std.bytes.load_u32_le(ids, 0).to_u64()
+    if count == 0 || count > (ids.len - 8) / 40 { return .None }
+    let intel = false
+    let model: u32 = 0
+    for i in 0..count {
+        let at = 8 + i * 40
+        let leaf = std.bytes.load_u32_le(ids, at)
+        if leaf == 0 {
+            // Vendor name is EBX, EDX, ECX. AMD uses different PMU leaves.
+            intel = std.bytes.load_u32_le(ids, at + 16) == 0x756e6547
+                && std.bytes.load_u32_le(ids, at + 24) == 0x49656e69
+                && std.bytes.load_u32_le(ids, at + 20) == 0x6c65746e
+        }
+        if leaf == 1 { model = std.bytes.load_u32_le(ids, at + 12) }
+    }
+    if mask {
+        if !intel { return .None }
+        for i in 0..count {
+            let at = 8 + i * 40
+            if std.bytes.load_u32_le(ids, at) == 10 {
+                for j in 12..28 { ids[at + j] = 0 }
+            }
+        }
+    }
+    .Some(model)
+}
+
+priv fn configure_cpu(fd: i32, cpu: i32, mask: bool) -> i32 needs { Kvm } {
+    let ids: [u8; 10248] = [0; 10248]
+    std.bytes.store_u32_le_slice(mut ids, 0, 256)
+    let rc = Kvm.get_cpuid(fd, mut ids)
+    if rc < 0 { return rc }
+    let .Some(model) = apply_cpu_policy(mut ids, mask) else { return -95 }
+    Kvm.set_cpuid(cpu, ids, model, if mask { 1 } else { 0 })
+}
+
+test "minimal hardware requires vsock and unknown profiles fail closed" {
+    assert machine_profile("compatible", false) is .Some(.Compatible)
+    assert machine_profile("minimal", true) is .Some(.Minimal)
+    assert machine_profile("minimal", false) is .None
+    assert machine_profile("other", true) is .None
+}
+
+test "Intel PMU masking preserves subleaf, flags, padding and snapshot model" {
+    let ids: [u8; 128] = [0; 128]
+    ids[0] = 4
+    assert apply_cpu_policy(mut ids, false) is .None
+    ids[0] = 3
+    ids[48] = 1
+    ids[60] = 17
+    ids[88] = 10
+    for i in 92..128 { ids[i] = 7 }
+    assert apply_cpu_policy(mut ids, true) is .None
+    assert ids[100] == 7
+    std.bytes.store_u32_le_slice(mut ids, 24, 0x756e6547)
+    std.bytes.store_u32_le_slice(mut ids, 32, 0x49656e69)
+    std.bytes.store_u32_le_slice(mut ids, 28, 0x6c65746e)
+    assert apply_cpu_policy(mut ids, false) is .Some(17)
+    assert ids[100] == 7
+    assert apply_cpu_policy(mut ids, true) is .Some(17)
+    for i in 92..128 { assert ids[i] == (if i >= 100 && i < 116 { 0 } else { 7 }) }
+}

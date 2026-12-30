@@ -23,7 +23,7 @@ priv fn table(mut buf: Vec<u8>, at: u64, signature: [u8], length: u64, revision:
     buf[at + 9] = checksum(buf[at..at + length])
 }
 
-priv fn device_tables(socket: bool, disk: bool, net: bool) -> Vec<u8> {
+priv fn device_tables(socket: bool, disk: bool, net: bool, hardware: Machine) -> Vec<u8> {
     let b = Vec.filled<u8>(1024, 0)
     b.copy_from_slice(0, "RSD PTR ", 0, 8)
     b.copy_from_slice(9, "BOXER ", 0, 6)
@@ -90,6 +90,10 @@ priv fn device_tables(socket: bool, disk: bool, net: bool) -> Vec<u8> {
         b.copy_from_slice(640 + length + 35, aml, 34, aml.len() - 34)
         length += aml.len() + 1
     }
+    if hardware is .Minimal {
+        table(mut b, 640, "DSDT", length, 2)
+        return b
+    }
     // Linux can print early boot messages by polling COM1, but the tty
     // driver also needs an ACPI IRQ route to open the port from userspace.
     let serial: Vec<u8> = [
@@ -106,11 +110,21 @@ priv fn device_tables(socket: bool, disk: bool, net: bool) -> Vec<u8> {
 }
 
 test "ACPI pointers, checksums and vsock resources agree" {
-    let b = device_tables(true, false, false)
+    let b = device_tables(true, false, false, .Compatible)
     assert checksum(b[0..20]) == 0 && checksum(b[0..36]) == 0
     assert std.bytes.load_u64_le(b, 24) == RSDP + 64
     assert checksum(b[64..116]) == 0 && checksum(b[128..404]) == 0
     assert checksum(b[448..522]) == 0 && checksum(b[640..791]) == 0
     assert b[719] == 0x86 && std.bytes.load_u32_le(b, 723) == SOCKET_MMIO.to_u32()
     assert b[731] == 0x22 && std.bytes.load_u16_le(b, 732) == 32
+}
+
+test "minimal ACPI keeps virtio resources and omits COM1" {
+    let full = device_tables(true, true, true, .Compatible)
+    let mini = device_tables(true, true, true, .Minimal)
+    let end = 640 + std.bytes.load_u32_le(mini, 644).to_u64()
+    assert end + 55 == 640 + std.bytes.load_u32_le(full, 644).to_u64()
+    assert checksum(mini[640..end]) == 0
+    for i in 676..end { assert mini[i] == full[i] }
+    for i in end..mini.len() { assert mini[i] == 0 }
 }

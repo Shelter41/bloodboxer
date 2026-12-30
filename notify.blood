@@ -11,7 +11,7 @@ priv fn notify_mode(name: str) -> Option<NotifyMode> {
 }
 
 @derive(Copy)
-priv struct Route { irq: i32, worker: bool }
+priv struct Route { hardware: Machine, irq: i32, worker: bool }
 
 // ACPI IRQNoFlags describes an edge-triggered IRQ. Only a transition
 // from clear to pending sends a pulse. MMIO acknowledgement rearms it.

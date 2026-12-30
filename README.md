@@ -70,17 +70,18 @@ used its Intel no-PMU profile. Firecracker used its default CPU settings.
 
 ### Snapshots and restore
 
-![An idle guest's repeated full snapshot took 15.34 ms on Bloodboxer and 63.62 ms on Firecracker. The chart also compares first saves and API restore.](.github/assets/intel-snapshots.png)
+![An idle guest's repeated full snapshot took 15.01 ms on Bloodboxer and 64.31 ms on Firecracker. The chart also compares first saves and API restore.](.github/assets/intel-snapshots.png)
 
-Bloodboxer scans guest RAM and skips zero pages when writing a full
-snapshot. **Repeated saves of an idle guest took 76% less time.** The
-advantage disappeared when the guest filled 208 MiB with nonzero data.
-These tests used RAM-backed storage with warm caches. Save timing starts
-after pause. Restore timing runs from the API request to the first verified ping.
+Bloodboxer skips zero pages and writes long runs of populated pages
+directly from paused RAM. **Repeated saves took 76.7% less time than
+Firecracker when idle and 6.5% less with 208 MiB of nonzero data.**
+The fill pattern favors the fast path. These tests used RAM-backed
+storage with warm caches. Save timing starts after pause. Restore
+timing runs from the API request to the first verified ping.
 
 ### Guest requests
 
-![With 5 ms between requests, vsock ping and persistent shell echo each took 24% less time on Bloodboxer. A continuous 256-byte serial reply took 15.2% less time.](.github/assets/intel-round-trips.png)
+![With 5 ms between requests, vsock ping took 26.8% less time and persistent shell echo took 25.2% less time on Bloodboxer. A continuous 256-byte serial reply took 15.2% less time.](.github/assets/intel-round-trips.png)
 
 The host measured each request through the complete reply, excluding the
 5 ms gap. The echo test reused a running shell. With continuous vsock
@@ -93,21 +94,24 @@ reduced continuous ping latency but increased CPU use and p95 latency.
 
 | Workload | Bloodboxer | Firecracker v1.19.0 | Time saved |
 | --- | ---: | ---: | ---: |
-| Repeat full snapshot, idle guest | **15.34 ms** | 63.62 ms | 75.9% |
-| First full snapshot, transparent huge pages | **18.13 ms** | 69.00 ms | 73.7% |
-| First full snapshot, default pages | **82.39 ms** | 139.66 ms | 41.0% |
-| API restore to first ping, default pages | **10.19 ms** | 11.66 ms | 12.6% |
-| Vsock ping, 5 ms gap | **375.53 µs** | 494.27 µs | 24.0% |
-| Vsock shell echo, persistent shell, 5 ms gap | **410.00 µs** | 539.46 µs | 24.0% |
+| Repeat full snapshot, idle guest | **15.01 ms** | 64.31 ms | 76.7% |
+| Repeat full snapshot, 208 MiB fill | **69.69 ms** | 74.51 ms | 6.5% |
+| First full snapshot, transparent huge pages | **17.47 ms** | 67.49 ms | 74.1% |
+| First full snapshot, default pages | **81.97 ms** | 140.45 ms | 41.6% |
+| API restore to first ping, default pages | **10.57 ms** | 11.48 ms | 8.0% |
+| Vsock ping, 5 ms gap | **377.80 µs** | 516.00 µs | 26.8% |
+| Vsock shell echo, persistent shell, 5 ms gap | **415.12 µs** | 555.21 µs | 25.2% |
 | Serial shell output, 256 bytes | **2893.10 µs** | 3410.50 µs | 15.2% |
 
 </details>
 
-The [snapshot and serial tests](benchmarks/intel-serial/README.md) ran
-before the optional vsock worker was added. The [vsock tests](benchmarks/intel-notify/README.md)
-used the newer build with signal delivery. See [all benchmark reports](benchmarks/README.md)
-for raw samples, build hashes and reproduction steps. Regenerate the charts
-with [uv](https://docs.astral.sh/uv/) and `./scripts/plot-benchmarks.py`.
+The [latest comparison](benchmarks/intel-machine/README.md) covers snapshots,
+vsock, startup and CPU time. The minimal machine cut startup exits by 7%
+without improving median time to readiness. The compatible machine remains
+the default. The [serial measurements](benchmarks/intel-serial/README.md)
+come from an earlier build. See [all reports](benchmarks/README.md) for raw
+samples, hashes and reproduction steps. Regenerate the charts with
+[uv](https://docs.astral.sh/uv/) and `./scripts/plot-benchmarks.py`.
 
 ## Control API
 
@@ -139,6 +143,8 @@ VM a private writable copy.
 
 ## How it works
 
+- The [machine profile](docs/guide.md#machine-profiles) controls legacy
+  devices. Blood also selects the CPU features exposed to the guest.
 - [Linear types](ownership.blood) make the compiler check that each KVM
   handle, memory mapping and device file has an owner responsible for cleanup.
 - [Blood services](device_io.blood) let the same virtio queue code run

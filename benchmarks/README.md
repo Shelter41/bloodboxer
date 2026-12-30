@@ -5,6 +5,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 | Experiment | Measurements |
 | --- | --- |
+| [Machine profiles and snapshots](intel-machine/README.md) | Startup exits, command latency, memory, CPU time and sparse saves at four RAM loads |
 | [Vsock notification modes](intel-notify/README.md) | Signal delivery, IRQFD and a Blood polling task under continuous and spaced traffic |
 | [Serial input](intel-serial/README.md) | Command latency, pause and resume, snapshots and API changes |
 | [Device wakeups](intel-events/README.md) | Vsock round trips, KVM exits, disk-backed commands and boot |
@@ -24,20 +25,20 @@ Linux 6.1.155. Bloodboxer used the Intel no-PMU profile and Firecracker
 used its default CPU profile. Each reduction is the difference between
 the two medians divided by Firecracker's median, before rounding.
 
-- [Snapshots and serial](intel-serial/README.md) used the earlier
-  serial build. The [snapshot samples](intel-serial/snapshot.json)
+- The [snapshot samples](intel-machine/snapshot.json)
   cover 12 rounds per condition on tmpfs with warm caches. Full saves
   start after pause. Restore starts at the API request and ends at the
-  first verified ping. The [continuous serial samples](intel-serial/serial-0-raw.json)
+  first verified ping.
+- The earlier [continuous serial samples](intel-serial/serial-0-raw.json)
   cover 200 requests per case across four boots.
-- [Vsock](intel-notify/README.md) used the newer build with default
+- [Vsock](intel-machine/README.md) used the compatible profile with default
   signal delivery, an ext4 guest and transparent huge pages requested.
-  The [spaced samples](intel-notify/raw-spaced.json) cover 150 requests
-  per case across five boots. Each 5 ms sleep falls outside the timer.
+  The [spaced samples](intel-machine/raw-spaced.json) cover 120 requests
+  per case across four boots. Each 5 ms sleep falls outside the timer.
   The echo case reuses a guest shell. Firecracker led all nine continuous
   medians against default signal delivery.
 
-## Command latency compared with Firecracker
+## Earlier comparison of vsock notification modes
 
 We ran the same Linux 6.1.155 guest and ext4 image on an Intel Core i7-7700
 with Linux 7.1.6 and KVM. Each cell shows **median / p95 in microseconds**

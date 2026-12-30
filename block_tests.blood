@@ -4,7 +4,7 @@ test "disk boot has no initrd and ACPI can expose both devices" {
     let .Some(low) = low_memory("root=/dev/vda rw", 0, 0) else { fail std.NotFound {} }
     assert std.bytes.load_u64_le(low, PARAMS + 0x218) == 0
     assert low_memory("bad", 0, 1) is .None
-    let tables = device_tables(true, true, false)
+    let tables = device_tables(true, true, false, .Compatible)
     assert checksum(tables[640..851]) == 0
     assert std.bytes.load_u32_le(tables, 783) == DISK_MMIO.to_u32()
     assert std.bytes.load_u16_le(tables, 792) == 64

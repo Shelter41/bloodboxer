@@ -39,6 +39,34 @@ cannot verify CPU execution, guest register validity or host isolation.
 
 See the [roadmap](../ROADMAP.md) and [development guide](../CONTRIBUTING.md).
 
+## Blood and C responsibilities
+
+The [machine profile](../machine.blood) selects the virtual hardware and
+applies the CPU policy to the CPUID entries returned by KVM. The host
+profile preserves those entries. The Intel profile checks the vendor
+and clears only the four output registers of PMU leaf 0xA. The CPU model
+and mask retain their version 1 snapshot meanings. The kernel owns the
+supported CPUID list and all indexed subleaves.
+
+| Linux boundary | Why it stays in C | Decisions still coupled to the ABI |
+| --- | --- | --- |
+| [KVM and I/O](../kvm_linux.c) | Native ioctl structures, signal handlers, memory mappings, file and socket operations | Initial x86 segment and control register values, handling of wide port probes and the signal drain order |
+| [Snapshot state](../snapshot.h) | Native XSAVE, MSR and IRQ chip layouts, aligned register buffers, descriptor operations | CPU compatibility checks, MSR ordering and control socket setup |
+| [HTTP transport](../api_linux.h) | Unix sockets, signal file descriptors, polling, process launch and reaping | One process-wide listener, peer and child, and parent-death behavior |
+
+The CPUID buffer is borrowed for each ioctl. C validates its capacity and
+asserts the Linux layout at compile time. Blood tests cover malformed
+counts, non-Intel rejection, mask boundaries and unchanged host entries.
+The remaining static handles assume one VM per process. Any work on
+multiple vCPUs must revisit signal ownership and register capture before
+allowing concurrent execution.
+
+The sparse writer can bypass the 64 KiB staging buffer only while the
+serial guest is paused with no DMA worker. A nonzero prefix proves a
+page has contents. A zero prefix can never justify a hole. The
+[comparison](../scripts/benchmark-snapshot.py) checks every RAM byte
+against a dense save of that same paused guest, except the generation ID.
+
 ## Verify
 
 | Command | What it proves |

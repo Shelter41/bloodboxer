@@ -364,3 +364,18 @@ test "a worker keeps refill kicks enabled through credit stalls and reset" {
         assert socket_write(mut v, 0x70, 0) && v.concurrent && !v.readable
     }
 }
+
+test "a zero prefix requires the full scan even with a populated tail" {
+    let mem: [u8; 12288] = [0; 12288]
+    mem[0] = 1
+    mem[4103] = 2
+    mem[12287] = 3
+    provide { GuestMemory.Test(test_memory(mem)) } {
+        assert populated_prefix(0, 12288) is .Some(8192)
+        assert populated_prefix(8192, 12288) is .Some(8192)
+        assert GuestMemory.write(8192, [4])
+        assert populated_prefix(0, 12288) is .Some(12288)
+        assert populated_prefix(0, 16384) is .None
+    }
+    assert page_has_data(mem[8192..12288])
+}

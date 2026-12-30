@@ -1,0 +1,1042 @@
+{
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw random.trust_cpu=on memhp_default_state=online quiet i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd -- vsock",
+  "thp": true,
+  "cpu_profile": "intel-no-pmu",
+  "worker": true,
+  "test_cpu_mode": "",
+  "disk": true,
+  "wrap_test": false,
+  "transport": "vsock",
+  "vmm_cpu": null,
+  "idle_ms": 0,
+  "boots": 4,
+  "count_per_boot": 10,
+  "warmup_per_boot": 10,
+  "sha256": {
+    "bloodboxer": "d36327a4a661a12edbfb7af252030e646042b409473c2da6c63ec95860b88bb2",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "baseline": "9919e2471db3216247bf97f81d2fa7e9e706593f84d8cb8a95d9351224bc1f33",
+    "vmlinux": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "disk-agent": "c4dda8598d2789210d735db2b3256dd3377ff5c7c95c20f8d84c31cec6cf3b94",
+    "ubuntu.tar.gz": "e52d7220ad88daf4b7aaa45ac1280cefdf71eb64e495d674cf5f21cec77de3cf",
+    "minimal": "d36327a4a661a12edbfb7af252030e646042b409473c2da6c63ec95860b88bb2"
+  },
+  "notification_modes": {
+    "bloodboxer": "signal",
+    "firecracker": "reference",
+    "baseline": "signal",
+    "minimal": "signal"
+  },
+  "blood_threads": "2",
+  "task_usage": {
+    "bloodboxer": [
+      {
+        "threads": 2,
+        "scheduled_ns": 32674849
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 35202252
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 35652663
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 34927702
+      }
+    ],
+    "firecracker": [
+      {
+        "threads": 3,
+        "scheduled_ns": 42881491
+      },
+      {
+        "threads": 3,
+        "scheduled_ns": 41745783
+      },
+      {
+        "threads": 3,
+        "scheduled_ns": 39690790
+      },
+      {
+        "threads": 3,
+        "scheduled_ns": 38555744
+      }
+    ],
+    "baseline": [
+      {
+        "threads": 2,
+        "scheduled_ns": 35496196
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 35692518
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 33843852
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 40330724
+      }
+    ],
+    "minimal": [
+      {
+        "threads": 2,
+        "scheduled_ns": 35300393
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 34866295
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 35381896
+      },
+      {
+        "threads": 2,
+        "scheduled_ns": 36011849
+      }
+    ]
+  },
+  "machines": {
+    "bloodboxer": "compatible",
+    "firecracker": "reference",
+    "baseline": "compatible",
+    "minimal": "minimal"
+  },
+  "ping_traces": {
+    "bloodboxer": [
+      {
+        "kvm_userspace_exit": 1044,
+        "kvm_mmio": 1057,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 788,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 598,
+        "boot_io": 226,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1034,
+        "kvm_mmio": 1041,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 778,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 598,
+        "boot_io": 226,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1038,
+        "kvm_mmio": 1047,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 782,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 598,
+        "boot_io": 226,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1034,
+        "kvm_mmio": 1039,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 778,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 598,
+        "boot_io": 226,
+        "boot_mmio": 372
+      }
+    ],
+    "firecracker": [
+      {
+        "kvm_userspace_exit": 1024,
+        "kvm_mmio": 1793,
+        "recvfrom": 0,
+        "rt_sigtimedwait": 0,
+        "mmio_exits": 1024,
+        "interrupted": 0,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 933,
+        "boot_io": 653,
+        "boot_mmio": 280
+      },
+      {
+        "kvm_userspace_exit": 1026,
+        "kvm_mmio": 1805,
+        "recvfrom": 0,
+        "rt_sigtimedwait": 0,
+        "mmio_exits": 1026,
+        "interrupted": 0,
+        "rx_kicks": 6,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 933,
+        "boot_io": 653,
+        "boot_mmio": 280
+      },
+      {
+        "kvm_userspace_exit": 1024,
+        "kvm_mmio": 1796,
+        "recvfrom": 0,
+        "rt_sigtimedwait": 0,
+        "mmio_exits": 1024,
+        "interrupted": 0,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 934,
+        "boot_io": 654,
+        "boot_mmio": 280
+      },
+      {
+        "kvm_userspace_exit": 1024,
+        "kvm_mmio": 1794,
+        "recvfrom": 0,
+        "rt_sigtimedwait": 0,
+        "mmio_exits": 1024,
+        "interrupted": 0,
+        "rx_kicks": 0,
+        "tx_kicks": 257,
+        "pings": 256,
+        "boot_exits": 933,
+        "boot_io": 653,
+        "boot_mmio": 280
+      }
+    ],
+    "baseline": [
+      {
+        "kvm_userspace_exit": 1036,
+        "kvm_mmio": 1044,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 780,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 598,
+        "boot_io": 226,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1030,
+        "kvm_mmio": 1033,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 774,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 598,
+        "boot_io": 226,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1030,
+        "kvm_mmio": 1033,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 774,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 598,
+        "boot_io": 226,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1030,
+        "kvm_mmio": 1033,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 774,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 598,
+        "boot_io": 226,
+        "boot_mmio": 372
+      }
+    ],
+    "minimal": [
+      {
+        "kvm_userspace_exit": 1044,
+        "kvm_mmio": 1056,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 788,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 556,
+        "boot_io": 184,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1048,
+        "kvm_mmio": 1062,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 792,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 556,
+        "boot_io": 184,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1038,
+        "kvm_mmio": 1047,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 782,
+        "interrupted": 256,
+        "rx_kicks": 0,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 556,
+        "boot_io": 184,
+        "boot_mmio": 372
+      },
+      {
+        "kvm_userspace_exit": 1040,
+        "kvm_mmio": 1048,
+        "recvfrom": 512,
+        "rt_sigtimedwait": 256,
+        "mmio_exits": 784,
+        "interrupted": 256,
+        "rx_kicks": 2,
+        "tx_kicks": 256,
+        "pings": 256,
+        "boot_exits": 556,
+        "boot_io": 184,
+        "boot_mmio": 372
+      }
+    ]
+  },
+  "idle_cpu_percent_per_boot": {
+    "bloodboxer": [
+      5.0,
+      3.0,
+      3.0,
+      2.0
+    ],
+    "firecracker": [
+      3.0,
+      3.0,
+      2.0,
+      2.0
+    ],
+    "baseline": [
+      2.0,
+      1.0,
+      2.0,
+      3.0
+    ],
+    "minimal": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ]
+  },
+  "launch_to_ready_ms": {
+    "bloodboxer": [
+      38.321,
+      42.326,
+      43.144,
+      39.783
+    ],
+    "firecracker": [
+      44.316,
+      53.002,
+      37.168,
+      45.311
+    ],
+    "baseline": [
+      39.791,
+      44.694,
+      40.548,
+      38.756
+    ],
+    "minimal": [
+      42.619,
+      41.663,
+      44.73,
+      42.478
+    ]
+  },
+  "idle_pss_kib": {
+    "bloodboxer": [
+      29561,
+      29558,
+      29555,
+      29558
+    ],
+    "firecracker": [
+      33732,
+      33724,
+      33728,
+      33736
+    ],
+    "baseline": [
+      29553,
+      29557,
+      29561,
+      29559
+    ],
+    "minimal": [
+      29558,
+      29558,
+      29563,
+      29557
+    ]
+  },
+  "microseconds": {
+    "bloodboxer": {
+      "ping": {
+        "wall": {
+          "p50": 88.23,
+          "p95": 103.72,
+          "p99": 104.66
+        },
+        "boot_medians": [
+          91.03,
+          87.62,
+          88.09,
+          88.25
+        ]
+      },
+      "true_short": {
+        "wall": {
+          "p50": 376.59,
+          "p95": 436.75,
+          "p99": 445.52
+        },
+        "boot_medians": [
+          376.27,
+          376.51,
+          377.34,
+          366.75
+        ]
+      },
+      "true": {
+        "wall": {
+          "p50": 375.31,
+          "p95": 402.81,
+          "p99": 416.29
+        },
+        "boot_medians": [
+          379.81,
+          373.03,
+          377.33,
+          373.26
+        ],
+        "guest": {
+          "p50": 281.47,
+          "p95": 308.4,
+          "p99": 317.32
+        }
+      },
+      "uname": {
+        "wall": {
+          "p50": 454.89,
+          "p95": 472.26,
+          "p99": 509.24
+        },
+        "boot_medians": [
+          457.22,
+          453.47,
+          457.5,
+          447.38
+        ],
+        "guest": {
+          "p50": 361.97,
+          "p95": 391.63,
+          "p99": 406.38
+        }
+      },
+      "uname_text": {
+        "wall": {
+          "p50": 450.35,
+          "p95": 479.21,
+          "p99": 492.21
+        },
+        "boot_medians": [
+          449.12,
+          451.55,
+          456.66,
+          439.79
+        ],
+        "guest": {
+          "p50": 357.05,
+          "p95": 383.62,
+          "p99": 401.57
+        }
+      },
+      "shell_256": {
+        "wall": {
+          "p50": 472.74,
+          "p95": 486.68,
+          "p99": 496.12
+        },
+        "boot_medians": [
+          473.75,
+          471.89,
+          477.52,
+          470.27
+        ],
+        "guest": {
+          "p50": 379.61,
+          "p95": 398.5,
+          "p99": 405.46
+        }
+      },
+      "shell_uname": {
+        "wall": {
+          "p50": 715.28,
+          "p95": 757.66,
+          "p99": 764.0
+        },
+        "boot_medians": [
+          717.78,
+          712.85,
+          721.32,
+          707.47
+        ],
+        "guest": {
+          "p50": 623.15,
+          "p95": 660.98,
+          "p99": 671.94
+        }
+      },
+      "shell_echo": {
+        "wall": {
+          "p50": 472.55,
+          "p95": 493.24,
+          "p99": 511.74
+        },
+        "boot_medians": [
+          475.66,
+          470.17,
+          480.65,
+          468.39
+        ],
+        "guest": {
+          "p50": 379.7,
+          "p95": 403.3,
+          "p99": 414.1
+        }
+      },
+      "worker_echo": {
+        "wall": {
+          "p50": 96.39,
+          "p95": 103.36,
+          "p99": 115.08
+        },
+        "boot_medians": [
+          98.36,
+          96.11,
+          97.82,
+          95.09
+        ],
+        "guest": {
+          "p50": 6.66,
+          "p95": 8.28,
+          "p99": 10.76
+        }
+      }
+    },
+    "firecracker": {
+      "ping": {
+        "wall": {
+          "p50": 79.15,
+          "p95": 83.71,
+          "p99": 100.8
+        },
+        "boot_medians": [
+          79.09,
+          77.85,
+          79.3,
+          79.53
+        ]
+      },
+      "true_short": {
+        "wall": {
+          "p50": 371.52,
+          "p95": 433.97,
+          "p99": 485.77
+        },
+        "boot_medians": [
+          364.7,
+          371.9,
+          370.17,
+          383.8
+        ]
+      },
+      "true": {
+        "wall": {
+          "p50": 372.02,
+          "p95": 424.6,
+          "p99": 438.56
+        },
+        "boot_medians": [
+          368.31,
+          379.79,
+          370.91,
+          373.77
+        ],
+        "guest": {
+          "p50": 287.91,
+          "p95": 309.95,
+          "p99": 315.86
+        }
+      },
+      "uname": {
+        "wall": {
+          "p50": 427.92,
+          "p95": 473.82,
+          "p99": 486.94
+        },
+        "boot_medians": [
+          442.95,
+          430.11,
+          420.16,
+          434.86
+        ],
+        "guest": {
+          "p50": 336.05,
+          "p95": 360.09,
+          "p99": 363.31
+        }
+      },
+      "uname_text": {
+        "wall": {
+          "p50": 424.18,
+          "p95": 470.98,
+          "p99": 560.14
+        },
+        "boot_medians": [
+          423.86,
+          423.93,
+          419.65,
+          427.41
+        ],
+        "guest": {
+          "p50": 335.38,
+          "p95": 352.92,
+          "p99": 463.53
+        }
+      },
+      "shell_256": {
+        "wall": {
+          "p50": 449.22,
+          "p95": 513.08,
+          "p99": 631.08
+        },
+        "boot_medians": [
+          439.99,
+          453.32,
+          444.99,
+          447.83
+        ],
+        "guest": {
+          "p50": 363.46,
+          "p95": 422.15,
+          "p99": 451.83
+        }
+      },
+      "shell_uname": {
+        "wall": {
+          "p50": 697.04,
+          "p95": 867.72,
+          "p99": 892.71
+        },
+        "boot_medians": [
+          711.39,
+          717.72,
+          693.69,
+          717.8
+        ],
+        "guest": {
+          "p50": 612.6,
+          "p95": 699.5,
+          "p99": 804.96
+        }
+      },
+      "shell_echo": {
+        "wall": {
+          "p50": 453.12,
+          "p95": 528.64,
+          "p99": 628.9
+        },
+        "boot_medians": [
+          458.72,
+          453.63,
+          457.1,
+          448.97
+        ],
+        "guest": {
+          "p50": 358.17,
+          "p95": 398.92,
+          "p99": 445.03
+        }
+      },
+      "worker_echo": {
+        "wall": {
+          "p50": 89.55,
+          "p95": 139.11,
+          "p99": 179.2
+        },
+        "boot_medians": [
+          89.03,
+          87.95,
+          91.3,
+          90.31
+        ],
+        "guest": {
+          "p50": 6.82,
+          "p95": 13.43,
+          "p99": 14.23
+        }
+      }
+    },
+    "baseline": {
+      "ping": {
+        "wall": {
+          "p50": 87.87,
+          "p95": 102.5,
+          "p99": 107.43
+        },
+        "boot_medians": [
+          87.73,
+          88.76,
+          87.24,
+          88.72
+        ]
+      },
+      "true_short": {
+        "wall": {
+          "p50": 376.34,
+          "p95": 413.23,
+          "p99": 465.65
+        },
+        "boot_medians": [
+          378.2,
+          376.75,
+          372.86,
+          376.96
+        ]
+      },
+      "true": {
+        "wall": {
+          "p50": 377.69,
+          "p95": 397.73,
+          "p99": 408.2
+        },
+        "boot_medians": [
+          377.78,
+          377.1,
+          372.46,
+          379.39
+        ],
+        "guest": {
+          "p50": 280.36,
+          "p95": 299.45,
+          "p99": 310.24
+        }
+      },
+      "uname": {
+        "wall": {
+          "p50": 454.07,
+          "p95": 485.51,
+          "p99": 502.07
+        },
+        "boot_medians": [
+          454.0,
+          453.83,
+          451.06,
+          456.09
+        ],
+        "guest": {
+          "p50": 360.15,
+          "p95": 390.96,
+          "p99": 402.36
+        }
+      },
+      "uname_text": {
+        "wall": {
+          "p50": 454.72,
+          "p95": 468.15,
+          "p99": 4689.47
+        },
+        "boot_medians": [
+          453.3,
+          455.05,
+          454.98,
+          455.81
+        ],
+        "guest": {
+          "p50": 359.88,
+          "p95": 374.82,
+          "p99": 4573.83
+        }
+      },
+      "shell_256": {
+        "wall": {
+          "p50": 473.33,
+          "p95": 502.15,
+          "p99": 585.91
+        },
+        "boot_medians": [
+          470.8,
+          475.85,
+          473.0,
+          476.52
+        ],
+        "guest": {
+          "p50": 380.51,
+          "p95": 407.05,
+          "p99": 472.99
+        }
+      },
+      "shell_uname": {
+        "wall": {
+          "p50": 720.03,
+          "p95": 758.3,
+          "p99": 989.53
+        },
+        "boot_medians": [
+          716.22,
+          719.49,
+          717.82,
+          728.72
+        ],
+        "guest": {
+          "p50": 626.97,
+          "p95": 660.52,
+          "p99": 919.02
+        }
+      },
+      "shell_echo": {
+        "wall": {
+          "p50": 473.65,
+          "p95": 488.68,
+          "p99": 494.86
+        },
+        "boot_medians": [
+          472.23,
+          476.43,
+          470.78,
+          472.62
+        ],
+        "guest": {
+          "p50": 380.02,
+          "p95": 398.94,
+          "p99": 403.93
+        }
+      },
+      "worker_echo": {
+        "wall": {
+          "p50": 96.68,
+          "p95": 104.39,
+          "p99": 105.83
+        },
+        "boot_medians": [
+          96.63,
+          100.46,
+          95.38,
+          96.72
+        ],
+        "guest": {
+          "p50": 6.71,
+          "p95": 8.13,
+          "p99": 8.86
+        }
+      }
+    },
+    "minimal": {
+      "ping": {
+        "wall": {
+          "p50": 88.38,
+          "p95": 102.59,
+          "p99": 108.2
+        },
+        "boot_medians": [
+          87.26,
+          88.53,
+          87.84,
+          89.46
+        ]
+      },
+      "true_short": {
+        "wall": {
+          "p50": 374.56,
+          "p95": 432.74,
+          "p99": 437.68
+        },
+        "boot_medians": [
+          374.51,
+          371.3,
+          375.99,
+          382.06
+        ]
+      },
+      "true": {
+        "wall": {
+          "p50": 376.57,
+          "p95": 394.92,
+          "p99": 412.12
+        },
+        "boot_medians": [
+          375.17,
+          374.54,
+          376.38,
+          383.31
+        ],
+        "guest": {
+          "p50": 281.26,
+          "p95": 302.49,
+          "p99": 314.34
+        }
+      },
+      "uname": {
+        "wall": {
+          "p50": 454.79,
+          "p95": 473.42,
+          "p99": 489.26
+        },
+        "boot_medians": [
+          455.34,
+          447.38,
+          455.29,
+          457.38
+        ],
+        "guest": {
+          "p50": 360.9,
+          "p95": 380.48,
+          "p99": 396.54
+        }
+      },
+      "uname_text": {
+        "wall": {
+          "p50": 453.75,
+          "p95": 466.64,
+          "p99": 490.8
+        },
+        "boot_medians": [
+          449.05,
+          450.98,
+          456.76,
+          459.8
+        ],
+        "guest": {
+          "p50": 359.25,
+          "p95": 381.5,
+          "p99": 397.02
+        }
+      },
+      "shell_256": {
+        "wall": {
+          "p50": 473.72,
+          "p95": 487.07,
+          "p99": 494.19
+        },
+        "boot_medians": [
+          474.72,
+          463.59,
+          473.1,
+          478.92
+        ],
+        "guest": {
+          "p50": 380.25,
+          "p95": 396.85,
+          "p99": 400.26
+        }
+      },
+      "shell_uname": {
+        "wall": {
+          "p50": 716.96,
+          "p95": 750.35,
+          "p99": 757.18
+        },
+        "boot_medians": [
+          712.26,
+          713.34,
+          720.64,
+          721.9
+        ],
+        "guest": {
+          "p50": 624.76,
+          "p95": 650.11,
+          "p99": 675.77
+        }
+      },
+      "shell_echo": {
+        "wall": {
+          "p50": 474.83,
+          "p95": 494.15,
+          "p99": 519.02
+        },
+        "boot_medians": [
+          469.48,
+          473.53,
+          478.02,
+          475.22
+        ],
+        "guest": {
+          "p50": 379.69,
+          "p95": 404.51,
+          "p99": 425.08
+        }
+      },
+      "worker_echo": {
+        "wall": {
+          "p50": 96.28,
+          "p95": 103.84,
+          "p99": 109.55
+        },
+        "boot_medians": [
+          96.26,
+          96.46,
+          95.98,
+          98.07
+        ],
+        "guest": {
+          "p50": 6.62,
+          "p95": 6.84,
+          "p99": 7.28
+        }
+      }
+    }
+  }
+}

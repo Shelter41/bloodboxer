@@ -1,13 +1,9 @@
 --- kvm_linux.c
 +++ kvm_linux.c
-@@ -331,2 +331,4 @@
-     if (ioctl(fd, KVM_GET_SUPPORTED_CPUID, ids) < 0) return -errno;
-+    const char *mode = getenv("BB_TEST_CPU");
-+    if (mode && strstr(mode, "pmu-off")) mask_pmu = 1;
-     cpu_mask = mask_pmu;
-@@ -346,3 +348,14 @@
-     }
+@@ -377,3 +377,15 @@
+     cpu_mask = mask;
 -    return result(ioctl(cpu, KVM_SET_CPUID2, ids));
++    const char *mode = getenv("BB_TEST_CPU");
 +    if (ioctl(cpu, KVM_SET_CPUID2, ids) < 0) return -errno;
 +    if (mode && strstr(mode, "fast-string")) {
 +        _Alignas(struct kvm_msrs) uint8_t buf2[sizeof(struct kvm_msrs) +

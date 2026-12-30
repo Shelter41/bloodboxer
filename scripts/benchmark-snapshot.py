@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare Bloodboxer sparse/dense and Firecracker Full saves and API restores."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
 import json
 import os
@@ -107,7 +107,11 @@ def main():
     parser.add_argument("--kernel", type=Path, default=ROOT / "vmlinux")
     parser.add_argument("--runs", type=int, default=6, help="measured rounds per level after one warm-up")
     parser.add_argument("--previous", type=Path, help="also check v1 compatibility in both directions")
+    parser.add_argument("--time-previous", action="store_true",
+                        help="include the previous sparse writer in all timed rotations")
     args = parser.parse_args()
+    if args.time_previous and not args.previous:
+        parser.error("--time-previous requires --previous")
     if args.runs < 1:
         parser.error("runs must be positive")
     binary = args.binary.resolve(strict=True)
@@ -134,6 +138,9 @@ def main():
             restore(binary, pairs["Sparse"], 0)
             for path in pairs["Sparse"]:
                 path.unlink()
+        if args.time_previous:
+            binaries["Previous"] = previous
+            pairs["Previous"] = (Path(tmp) / "Previous.state", Path(tmp) / "Previous.ram")
         # The first pass over guest RAM can fault in untouched anonymous
         # pages. Give each mode its own fresh VM to measure that cost fairly.
         first_save = {}
@@ -154,12 +161,20 @@ def main():
                 if i:
                     first.append(row)
             first_save[huge] = dict(median=summarize(first), samples=first)
-        # Both guests stay paused during every timed operation. Only the
-        # two Bloodboxer writers share an identical guest RAM image.
-        with seed(binary, sock, boot) as (p, child), seed(reference, fc_sock, boot, fc=True) as (ref, pid):
-            targets = {"Sparse": (sock, child), "Dense": (sock, child), "Firecracker": (fc_sock, pid)}
+        # Save dense and sparse from the same paused guest. Other
+        # executables get their own guests with the same fill pattern.
+        with ExitStack() as stack:
+            guests, targets = [], {}
+            for mode in pairs:
+                if mode == "Dense":
+                    targets[mode] = targets["Sparse"]
+                    continue
+                path = Path(tmp) / (mode + ".api")
+                proc, pid = stack.enter_context(seed(binaries[mode], path, boot, fc=mode == "Firecracker"))
+                targets[mode] = (path, pid)
+                guests.append((proc, path))
             for mib, cmd in ((0, b"V"), (64, b"M"), (160, b"H"), (208, b"F")):
-                for proc, path in ((p, sock), (ref, fc_sock)):
+                for proc, path in guests:
                     proc.stdin.write(cmd)
                     check(int(read(proc, b"\n")) == mib, "guest fill failed")
                     api(path, "/vm", {"state": "Paused"}, "PATCH")
@@ -180,8 +195,8 @@ def main():
                             path.unlink()
                     if i:
                         samples.append(row)
-                api(sock, "/vm", {"state": "Resumed"}, "PATCH")
-                api(fc_sock, "/vm", {"state": "Resumed"}, "PATCH")
+                for _, path in guests:
+                    api(path, "/vm", {"state": "Resumed"}, "PATCH")
                 results.append(dict(filled_mib=mib, median=summarize(samples), samples=samples))
         print(json.dumps(dict(host_kernel=platform.release(), cmdline=boot["boot_args"],
             cpu_profile=os.getenv("BLOODBOXER_CPU", "host"), guest_bytes=256 << 20,

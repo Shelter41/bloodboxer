@@ -75,6 +75,8 @@ def footprint(pid):
 def measure(argv, work, trace=None, thp=False, cpu_mode=""):
     env = {**os.environ, "BLOODBOXER_THP": "1" if thp else "0"}
     env["BB_TEST_CPU"] = cpu_mode
+    if cpu_mode:
+        env["BLOODBOXER_CPU"] = "intel-no-pmu" if "pmu-off" in cpu_mode else "host"
     log = bytearray()
     ready = None
     profile = {}

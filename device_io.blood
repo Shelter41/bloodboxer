@@ -49,14 +49,14 @@ priv fn socket_worker(shared: std.sync.Mutex<Vsock>, ram: u64, stream: i32, kick
     }
 }
 
-priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: u64, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
+priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: u64, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
     let socket = new_vsock()
     socket.concurrent = mode is .Eventfd
     let shared = std.sync.Mutex.new(move socket)
     defer { let _ = std.sync.Mutex.into_inner(move shared) }
     provide { GuestMemory.Live(ram), DeviceIo.Live(ram, stdin, stream, tap) } {
         if mode is .Signal {
-            return run_loop(vm, cpu, area, size, stdin >= 0, ram, fd, stream >= 0, devices, tap >= 0, Route { irq: -1, worker: false }, shared)
+            return run_loop(vm, cpu, area, size, stdin >= 0, ram, fd, stream >= 0, devices, tap >= 0, Route { hardware, irq: -1, worker: false }, shared)
         }
         let line = own_file(Kvm.event()) catch { e => return error("IRQ eventfd", e.rc) }
         defer close_handle(move line)
@@ -65,7 +65,7 @@ priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: u64,
         if rc < 0 { return error("KVM_IRQFD", rc) }
         defer { let _ = Kvm.irqfd(vm, irq, SOCKET_IRQ, 1) }
         if mode is .Irqfd {
-            return run_loop(vm, cpu, area, size, false, ram, fd, true, devices, tap >= 0, Route { irq, worker: false }, shared)
+            return run_loop(vm, cpu, area, size, false, ram, fd, true, devices, tap >= 0, Route { hardware, irq, worker: false }, shared)
         }
         if std.tasks.Tasks.width() < 2 { return error("eventfd requires two task slots", -22) }
         let tx = own_file(Kvm.event()) catch { e => return error("TX eventfd", e.rc) }
@@ -80,7 +80,7 @@ priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: u64,
         defer { let _ = Kvm.ioeventfd(vm, kick, SOCKET_MMIO + 0x50, 1, 1) }
         scope {
             let worker = fork { socket_worker(shared, ram, stream, kick, stop, irq) }
-            let status = run_loop(vm, cpu, area, size, false, ram, fd, true, devices, tap >= 0, Route { irq, worker: true }, shared)
+            let status = run_loop(vm, cpu, area, size, false, ram, fd, true, devices, tap >= 0, Route { hardware, irq, worker: true }, shared)
             let _ = HostIo.signal(stop)
             let ok = worker.join_ok()
             if ok { status } else { 1u8 }

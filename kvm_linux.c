@@ -358,28 +358,23 @@ int bb_pit(int vm) {
     struct kvm_pit_config pit = { .flags = KVM_PIT_SPEAKER_DUMMY };
     return result(ioctl(vm, KVM_CREATE_PIT2, &pit));
 }
-int bb_cpuid(int fd, int cpu, int mask_pmu) {
-    // The kernel supplies both feature masks and indexed subleaves.
-    _Alignas(struct kvm_cpuid2) uint8_t buf[sizeof(struct kvm_cpuid2) +
-                                           256 * sizeof(struct kvm_cpuid_entry2)] = {0};
-    struct kvm_cpuid2 *ids = (void *)buf;
-    ids->nent = 256;
-    if (ioctl(fd, KVM_GET_SUPPORTED_CPUID, ids) < 0) return -errno;
-    cpu_mask = mask_pmu;
-    for (unsigned i = 0; i < ids->nent; i++)
-        if (ids->entries[i].function == 1) cpu_model = ids->entries[i].eax;
-    if (mask_pmu) {
-        // CPUID.0 vendor order is EBX, EDX, ECX. AMD has separate PMU leaves.
-        int intel = 0;
-        for (unsigned i = 0; i < ids->nent; i++) {
-            struct kvm_cpuid_entry2 *leaf = &ids->entries[i];
-            if (!leaf->function)
-                intel = leaf->ebx == 0x756e6547 && leaf->edx == 0x49656e69 && leaf->ecx == 0x6c65746e;
-            if (leaf->function == 0xa)
-                leaf->eax = leaf->ebx = leaf->ecx = leaf->edx = 0;
-        }
-        if (!intel) return -ENOTSUP;
-    }
+_Static_assert(sizeof(struct kvm_cpuid2) == 8 && sizeof(struct kvm_cpuid_entry2) == 40 &&
+               offsetof(struct kvm_cpuid_entry2, eax) == 12 &&
+               offsetof(struct kvm_cpuid_entry2, edx) == 24, "CPUID2 layout changed");
+static int valid_cpuid(const uint8_t *buf, size_t bytes) {
+    uint32_t count;
+    if (bytes < sizeof(struct kvm_cpuid2)) return 0;
+    memcpy(&count, buf, sizeof count);
+    return count <= (bytes - sizeof(struct kvm_cpuid2)) / sizeof(struct kvm_cpuid_entry2);
+}
+int bb_get_cpuid(int fd, uint8_t *ids, size_t bytes) {
+    if (!valid_cpuid(ids, bytes)) return -EINVAL;
+    return result(ioctl(fd, KVM_GET_SUPPORTED_CPUID, ids));
+}
+int bb_set_cpuid(int cpu, const uint8_t *ids, size_t bytes, uint32_t model, uint32_t mask) {
+    if (!valid_cpuid(ids, bytes)) return -EINVAL;
+    cpu_model = model;
+    cpu_mask = mask;
     return result(ioctl(cpu, KVM_SET_CPUID2, ids));
 }
 

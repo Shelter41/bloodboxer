@@ -64,7 +64,7 @@ test "network identity and bounded Ethernet without offloads" {
     assert !valid_tx(packet[0..25])
     packet[0] = 1
     assert !valid_tx(packet[0..26])
-    let tables = device_tables(true, true, true)
+    let tables = device_tables(true, true, true, .Compatible)
     assert checksum(tables[640..912]) == 0
     assert std.bytes.load_u32_le(tables, 844) == TAP_MMIO.to_u32()
 }

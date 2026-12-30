@@ -154,6 +154,22 @@ transport resets. Reconnection, multiple ports, host-initiated connections
 and sustained backpressure are unsupported. Invalid packets or a blocked
 host write can stop the test VM. Use trusted fixtures only.
 
+### Machine profiles
+
+`BLOODBOXER_MACHINE=compatible` is the default. For a trusted guest that
+uses vsock for both readiness and commands, set `BLOODBOXER_MACHINE=minimal`
+on a `linux-vsock` launch or a `linux-block` launch with a vsock backend.
+The API child inherits this setting. Unknown values and minimal boots
+without vsock fail. Leave the default in place for serial, debugging
+and version 1 snapshot restore.
+
+Minimal omits COM1 from ACPI. Reads of the serial and keyboard controller
+ports return an idle bus value. Writes are ignored except for the
+`reboot=k` reset command. A guest relying on the serial console will
+lose its logs. The interrupt controller, timer, CPU profile and virtio
+devices are unchanged. See the [Intel measurements](../benchmarks/intel-machine/README.md)
+before choosing a profile.
+
 ### Experimental vsock notifications
 
 Select a path with `BLOODBOXER_VSOCK` on a vsock boot. The API child
@@ -243,8 +259,10 @@ keyboard controller and block queue state. The reader supports the original
 4 KiB XSAVE layout. These files are incompatible with Firecracker snapshots.
 
 Full snapshots default to sparse RAM files. The [Blood writer](../snapshot.blood)
-checks 4 KiB pages in 64 KiB batches and writes adjacent populated pages
-together. Zero pages read back as zeros, including at the end of RAM.
+checks the first eight bytes of each 4 KiB page for long runs of populated
+pages. It can write those runs directly from paused guest RAM. A zero
+prefix is inconclusive, so mixed batches still get a full SIMD scan.
+Zero pages read back as zeros, including at the end of RAM.
 Logical size stays at 256 MiB plus a 4 KiB header. Allocated storage depends
 on the filesystem and can grow when copying or mapping a sparse file.
 The optional Bloodboxer field `memory_mode` on `PUT /snapshot/create`

@@ -70,22 +70,23 @@ def chart(name, title, subtitle, rows, boot=False, *, unit="ms", savings=False):
 
 
 def highlights():
-    snapshots = load("serial/snapshot")
+    snapshots = load("machine/snapshot")
     first = snapshots["first_save"]
-    idle = next(row for row in snapshots["levels"] if row["filled_mib"] == 0)
+    levels = {row["filled_mib"]: row for row in snapshots["levels"]}
 
     def times(row, key="create_ms"):
         return [row["median"][vmm][key] for vmm in ("Sparse", "Firecracker")]
 
     chart("snapshots", "Full snapshots and restore",
-          f"Intel i7-7700   /   {len(idle['samples'])} trials per case   /   256 MiB guest   /   RAM-backed storage",
-          [("Repeat save · idle", times(idle)),
+          f"Intel i7-7700   /   {len(levels[0]['samples'])} trials per case   /   256 MiB guest   /   RAM-backed storage",
+          [("Repeat save · idle", times(levels[0])),
+           ("Repeat save · 208 MiB", times(levels[208])),
            ("First save · huge pages", times(first["Transparent"])),
            ("First save · default", times(first["None"])),
            ("Restore to first ping", times(first["None"], "api_to_ping_ms"))],
           savings=True)
 
-    vsock, serial = load("notify/spaced"), load("serial/serial-0")
+    vsock, serial = load("machine/spaced"), load("serial/serial-0")
     chart("round-trips", "Guest request latency",
           f"Intel i7-7700   /   {samples(vsock)} vsock requests per case, {vsock['idle_ms']} ms gap excluded"
           f"   /   {samples(serial)} back-to-back serial requests",
