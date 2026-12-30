@@ -10,6 +10,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from matplotlib.figure import Figure
+from matplotlib.transforms import blended_transform_factory
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / ".github" / "assets"
@@ -21,8 +22,8 @@ def load(name):
     return json.loads((ROOT / "benchmarks" / f"intel-{name}.json").read_text())
 
 
-def medians(run, case):
-    return [run["microseconds"][vmm][case]["wall"]["p50"] / 1000
+def medians(run, case, *, unit="ms"):
+    return [run["microseconds"][vmm][case]["wall"]["p50"] / (1000 if unit == "ms" else 1)
             for vmm in ("bloodboxer", "firecracker")]
 
 
@@ -30,30 +31,37 @@ def samples(run):
     return run["boots"] * run["count_per_boot"]
 
 
-def chart(name, title, subtitle, rows, boot=False):
+def chart(name, title, subtitle, rows, boot=False, *, unit="ms", savings=False):
     height = 1.55 + len(rows) * (0.53 if boot else 0.82)
     fig = Figure(figsize=(10, height), facecolor=BG)
     fig.text(.035, 1 - .41 / height, title, fontsize=19, weight="bold", color=TEXT)
     fig.text(.035, 1 - .74 / height, subtitle, fontsize=11.5, color=MUTED)
-    ax = fig.add_axes([.285, .16 / height, .685, 1 - 1.55 / height])
+    ax = fig.add_axes([.285, .16 / height, .54 if savings else .685, 1 - 1.55 / height])
     ax.set_axis_off()
     ax.set_ylim(len(rows) - .5, -.5)
-    ax.set_xlim(0, max(max(values) for _, values in rows) * 1.23)
+    ax.set_xlim(0, max(max(values) for _, values in rows) * (1.32 if savings else 1.23))
     ax.axvline(0, color="#657284", lw=1)
     if not boot:
         for x, label, color in [(.035, "Bloodboxer", RED), (.24, "Firecracker v1.19.0", BLUE)]:
             fig.text(x, 1 - 1.15 / height, "■  " + label, color=color, fontsize=12, weight="bold")
-    fig.text(.965, 1 - 1.15 / height, "Median (ms)   ↓  Lower is faster",
+    fig.text(.80 if savings else .965, 1 - 1.15 / height, f"Median ({unit})   ↓  Lower is faster",
              ha="right", fontsize=11, color=MUTED)
+    if savings:
+        fig.text(.965, 1 - 1.15 / height, "Time saved", ha="right", fontsize=11, color=MUTED)
     for i, (label, values) in enumerate(rows):
         ax.annotate(label, (0, i), (-12, 0), textcoords="offset points",
                     ha="right", va="center", color=TEXT, fontsize=12)
+        if savings:
+            current, reference = values
+            ax.text(.965, i, f"{1 - current / reference:.1%}", ha="right", va="center",
+                    color=TEXT, fontsize=14, weight="bold",
+                    transform=blended_transform_factory(fig.transFigure, ax.transData))
         for j, value in enumerate(values):
             y = i if boot else i + (j - .5) * .36
             color = (GRAY, RED, BLUE)[i] if boot else (RED, BLUE)[j]
             ax.barh(y, value, height=.53 if boot else .27, color=color)
             # Keep half-way medians consistent with the README tables.
-            quantum = Decimal("0.1" if boot else "0.001")
+            quantum = Decimal("0.01" if savings else "0.1" if boot else "0.001")
             shown = Decimal(str(value)).quantize(quantum, rounding=ROUND_HALF_UP)
             ax.annotate(str(shown), (value, y),
                         (7, 0), textcoords="offset points", va="center",
@@ -61,8 +69,35 @@ def chart(name, title, subtitle, rows, boot=False):
     fig.savefig(ASSETS / f"intel-{name}.png", dpi=180)
 
 
+def highlights():
+    snapshots = load("serial/snapshot")
+    first = snapshots["first_save"]
+    idle = next(row for row in snapshots["levels"] if row["filled_mib"] == 0)
+
+    def times(row, key="create_ms"):
+        return [row["median"][vmm][key] for vmm in ("Sparse", "Firecracker")]
+
+    chart("snapshots", "Full snapshots and restore",
+          f"Intel i7-7700   /   {len(idle['samples'])} trials per case   /   256 MiB guest   /   RAM-backed storage",
+          [("Repeat save · idle", times(idle)),
+           ("First save · huge pages", times(first["Transparent"])),
+           ("First save · default", times(first["None"])),
+           ("Restore to first ping", times(first["None"], "api_to_ping_ms"))],
+          savings=True)
+
+    vsock, serial = load("notify/spaced"), load("serial/serial-0")
+    chart("round-trips", "Guest request latency",
+          f"Intel i7-7700   /   {samples(vsock)} vsock requests per case, {vsock['idle_ms']} ms gap excluded"
+          f"   /   {samples(serial)} back-to-back serial requests",
+          [("Vsock · ping", medians(vsock, "ping", unit="µs")),
+           ("Vsock · shell echo", medians(vsock, "worker_echo", unit="µs")),
+           ("Serial · 256-byte reply", medians(serial, "shell_256", unit="µs"))],
+          unit="µs", savings=True)
+
+
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
+    highlights()
     boot = load("boot")
     times = boot["median_ms"]
     count = len(boot["process_to_init_ms"]["baseline"])
