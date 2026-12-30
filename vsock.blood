@@ -1,0 +1,169 @@
+namespace bloodboxer
+
+priv const HEADER: u64 = 44
+priv const PAYLOAD: u64 = 4096
+priv const HOST_PORT: u32 = 5000
+priv const GUEST_CID: u32 = 3
+
+priv struct Vsock {
+    bus: Transport,
+    connected_once: bool, peer: u32, sent: u32, received: u32, space: u32, reply: u16,
+}
+
+priv fn new_vsock() -> Vsock {
+    Vsock { bus: transport(3, 0), connected_once: false, peer: 0, sent: 0, received: 0, space: 0, reply: 0 }
+}
+
+// Gather TX or scatter RX. Linux can split a packet between the header
+// and a separate payload descriptor. Bound chain traversal even on cycles.
+priv fn transfer(ram: u64, q: Ring, first: u32, mut packet: Vec<u8>, out: u64) -> u64 needs { Kvm } {
+    let index = first
+    let pos: u64 = 0
+    let desc = Vec.filled<u8>(16, 0)
+    for _ in 0..q.count.to_u64() {
+        if index >= q.count || Kvm.fetch(ram, LINUX_RAM, q.desc + 16 * index.to_u64(), mut desc) < 0 { return 0 }
+        let addr = std.bytes.load_u64_le(desc, 0)
+        let len = std.bytes.load_u32_le(desc, 8).to_u64()
+        let flags = std.bytes.load_u16_le(desc, 12)
+        if !in_ram(addr, len) || flags > 3 || ((flags & 2) != 0) != (out != 0) { return 0 }
+        if out != 0 {
+            let n = if len < out - pos { len } else { out - pos }
+            if Kvm.load(ram, LINUX_RAM, addr, packet[pos..pos + n]) < 0 { return 0 }
+            pos += n
+        } else {
+            if len > packet.len() - pos { return 0 }
+            if Kvm.fetch(ram, LINUX_RAM, addr, mut packet[pos..pos + len]) < 0 { return 0 }
+            pos += len
+        }
+        if (flags & 1) == 0 { return pos }
+        index = std.bytes.load_u16_le(desc, 14).to_u32()
+    }
+    0
+}
+
+priv fn accept_packet(mut v: Vsock, p: [u8]) -> bool needs { Kvm } {
+    if p.len() < HEADER || std.bytes.load_u64_le(p, 0) != GUEST_CID.to_u64()
+        || std.bytes.load_u64_le(p, 8) != 2 || std.bytes.load_u32_le(p, 20) != HOST_PORT
+        || std.bytes.load_u16_le(p, 28) != 1 { return false }
+    let port = std.bytes.load_u32_le(p, 16)
+    let length = std.bytes.load_u32_le(p, 24)
+    let op = std.bytes.load_u16_le(p, 30)
+    if port == 0 || length.to_u64() != p.len() - HEADER || (op != 5 && length != 0) { return false }
+    let alloc = std.bytes.load_u32_le(p, 36)
+    let pending = v.sent.wrapping_sub(std.bytes.load_u32_le(p, 40))
+    if pending > alloc { return false }
+    v.space = alloc - pending
+    if op == 1 && !v.connected_once {
+        v.connected_once = true
+        v.peer = port
+        v.reply = 2
+        return true
+    }
+    if port != v.peer { return false }
+    if op == 5 {
+        if Kvm.stream_send(p[HEADER..p.len()]) < 0 { return false }
+        v.received = v.received.wrapping_add(length)
+        return true
+    }
+    if op == 7 { v.reply = 6; return true }
+    if op == 4 { v.reply = 3; return true }
+    if op == 3 { v.peer = 0; return true }
+    op == 6
+}
+
+priv fn send_replies(mut v: Vsock, ram: u64, mut packet: Vec<u8>) -> bool needs { Kvm } {
+    let rx = v.bus.rings[0]
+    if !rx.ready || v.peer == 0 { return true }
+    for _ in 0..rx.count.to_u64() {
+        let index = head(ram, rx)
+        if index == -1 { break }
+        if index < 0 { return false }
+        let op = v.reply
+        let size: u32 = 0
+        if op == 0 {
+            if v.space == 0 { break }
+            let cap = if v.space.to_u64() < PAYLOAD { v.space.to_u64() } else { PAYLOAD }
+            let got = Kvm.stream_recv(mut packet[HEADER..HEADER + cap])
+            if got < 0 { return false }
+            if got == 0 { break }
+            size = got.to_u32()
+            op = 5
+        }
+        packet.put_u64_le(0, 2)
+        packet.put_u64_le(8, GUEST_CID.to_u64())
+        packet.put_u32_le(16, HOST_PORT)
+        packet.put_u32_le(20, v.peer)
+        packet.put_u32_le(24, size)
+        packet.put_u16_le(28, 1)
+        packet.put_u16_le(30, op)
+        packet.put_u32_le(32, 0)
+        packet.put_u32_le(36, 65536)
+        packet.put_u32_le(40, v.received)
+        let total = HEADER + size.to_u64()
+        if transfer(ram, rx, index.to_u32(), mut packet, total) != total
+            || !complete(ram, mut rx, index.to_u32(), total.to_u32()) { return false }
+        v.bus.irq = true
+        v.reply = 0
+        v.space -= size
+        v.sent = v.sent.wrapping_add(size)
+        if op == 3 { v.peer = 0; break }
+    }
+    v.bus.rings[0] = rx
+    true
+}
+
+priv fn pump(mut v: Vsock, ram: u64, tx_kick: bool) -> bool needs { Kvm } {
+    if (v.bus.status & 4) == 0 { return true }
+    let packet = Vec.filled<u8>(HEADER + PAYLOAD, 0)
+    let tx = v.bus.rings[1]
+    if tx_kick && tx.ready {
+        for _ in 0..tx.count.to_u64() {
+            let index = head(ram, tx)
+            if index == -1 { break }
+            if index < 0 { return false }
+            let n = transfer(ram, tx, index.to_u32(), mut packet, 0)
+            if !accept_packet(mut v, packet[0..n])
+                || !complete(ram, mut tx, index.to_u32(), 0) { return false }
+            v.bus.irq = true
+        }
+        v.bus.rings[1] = tx
+    }
+    send_replies(mut v, ram, mut packet)
+}
+
+priv fn socket_write(mut v: Vsock, reg: u64, value: u32) -> bool {
+    if reg == 0x70 && value == 0 {
+        let used = v.connected_once
+        v = new_vsock()
+        v.connected_once = used
+        return true
+    }
+    write_mmio(mut v.bus, reg, value)
+}
+
+priv fn socket_exit(mut v: Vsock, vm: i32, ram: u64, area: u64, mmio: bool) -> bool needs { Kvm, std.sys.Stdio } {
+    let asserted = v.bus.irq
+    if mmio {
+        let addr: u64 = 0
+        let value: u32 = 0
+        let write = Kvm.mmio(area, mut addr, mut value)
+        if write < 0 || addr < SOCKET_MMIO || addr >= SOCKET_MMIO + 4096 || addr % 4 != 0 {
+            std.sys.Stdio.eprintln("bloodboxer: invalid MMIO at $addr")
+            return false
+        }
+        let reg = addr - SOCKET_MMIO
+        if write == 0 {
+            Kvm.mmio_reply(area, if reg == 0x100 { GUEST_CID } else { read_mmio(v.bus, reg) })
+            return true
+        }
+        if !socket_write(mut v, reg, value) {
+            std.sys.Stdio.eprintln("bloodboxer: rejected MMIO register $reg value $value")
+            return false
+        }
+        if reg == 0x50 && !pump(mut v, ram, value == 1) { return false }
+    } else if !pump(mut v, ram, false) { return false }
+    if asserted != v.bus.irq {
+        return Kvm.irq(vm, SOCKET_IRQ, if v.bus.irq { 1 } else { 0 }) >= 0
+    }
+    true
+}

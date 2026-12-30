@@ -1,0 +1,131 @@
+namespace bloodboxer
+
+// Virtio 1.x MMIO, split rings, no indirect descriptors or EVENT_IDX.
+// Only one vCPU touches memory and it is stopped for the whole transaction.
+priv const RING_MAX: u32 = 128
+
+@derive(Copy)
+priv struct Ring {
+    desc: u64, avail: u64, used: u64, count: u32, cursor: u16, ready: bool,
+}
+
+priv fn empty_ring() -> Ring {
+    Ring { desc: 0, avail: 0, used: 0, count: 0, cursor: 0, ready: false }
+}
+
+priv fn in_ram(addr: u64, size: u64) -> bool {
+    addr < LINUX_RAM && size <= LINUX_RAM - addr
+}
+
+priv fn valid_ring(q: Ring) -> bool {
+    let n = q.count.to_u64()
+    n > 0 && n <= RING_MAX.to_u64() && (n & (n - 1)) == 0
+        && q.desc % 16 == 0 && q.avail % 2 == 0 && q.used % 4 == 0
+        && in_ram(q.desc, 16 * n) && in_ram(q.avail, 6 + 2 * n) && in_ram(q.used, 6 + 8 * n)
+        && (q.desc + 16 * n <= q.avail || q.avail + 6 + 2 * n <= q.desc)
+        && (q.avail + 6 + 2 * n <= q.used || q.used + 6 + 8 * n <= q.avail)
+        && (q.desc + 16 * n <= q.used || q.used + 6 + 8 * n <= q.desc)
+}
+
+priv struct Transport {
+    rings: Vec<Ring>, selected: u32, dev_sel: u32, driver_sel: u32,
+    modern: bool, status: u32, irq: bool, changed: bool, features: u32,
+}
+
+priv fn transport(count: u64, features: u32) -> Transport {
+    Transport { rings: Vec.filled<Ring>(count, empty_ring()), selected: 0,
+        dev_sel: 0, driver_sel: 0, modern: false, status: 0, irq: false,
+        changed: false, features }
+}
+
+priv fn read_mmio(v: Transport, reg: u64) -> u32 {
+    match reg {
+        0 => 0x74726976,
+        4 => 2,
+        8 => if v.rings.len() == 1 { 2 } else { 19 },
+        12 => 0x42425852,
+        0x10 => if v.dev_sel == 1 { 1 } else if v.dev_sel == 0 { v.features } else { 0 }, // VERSION_1
+        0x34 => if v.selected.to_u64() < v.rings.len() { RING_MAX } else { 0 },
+        0x44 => if v.selected.to_u64() < v.rings.len() && v.rings[v.selected.to_u64()].ready { 1 } else { 0 },
+        0x60 => (if v.irq { 1u32 } else { 0u32 }) | (if v.changed { 2u32 } else { 0u32 }),
+        0x70 => v.status,
+        0xb0 => 0xffffffff,
+        0xb4 => 0xffffffff,
+        _ => 0,
+    }
+}
+
+priv fn write_mmio(mut v: Transport, reg: u64, value: u32) -> bool {
+    if reg == 0x14 { v.dev_sel = value; return true }
+    if reg == 0x24 { v.driver_sel = value; return true }
+    if reg == 0x20 {
+        if v.driver_sel == 1 { v.modern = value == 1; return v.modern }
+        return value == 0 || (v.driver_sel == 0 && (value & v.features) == value)
+    }
+    if reg == 0x30 { v.selected = value; return true }
+    if reg == 0x64 {
+        if (value & 2) != 0 { v.changed = false }
+        if (value & 1) != 0 { v.irq = false }
+        return true
+    }
+    if reg == 0x70 {
+        if value == 0 {
+            v = transport(v.rings.len(), v.features)
+            return true
+        }
+        if (value & 8) != 0 && !v.modern { return false }
+        if (value & 4) != 0 && (value & 15) != 15 { return false }
+        v.status = value
+        return true
+    }
+    if reg == 0x50 { return value.to_u64() < v.rings.len() && v.rings[value.to_u64()].ready }
+    if v.selected.to_u64() >= v.rings.len() { return false }
+    let i = v.selected.to_u64()
+    let q = v.rings[i]
+    if reg == 0x44 && value == 0 {
+        v.rings[i] = empty_ring()
+        return true
+    }
+    if q.ready { return false }
+    match reg {
+        0x38 => { q.count = value },
+        0x44 => {
+            if value != 1 || !valid_ring(q) { return false }
+            q.ready = true
+        },
+        0x80 => { q.desc = value.to_u64() },
+        0x90 => { q.avail = value.to_u64() },
+        0xa0 => { q.used = value.to_u64() },
+        0x84 => { return value == 0 },
+        0x94 => { return value == 0 },
+        0xa4 => { return value == 0 },
+        _ => { return false },
+    }
+    v.rings[i] = q
+    true
+}
+
+// An empty ring returns -1. Reject a producer that has lapped the device.
+priv fn head(ram: u64, q: Ring) -> i32 needs { Kvm } {
+    let word = Vec.filled<u8>(2, 0)
+    if Kvm.fetch(ram, LINUX_RAM, q.avail + 2, mut word) < 0 { return -2 }
+    let n = std.bytes.load_u16_le(word, 0).wrapping_sub(q.cursor)
+    if n == 0 { return -1 }
+    if n.to_u32() > q.count { return -2 }
+    let slot = q.cursor.to_u64() % q.count.to_u64()
+    if Kvm.fetch(ram, LINUX_RAM, q.avail + 4 + 2 * slot, mut word) < 0 { return -2 }
+    let index = std.bytes.load_u16_le(word, 0)
+    if index.to_u32() >= q.count { return -2 }
+    index.to_i32()
+}
+
+priv fn complete(ram: u64, mut q: Ring, index: u32, length: u32) -> bool needs { Kvm } {
+    let slot = q.cursor.to_u64() % q.count.to_u64()
+    let elem = Vec.filled<u8>(8, 0)
+    elem.put_u32_le(0, index)
+    elem.put_u32_le(4, length)
+    if Kvm.load(ram, LINUX_RAM, q.used + 4 + 8 * slot, elem) < 0 { return false }
+    q.cursor = q.cursor.wrapping_add(1)
+    elem.put_u16_le(0, q.cursor)
+    Kvm.load(ram, LINUX_RAM, q.used + 2, elem[0..2]) == 0
+}

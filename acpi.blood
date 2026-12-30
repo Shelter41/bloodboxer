@@ -1,0 +1,101 @@
+namespace bloodboxer
+
+// Put the ACPI tables in the reserved BIOS window, outside both E820 RAM ranges.
+priv const RSDP: u64 = 0xe0000
+priv const SOCKET_MMIO: u64 = 0xd0000000
+priv const SOCKET_IRQ: u32 = 5
+priv const DISK_MMIO: u64 = 0xd0001000
+priv const DISK_IRQ: u32 = 6
+
+priv fn checksum(data: [u8]) -> u8 {
+    let total: u64 = 0
+    for b in data { total += b.to_u64() }
+    ((256 - (total & 255)) & 255).to_u8()
+}
+
+priv fn table(mut buf: Vec<u8>, at: u64, signature: [u8], length: u64, revision: u8) {
+    buf.copy_from_slice(at, signature, 0, 4)
+    buf.put_u32_le(at + 4, length.to_u32())
+    buf[at + 8] = revision
+    buf.copy_from_slice(at + 10, "BOXER BLOODBOX", 0, 14)
+    buf[at + 9] = checksum(buf[at..at + length])
+}
+
+priv fn device_tables(socket: bool, disk: bool) -> Vec<u8> {
+    let b = Vec.filled<u8>(1024, 0)
+    b.copy_from_slice(0, "RSD PTR ", 0, 8)
+    b.copy_from_slice(9, "BOXER ", 0, 6)
+    b[15] = 2
+    b[8] = checksum(b[0..20])
+    b.put_u32_le(20, 36)
+    b.put_u64_le(24, RSDP + 64)
+    b[32] = checksum(b[0..36])
+
+    b.put_u64_le(100, RSDP + 128)
+    b.put_u64_le(108, RSDP + 448)
+    table(mut b, 64, "XSDT", 52, 1)
+
+    // Hardware-reduced ACPI, with no emulated PM registers.
+    b.put_u32_le(128 + 40, (RSDP + 640).to_u32())
+    b.put_u32_le(128 + 112, 1 << 20)
+    b.put_u64_le(128 + 140, RSDP + 640)
+    table(mut b, 128, "FACP", 276, 6)
+
+    // MADT: one enabled processor, IOAPIC and the legacy timer override.
+    b.put_u32_le(484, 0xfee00000)
+    b.put_u32_le(488, 1)
+    b.copy_from_slice(492, [0,8,0,0,1,0,0,0, 1,12,1,0], 0, 12)
+    b.put_u32_le(504, 0xfec00000)
+    b.copy_from_slice(512, [2,10,0,0,2,0,0,0,0,0], 0, 10)
+    table(mut b, 448, "APIC", 74, 5)
+
+    // AML Scope(_SB) { Device(VSK0) { _HID, _UID, _CRS } }. Resource
+    // template contains a writable Memory32Fixed region and IRQNoFlags.
+    let aml: Vec<u8> = [
+        0x10,59, 95,83,66,95, 0x5b,0x82,52, 86,83,75,48,
+        8,95,72,73,68, 13,76,78,82,79,48,48,48,53,0,
+        8,95,85,73,68,0,
+        8,95,67,82,83, 0x11,20,10,17,
+        0x86,9,0,1,0,0,0,0,0,16,0,0,
+        0x22,0,0,0x79,0
+    ]
+    aml.put_u32_le(47, SOCKET_MMIO.to_u32())
+    aml.put_u16_le(56, (1u32 << SOCKET_IRQ).to_u16())
+    let length: u64 = 36
+    if socket {
+        b.copy_from_slice(640 + length, aml, 0, aml.len())
+        length += aml.len()
+    }
+    if disk {
+        // A second Scope(_SB) adds BLK0 with a distinct _UID and interrupt.
+        aml.copy_from_slice(9, "BLK0", 0, 4)
+        aml[33] = 1
+        aml.put_u32_le(47, DISK_MMIO.to_u32())
+        aml.put_u16_le(56, (1u32 << DISK_IRQ).to_u16())
+        b.copy_from_slice(640 + length, aml, 0, aml.len())
+        length += aml.len()
+    }
+    // Linux can print early boot messages by polling COM1, but the tty
+    // driver also needs an ACPI IRQ route to open the port from userspace.
+    let serial: Vec<u8> = [
+        0x10,54, 95,83,66,95, 0x5b,0x82,47, 67,79,77,49,
+        8,95,72,73,68, 13,80,78,80,48,53,48,49,0,
+        8,95,85,73,68,0,
+        8,95,67,82,83, 0x11,16,10,13,
+        0x47,1,0xf8,3,0xf8,3,1,8,
+        0x22,16,0,0x79,0
+    ]
+    b.copy_from_slice(640 + length, serial, 0, serial.len())
+    table(mut b, 640, "DSDT", length + serial.len(), 2)
+    b
+}
+
+test "ACPI pointers, checksums and vsock resources agree" {
+    let b = device_tables(true, false)
+    assert checksum(b[0..20]) == 0 && checksum(b[0..36]) == 0
+    assert std.bytes.load_u64_le(b, 24) == RSDP + 64
+    assert checksum(b[64..116]) == 0 && checksum(b[128..404]) == 0
+    assert checksum(b[448..522]) == 0 && checksum(b[640..791]) == 0
+    assert b[719] == 0x86 && std.bytes.load_u32_le(b, 723) == SOCKET_MMIO.to_u32()
+    assert b[731] == 0x22 && std.bytes.load_u16_le(b, 732) == 32
+}

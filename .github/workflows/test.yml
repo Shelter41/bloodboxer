@@ -1,0 +1,23 @@
+name: Test Bloodboxer
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test without hardware access
+        run: ./scripts/test.sh
+      - name: Boot the Linux fixture with software emulation
+        run: ./scripts/test-linux.sh --tcg
+      - name: Run the real guest when the runner exposes KVM
+        run: |
+          if test -r /dev/kvm && test -w /dev/kvm; then
+            ./scripts/test-kvm.sh
+            ./scripts/test-linux.sh --kvm
+          else
+            echo "::notice::Hardware validation skipped, no usable /dev/kvm"
+          fi

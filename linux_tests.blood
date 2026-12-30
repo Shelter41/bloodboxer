@@ -1,0 +1,127 @@
+namespace bloodboxer
+
+priv fn fixture_elf() -> Vec<u8> {
+    let b = Vec.filled<u8>(180, 0)
+    b.put_u32_le(0, 0x464c457f)
+    b[4] = 2
+    b[5] = 1
+    b[6] = 1
+    b.put_u16_le(16, 2)
+    b.put_u16_le(18, 62)
+    b.put_u32_le(20, 1)
+    b.put_u64_le(24, HIMEM)
+    b.put_u64_le(32, 64)
+    b.put_u16_le(52, 64)
+    b.put_u16_le(54, 56)
+    b.put_u16_le(56, 2)
+    b.put_u32_le(64, 1)
+    b.put_u32_le(68, 5)
+    b.put_u64_le(72, 176)
+    b.put_u64_le(88, HIMEM)
+    b.put_u64_le(96, 4)
+    b.put_u64_le(104, 4096)
+    b
+}
+
+test "ELF entry must be backed by executable file data, not BSS" {
+    let b = fixture_elf()
+    assert parse_kernel(b, HIMEM + 4096) is .Some(_)
+    b.put_u64_le(24, HIMEM + 4)
+    assert parse_kernel(b, LINUX_RAM) is .None
+    b.put_u64_le(24, HIMEM)
+    b[68] = 4
+    assert parse_kernel(b, LINUX_RAM) is .None
+}
+
+test "reject truncated files and wrapped program header offsets" {
+    let b = fixture_elf()
+    for n in 0..b.len() {
+        assert parse_kernel(b[0..n], LINUX_RAM) is .None
+    }
+    b.put_u64_le(32, std.u64.MAX)
+    assert parse_kernel(b, LINUX_RAM) is .None
+    b.put_u64_le(32, 64)
+    b.put_u64_le(72, std.u64.MAX)
+    assert parse_kernel(b, LINUX_RAM) is .None
+}
+
+test "protect low boot structures, adjacent segments and initramfs" {
+    let b = fixture_elf()
+    assert parse_kernel(b, HIMEM + 4095) is .None
+    b.put_u64_le(104, std.u64.MAX)
+    assert parse_kernel(b, LINUX_RAM) is .None
+    b.put_u64_le(104, 4096)
+    b.put_u32_le(120, 1)
+    b.put_u64_le(144, HIMEM + 4095)
+    b.put_u64_le(160, 4096)
+    assert parse_kernel(b, LINUX_RAM) is .None
+    b.put_u64_le(144, HIMEM + 4096)
+    assert parse_kernel(b, LINUX_RAM) is .Some(_)
+    b.put_u64_le(144, PARAMS)
+    assert parse_kernel(b, LINUX_RAM) is .None
+}
+
+test "Linux command line and page tables stay inside guest RAM" {
+    let init = LINUX_RAM - 4096
+    let .Some(mem) = low_memory("abc", init, 4096) else { fail std.NotFound {} }
+    assert mem[CMDLINE] == 97 && mem[CMDLINE + 3] == 0
+    assert std.bytes.load_u32_le(mem, PARAMS + 0x218).to_u64() == init
+    assert std.bytes.load_u64_le(mem, PML4) == 0xa003
+    assert std.bytes.load_u64_le(mem, PML4 + 8192 + 127 * 8) == 0xfe00083
+    assert std.bytes.load_u64_le(mem, PML4 + 8192 + 128 * 8) == 0
+    assert low_memory(Vec.filled<u8>(2048, 1), init, 4096) is .None
+    assert low_memory([65, 0, 66], init, 1) is .None
+    assert low_memory("abc", init, 4097) is .None
+}
+
+test "UART probe reads divisor latch, transmitter idle and modem loopback" {
+    let regs = Vec.filled<u8>(11, 0)
+    regs[3] = 0x80
+    regs[8] = 42
+    assert serial_read(regs, 0, 256) == 42
+    regs[3] = 3
+    assert serial_read(regs, 0, 256) == 0
+    assert serial_read(regs, 5, 256) == 0x60
+    regs[4] = 0x1a
+    assert serial_read(regs, 6, 256) == 0x90
+}
+
+test "i8042 data is available until read and the config survives repeated probes" {
+    let ctl = Controller { config: 4, writing: false, ready: false, response: 0 }
+    assert controller_read(mut ctl, 0x64) == 0x14
+    controller_write(mut ctl, 0x64, 0x60)
+    controller_write(mut ctl, 0x60, 0x45)
+    for _ in 0..2 {
+        controller_write(mut ctl, 0x64, 0x20)
+        assert controller_read(mut ctl, 0x64) == 0x15
+        assert controller_read(mut ctl, 0x60) == 0x45
+        assert controller_read(mut ctl, 0x64) == 0x14
+    }
+    controller_write(mut ctl, 0x64, 0xaa)
+    assert controller_read(mut ctl, 0x60) == 0x55
+}
+
+test "serial input takes priority over transmit and respects the divisor latch" {
+    let regs = Vec.filled<u8>(11, 0)
+    regs[10] = 1
+    assert serial_read(regs, 2, 0) == 2
+    regs[1] = 1
+    assert serial_read(regs, 2, 0) == 4
+    assert serial_read(regs, 5, 0) == 0x61
+    assert serial_read(regs, 0, 255) == 255
+    assert serial_read(regs, 2, 256) == 2
+    regs[3] = 0x80
+    assert serial_read(regs, 0, 255) == 0
+}
+
+test "FIFO capability follows FCR without changing interrupt priority" {
+    let regs = Vec.filled<u8>(11, 0)
+    regs[2] = 1
+    assert serial_read(regs, 2, 256) == 0xc1
+    regs[10] = 1
+    assert serial_read(regs, 2, 256) == 0xc2
+    regs[1] = 1
+    assert serial_read(regs, 2, 42) == 0xc4
+    regs[2] = 0
+    assert serial_read(regs, 2, 42) == 4
+}

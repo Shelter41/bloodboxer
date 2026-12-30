@@ -1,0 +1,27 @@
+--- linux.blood
++++ linux.blood
+@@ -125,13 +125,8 @@
+ priv fn serial_read(regs: [u8], reg: u64, rx: i32) -> u8 {
+     if reg < 2 && (regs[3] & 0x80) != 0 { return regs[8 + reg] }
+     if reg == 0 { return if rx < 256 { rx.to_u8() } else { 0 } }
+-    if reg == 2 {
+-        // Let the guest driver fill a 16550A transmit FIFO per interrupt.
+-        // Writes drain synchronously, so an entire burst always fits.
+-        let fifo: u8 = if (regs[2] & 1) != 0 { 0xc0 } else { 0 }
+-        if rx < 256 && (regs[1] & 1) != 0 { return fifo | 4 }
+-        return if regs[10] != 0 { fifo | 2 } else { fifo | 1 }
+-    }
++    if reg == 2 && rx < 256 && (regs[1] & 1) != 0 { return 4 }
++    if reg == 2 { return if regs[10] != 0 { 2 } else { 1 } }
+     if reg == 5 { return if rx < 256 { 0x61 } else { 0x60 } }
+     if reg == 6 {
+         let m = regs[4]
+@@ -199,7 +194,7 @@
+                 }
+                 let reply = serial_read(regs, reg, byte)
+                 Kvm.reply(area, reply)
+-                if reg == 2 && (reply & 0x0f) == 2 { regs[10] = 0 }
++                if reg == 2 && reply == 2 { regs[10] = 0 }
+             } else if reg < 2 && (regs[3] & 0x80) != 0 {
+                 regs[8 + reg] = event.value
+             } else if reg == 0 {

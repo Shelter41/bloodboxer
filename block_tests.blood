@@ -1,0 +1,36 @@
+namespace bloodboxer
+
+test "disk boot has no initrd and ACPI can expose both devices" {
+    let .Some(low) = low_memory("root=/dev/vda rw", 0, 0) else { fail std.NotFound {} }
+    assert std.bytes.load_u64_le(low, PARAMS + 0x218) == 0
+    assert low_memory("bad", 0, 1) is .None
+    let tables = device_tables(true, true)
+    assert checksum(tables[640..851]) == 0
+    assert std.bytes.load_u32_le(tables, 783) == DISK_MMIO.to_u32()
+    assert std.bytes.load_u16_le(tables, 792) == 64
+}
+
+test "disk request bounds do not wrap on hostile sector numbers" {
+    assert block_range(8, 0, 4096)
+    assert block_range(8, 7, 512)
+    assert !block_range(8, 8, 512)
+    assert !block_range(8, 7, 1024)
+    assert !block_range(8, 0, 511)
+    assert !block_range(8, 0, 0)
+    assert !block_range(8, 0xffffffffffffffff, 512)
+}
+
+test "capacity changes are grow-only, idempotent and distinct from ring interrupts" {
+    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: -1, sectors: 8, generation: 0 }
+    assert disk_config(d, 8) == 2 && disk_config(d, 0x10) == 516
+    assert disk_config(d, 0x10c) == 126
+    assert write_mmio(mut d.bus, 0x30, 1) && disk_config(d, 0x34) == 0
+    assert !grow(mut d, 4095) && !grow(mut d, 512)
+    assert grow(mut d, 4096) && !d.bus.changed
+    assert grow(mut d, 0x20000000200)
+    assert disk_config(d, 0x100) == 1 && disk_config(d, 0x104) == 1
+    assert disk_config(d, 0xfc) == 1
+    d.bus.irq = true
+    assert disk_config(d, 0x60) == 3
+    assert write_mmio(mut d.bus, 0x64, 2) && disk_config(d, 0x60) == 1
+}

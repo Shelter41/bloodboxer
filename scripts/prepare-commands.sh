@@ -1,0 +1,27 @@
+#!/bin/sh
+# Reuse the boot comparison host bundle. Keep the guest tools out of the VMM image.
+set -eu
+cd "$(dirname "$0")/.."
+./scripts/test-linux.sh --prepare
+dest=build/boot-fixture
+tmp=$(mktemp -d "$PWD/build/commands.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+# Recreate the pre-FIFO comparison build without modifying the source tree.
+patch -o "$tmp/linux.blood" linux.blood < tests/no-fifo.patch
+docker run --rm --platform linux/amd64 --network none -v "$tmp:/work" -w /work \
+    bloodboxer-tests:local sh -ec '
+    mkdir /tmp/baseline
+    cp -R /src/*.blood /src/scripts /src/kvm_linux.c /tmp/baseline/
+    cp /work/linux.blood /tmp/baseline/
+    /tmp/baseline/scripts/build.sh
+    cp /tmp/baseline/build/bloodboxer /work/serial-baseline
+    clang -Wall -Wextra -Werror -static -Os /src/tests/command-init.c -o init
+    mkdir -p bin lib/x86_64-linux-gnu lib64
+    cp -L /bin/true /bin/sh /bin/uname bin/
+    cp -L /lib/x86_64-linux-gnu/libc.so.6 lib/x86_64-linux-gnu/
+    cp -L /lib64/ld-linux-x86-64.so.2 lib64/
+    '
+(cd "$tmp" && find init bin lib lib64 -print | cpio -o -H newc) > "$dest/commands.cpio"
+cp "$tmp/serial-baseline" "$dest/"
+cp tests/command-cmdline "$dest/tests/"
+cp scripts/benchmark-commands.py "$dest/scripts/"

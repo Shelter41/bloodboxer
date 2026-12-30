@@ -1,0 +1,10 @@
+[
+  ["GET", "/", null],
+  ["GET", "/machine-config", null],
+  ["GET", "/hotplug/memory", null],
+  ["PATCH", "/vm", {"state": "Paused"}],
+  ["PATCH", "/vm", {"state": "Resumed"}],
+  ["PUT", "/actions", {"action_type": "SendCtrlAltDel"}],
+  ["PUT", "/mmds", {"meta-data": {"hostname": "fixture"}}],
+  ["GET", "/", null]
+]

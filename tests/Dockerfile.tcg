@@ -1,0 +1,2 @@
+FROM python:3.12-bookworm
+RUN sed -i s,http://deb,https://deb,g /etc/apt/sources.list.d/debian.sources && apt-get update -qq && apt-get install -y --no-install-recommends qemu-system-x86 nasm cpio

@@ -1,0 +1,6 @@
+*
+!package.blood
+!*.blood
+!kvm_linux.c
+!scripts/
+!tests/

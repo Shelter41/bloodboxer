@@ -1,0 +1,69 @@
+[
+  [
+    "GET",
+    "/",
+    200,
+    {
+      "state": "Not started"
+    }
+  ],
+  [
+    "GET",
+    "/machine-config",
+    200,
+    {
+      "huge_pages": "None",
+      "mem_size_mib": 128,
+      "pcie_hotplug_ports": 0,
+      "smt": false,
+      "track_dirty_pages": false,
+      "vcpu_count": 1
+    }
+  ],
+  [
+    "GET",
+    "/hotplug/memory",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PATCH",
+    "/vm",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PATCH",
+    "/vm",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PUT",
+    "/actions",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PUT",
+    "/mmds",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/",
+    200,
+    {
+      "state": "Not started"
+    }
+  ]
+]

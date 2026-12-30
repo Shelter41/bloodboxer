@@ -1,0 +1,72 @@
+namespace bloodboxer
+
+test "only modern split queues with aligned, separate, in-RAM ranges become ready" {
+    let q = empty_ring()
+    assert !valid_ring(q)
+    q.desc = 4096
+    q.avail = 8192
+    q.used = 12288
+    q.count = 128
+    assert valid_ring(q)
+    q.used = q.avail
+    assert !valid_ring(q)
+    q.used = LINUX_RAM - 12
+    assert !valid_ring(q)
+    q.used = 12288
+    q.count = 17
+    assert !valid_ring(q)
+    q.count = 256
+    assert !valid_ring(q)
+    q.count = 8
+    q.desc = 4097
+    assert !valid_ring(q)
+    q.desc = 0xfffffffffffffff0
+    assert !valid_ring(q)
+    assert !in_ram(LINUX_RAM, 1)
+}
+
+test "virtio guest can negotiate VERSION_1 and configure, kick and reset a queue" {
+    let v = new_vsock()
+    assert read_mmio(v.bus, 8) == 19
+    assert !socket_write(mut v, 0x70, 15)
+    assert socket_write(mut v, 0x14, 1) && read_mmio(v.bus, 0x10) == 1
+    assert socket_write(mut v, 0x24, 1) && socket_write(mut v, 0x20, 1)
+    assert socket_write(mut v, 0x70, 11)
+    assert !socket_write(mut v, 0x50, 0)
+    assert !socket_write(mut v, 0x44, 1)
+    assert !socket_write(mut v, 0x84, 1)
+    assert socket_write(mut v, 0x38, 128)
+    assert socket_write(mut v, 0x80, 4096)
+    assert socket_write(mut v, 0x90, 8192)
+    assert socket_write(mut v, 0xa0, 12288)
+    assert socket_write(mut v, 0x44, 1)
+    assert read_mmio(v.bus, 0x44) == 1
+    assert !socket_write(mut v, 0x38, 1)
+    assert socket_write(mut v, 0x70, 15)
+    assert socket_write(mut v, 0x50, 0)
+    assert socket_write(mut v, 0x30, 3) && read_mmio(v.bus, 0x34) == 0
+    assert !socket_write(mut v, 0x50, 3)
+    v.bus.irq = true
+    assert socket_write(mut v, 0x64, 1) && read_mmio(v.bus, 0x60) == 0
+    assert socket_write(mut v, 0x70, 0)
+    assert read_mmio(v.bus, 0x44) == 0 && read_mmio(v.bus, 0x70) == 0
+}
+
+test "reboot clears outstanding interrupts without recycling a live backend" {
+    let v = new_vsock()
+    v.connected_once = true
+    v.peer = 1234
+    v.bus.irq = true
+    v.sent = 12
+    v.reply = 2
+    assert socket_write(mut v, 0x70, 0)
+    assert v.connected_once && v.peer == 0 && !v.bus.irq
+    assert v.sent == 0 && v.reply == 0
+}
+
+test "queue indices wrap at 16 bits" {
+    let cursor: u16 = 65535
+    assert cursor.wrapping_add(1) == 0
+    let available: u16 = 2
+    assert available.wrapping_sub(cursor) == 3
+}

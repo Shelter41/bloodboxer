@@ -1,0 +1,256 @@
+namespace bloodboxer
+
+priv const HELP: str = "Usage: bloodboxer probe | hello | linux[-stdio] VMLINUX INITRAMFS CMDLINE | linux-vsock VMLINUX INITRAMFS CMDLINE UDS_BASE | linux-block VMLINUX ROOTFS CMDLINE [UDS_BASE] | --help\n"
+priv const GREETING: str = "Hello from Bloodboxer!\n"
+priv const DEBUG_PORT: u8 = 0xe9
+priv const ENTRY: u64 = 0x1000
+priv const RAM_BYTES: u64 = 1048576
+priv const EXIT_IO: u32 = 2
+priv const EXIT_HLT: u32 = 5
+
+// Only copy scalar exit fields across the boundary. Never retain a borrowed
+// Blood buffer in a KVM slot.
+extern service Kvm {
+    fn open_device() -> i32 = "bb_open"
+    fn api(fd: i32) -> i32 = "bb_api"
+    fn user_memory(fd: i32) -> i32 = "bb_user_memory"
+    fn run_size(fd: i32) -> i32 = "bb_run_size"
+    fn create_vm(fd: i32) -> i32 = "bb_vm"
+    fn set_tss(vm: i32, address: u64) -> i32 = "bb_set_tss"
+    fn irqchip(vm: i32) -> i32 = "bb_irqchip"
+    fn lapic(cpu: i32, spurious: u32, lint0: u32, lint1: u32) -> i32 = "bb_lapic"
+    fn irq(vm: i32, line: u32, level: u32) -> i32 = "bb_irq"
+    fn mmio(area: u64, mut addr: u64, mut value: u32) -> i32 = "bb_mmio"
+    fn mmio_reply(area: u64, value: u32) = "bb_mmio_reply"
+    fn fetch(ram: u64, size: u64, offset: u64, mut dst: [u8]) -> i32 = "bb_fetch"
+    fn disk_open(cpu: i32, path: [u8]) -> i32 = "bb_disk_open"
+    fn disk_sync(fd: i32) -> i32 = "bb_disk_sync"
+    fn disk_size(fd: i32, mut bytes: u64) -> i32 = "bb_disk_size"
+    fn disk_io(fd: i32, ram: u64, size: u64, addr: u64, length: u64, offset: u64, writing: i32) -> i32 = "bb_disk_io"
+    fn stream_open(cpu: i32, path: [u8]) -> i32 = "bb_stream_open"
+    fn stream_recv(mut data: [u8]) -> i32 = "bb_stream_recv"
+    fn stream_send(data: [u8]) -> i32 = "bb_stream_send"
+    fn rx_start(vm: i32) -> i32 = "bb_rx_start"
+    fn rx_stop() = "bb_rx_stop"
+    fn rx_byte(consume: i32) -> i32 = "bb_rx_byte"
+    fn serial_irq(enabled: i32, tx: i32) -> i32 = "bb_serial_irq"
+    fn pit(vm: i32) -> i32 = "bb_pit"
+    fn cpuid(fd: i32, cpu: i32) -> i32 = "bb_cpuid"
+    fn long_mode(cpu: i32, gdt: u64, root: u64, entry: u64, params: u64) -> i32 = "bb_long_mode"
+    fn reply(area: u64, value: u8) = "bb_reply"
+    fn create_cpu(vm: i32) -> i32 = "bb_cpu"
+    fn map_ram(size: u64, mut address: u64) -> i32 = "bb_map_ram"
+    fn register_ram(vm: i32, address: u64, size: u64) -> i32 = "bb_register"
+    fn load(address: u64, size: u64, offset: u64, code: [u8]) -> i32 = "bb_load"
+    fn map_run(cpu: i32, size: u64, mut address: u64) -> i32 = "bb_map_run"
+    fn set_cs(cpu: i32, selector: u16, base: u64) -> i32 = "bb_set_cs"
+    fn set_regs(cpu: i32, ip: u64, flags: u64) -> i32 = "bb_set_regs"
+    fn run(cpu: i32, address: u64, size: u64, mut event: Exit) -> i32 = "bb_run"
+    fn unmap(address: u64, size: u64) = "bb_unmap"
+    fn close(fd: i32) = "bb_close"
+}
+
+@repr(C) @derive(Copy)
+priv struct Exit {
+    reason: u32,
+    port: u16,
+    value: u8,
+    direction: u8,
+}
+
+// x86 real mode. Each immediate OUT is independently visible to the host.
+priv fn payload(message: [u8]) -> Vec<u8> {
+    let code: Vec<u8> = []
+    for byte in message {
+        code.push(0xb0) // MOV AL, imm8
+        code.push(byte)
+        code.push(0xe6) // OUT imm8, AL
+        code.push(DEBUG_PORT)
+    }
+    code.push(0xf4) // HLT
+    code
+}
+
+priv fn valid_byte(event: Exit, expected: [u8], index: u64) -> bool {
+    event.reason == EXIT_IO && event.direction == 1 && event.port == DEBUG_PORT.to_u16()
+        && index < expected.len() && event.value == expected[index]
+}
+
+priv fn error(operation: str, rc: i32) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("bloodboxer: $operation failed (errno ${-rc})")
+    1
+}
+
+priv fn execute(cpu: i32, area: u64, size: u64, expected: [u8]) -> u8 needs { Kvm, std.sys.Stdio } {
+    let index: u64 = 0
+    let event = Exit { reason: 0, port: 0, value: 0, direction: 0 }
+    loop {
+        let rc = Kvm.run(cpu, area, size, mut event)
+        if rc < 0 { return error("KVM_RUN", rc) }
+        if event.reason == EXIT_HLT && index == expected.len() { return 0 }
+        if !valid_byte(event, expected, index) {
+            std.sys.Stdio.eprintln("bloodboxer: unexpected KVM exit ${event.reason} at byte $index")
+            return 1
+        }
+        std.sys.Stdio.write_out([event.value]) ?? return 1
+        index += 1
+    }
+}
+
+priv fn boot(fd: i32, size: u64, args: Vec<str>) -> u8 needs { Kvm, std.sys.Stdio, std.sys.Fs } {
+    // Close the VM before releasing RAM registered with it, including on errors.
+    let linux_guest = args[0] != "hello"
+    let capacity = if linux_guest { LINUX_RAM } else { RAM_BYTES }
+    let ram: u64 = 0
+    let rc = Kvm.map_ram(capacity, mut ram)
+    if rc < 0 { return error("map guest RAM", rc) }
+    defer Kvm.unmap(ram, capacity)
+    let vm = Kvm.create_vm(fd)
+    if vm < 0 { return error("KVM_CREATE_VM", vm) }
+    defer Kvm.close(vm)
+    // Reserve three pages outside RAM for Intel real-mode emulation.
+    rc = Kvm.set_tss(vm, 0xfffbd000)
+    if rc < 0 { return error("KVM_SET_TSS_ADDR", rc) }
+    rc = Kvm.register_ram(vm, ram, capacity)
+    if rc < 0 { return error("KVM_SET_USER_MEMORY_REGION", rc) }
+    let entry = if linux_guest {
+        rc = Kvm.irqchip(vm)
+        if rc < 0 { return error("KVM_CREATE_IRQCHIP", rc) }
+        rc = Kvm.pit(vm)
+        if rc < 0 { return error("KVM_CREATE_PIT2", rc) }
+        load_linux(ram, args) ?? {
+            std.sys.Stdio.eprintln("bloodboxer: could not prepare Linux boot memory")
+            return 1
+        }
+    } else {
+        let code = payload(GREETING)
+        rc = Kvm.load(ram, capacity, ENTRY, code)
+        if rc < 0 { return error("load guest", rc) }
+        ENTRY
+    }
+    let cpu = Kvm.create_cpu(vm)
+    if cpu < 0 { return error("KVM_CREATE_VCPU", cpu) }
+    defer Kvm.close(cpu)
+    let area: u64 = 0
+    rc = Kvm.map_run(cpu, size, mut area)
+    if rc < 0 { return error("map kvm_run", rc) }
+    defer Kvm.unmap(area, size)
+    if linux_guest {
+        rc = Kvm.cpuid(fd, cpu)
+        if rc < 0 { return error("configure CPUID", rc) }
+        // Without ACPI, the 8259 needs a virtual wire to the boot processor.
+        rc = Kvm.lapic(cpu, 0x1ff, 0x700, 0x400)
+        if rc < 0 { return error("route legacy interrupts", rc) }
+        rc = Kvm.long_mode(cpu, GDT, PML4, entry, PARAMS)
+        if rc < 0 { return error("set Linux registers", rc) }
+        if args[0] == "linux-block" {
+            let disk = Kvm.disk_open(cpu, args[2])
+            if disk < 0 { return error("open root disk", disk) }
+            defer Kvm.close(disk)
+            let result = run_devices(vm, cpu, area, size, ram, disk, args)
+            rc = Kvm.disk_sync(disk)
+            if rc < 0 { return error("flush root disk", rc) }
+            return result
+        }
+        return run_devices(vm, cpu, area, size, ram, -1, args)
+    }
+    rc = Kvm.set_cs(cpu, 0, 0)
+    if rc < 0 { return error("initialize CS", rc) }
+    rc = Kvm.set_regs(cpu, ENTRY, 2)
+    if rc < 0 { return error("KVM_SET_REGS", rc) }
+    execute(cpu, area, size, GREETING)
+}
+
+priv fn run_devices(vm: i32, cpu: i32, area: u64, size: u64, ram: u64, disk: i32, args: Vec<str>) -> u8 needs { Kvm, std.sys.Stdio } {
+    if args.len() == 5 {
+        let path = "${args[4]}_5000"
+        let socket = Kvm.stream_open(cpu, path)
+        if socket < 0 { return error("connect vsock backend", socket) }
+        defer Kvm.close(socket)
+        return run_linux(vm, cpu, area, size, false, ram, disk, true)
+    }
+    if args[0] == "linux-stdio" {
+        let rc = Kvm.rx_start(vm)
+        if rc < 0 { return error("attach stdin", rc) }
+        defer Kvm.rx_stop()
+        return run_linux(vm, cpu, area, size, true, ram, disk, false)
+    }
+    run_linux(vm, cpu, area, size, false, ram, disk, false)
+}
+
+priv fn start(args: Vec<str>) -> u8 needs { Kvm, std.sys.Stdio, std.sys.Fs } {
+    let fd = Kvm.open_device()
+    if fd < 0 { return error("open /dev/kvm", fd) }
+    defer Kvm.close(fd)
+    let version = Kvm.api(fd)
+    if version < 0 { return error("KVM_GET_API_VERSION", version) }
+    if version != 12 {
+        std.sys.Stdio.eprintln("bloodboxer: expected KVM API 12, got $version")
+        return 1
+    }
+    let memory = Kvm.user_memory(fd)
+    if memory < 0 { return error("KVM_CHECK_EXTENSION", memory) }
+    if memory == 0 {
+        std.sys.Stdio.eprintln("bloodboxer: KVM_CAP_USER_MEMORY unavailable")
+        return 1
+    }
+    let size = Kvm.run_size(fd)
+    if size < 0 { return error("KVM_GET_VCPU_MMAP_SIZE", size) }
+    if args[0] == "probe" {
+        std.sys.Stdio.write_out("KVM API $version, user memory supported, run area $size bytes\n") ?? return 1
+        return 0
+    }
+    boot(fd, size.to_u64(), args)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "--help" {
+        std.sys.Stdio.write_out(HELP) ?? return 1
+        return 0
+    }
+    if !(args.len() == 4 && (args[0] == "linux" || args[0] == "linux-stdio"))
+        && !(args.len() == 5 && args[0] == "linux-vsock")
+        && !((args.len() == 4 || args.len() == 5) && args[0] == "linux-block")
+        && !(args.len() == 1 && (args[0] == "hello" || args[0] == "probe")) {
+        std.sys.Stdio.eprintln(HELP)
+        return 2
+    }
+    if std.os.linux() {
+        provide { Kvm } {
+            start(args)
+        }
+    } else {
+        std.sys.Stdio.eprintln("bloodboxer: requires x86-64 Linux with /dev/kvm")
+        1
+    }
+}
+
+test "one OUT per byte then HLT, including NUL and high bytes" {
+    let code = payload([0, 255])
+    assert code.len() == 9
+    assert code[0] == 0xb0 && code[1] == 0 && code[2] == 0xe6 && code[3] == 0xe9
+    assert code[4] == 0xb0 && code[5] == 255 && code[6] == 0xe6 && code[7] == 0xe9
+    assert code[8] == 0xf4
+    assert payload([])[0] == 0xf4
+}
+
+test "the fixture fits the initial real-mode code segment" {
+    assert ENTRY + payload(GREETING).len() <= 65536
+    assert RAM_BYTES >= 65536
+}
+
+test "reject extra output, wrong ports, input and unrelated exits" {
+    let event = Exit { reason: EXIT_IO, port: 0xe9, value: 65, direction: 1 }
+    assert valid_byte(event, "A", 0)
+    assert !valid_byte(event, "B", 0)
+    assert !valid_byte(event, "A", 1)
+    event.port = 1
+    assert !valid_byte(event, "A", 0)
+    event.port = 0xe9
+    event.direction = 0
+    assert !valid_byte(event, "A", 0)
+    event.direction = 1
+    event.reason = EXIT_HLT
+    assert !valid_byte(event, "A", 0)
+}
