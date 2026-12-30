@@ -1,0 +1,47 @@
+namespace bloodboxer
+
+// Install both layers once per VM. Queue code sees guest offsets only.
+// The live layer keeps the existing checked copies at the Linux boundary.
+priv service GuestMemory {
+    fn read(addr: u64, mut dst: [u8]) -> bool
+    fn write(addr: u64, src: [u8]) -> bool
+}
+
+priv layer GuestMemory.Live(ram: u64): GuestMemory needs { Kvm } {
+    fn read(addr: u64, mut dst: [u8]) -> bool {
+        Kvm.fetch(ram, LINUX_RAM, addr, mut dst) == 0
+    }
+    fn write(addr: u64, src: [u8]) -> bool {
+        Kvm.load(ram, LINUX_RAM, addr, src) == 0
+    }
+}
+
+// Disk data can move directly between the backing fd and guest RAM.
+// Passing a host pointer to the request parser would bypass GuestMemory.
+priv service DeviceIo {
+    fn disk_sync(fd: i32) -> i32
+    fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32
+    fn serial_recv(mut data: [u8]) -> i32
+    fn stream_recv(mut data: [u8]) -> i32
+    fn stream_send(data: [u8]) -> i32
+    fn tap_read(mut data: [u8]) -> i32
+    fn tap_write(data: [u8]) -> i32
+}
+
+priv layer DeviceIo.Live(ram: u64, input: i32, stream: i32, tap: i32): DeviceIo needs { Kvm } {
+    fn disk_sync(fd: i32) -> i32 { Kvm.disk_sync(fd) }
+    fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32 {
+        Kvm.disk_io(fd, ram, LINUX_RAM, addr, length, offset, writing)
+    }
+    fn serial_recv(mut data: [u8]) -> i32 { Kvm.read_ready(input, mut data) }
+    fn stream_recv(mut data: [u8]) -> i32 { Kvm.stream_recv(stream, mut data) }
+    fn stream_send(data: [u8]) -> i32 { Kvm.stream_send(stream, data) }
+    fn tap_read(mut data: [u8]) -> i32 { Kvm.read_ready(tap, mut data) }
+    fn tap_write(data: [u8]) -> i32 { Kvm.tap_write(tap, data) }
+}
+
+priv fn run_linux(vm: i32, cpu: i32, area: u64, size: u64, stdin: i32, ram: u64, fd: i32, stream: i32, devices: DevicesV1, tap: i32) -> u8 needs { Kvm, std.sys.Stdio } {
+    provide { GuestMemory.Live(ram), DeviceIo.Live(ram, stdin, stream, tap) } {
+        run_loop(vm, cpu, area, size, stdin >= 0, ram, fd, stream >= 0, devices, tap >= 0)
+    }
+}

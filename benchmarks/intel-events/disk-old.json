@@ -1,0 +1,40 @@
+{
+  "supervisor": "native",
+  "settle_ms": 0,
+  "prewarm": false,
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw random.trust_cpu=on memhp_default_state=online quiet i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd",
+  "cpu_profile": "intel-no-pmu",
+  "sha256": {
+    "bloodboxer": "534c2044c5769356753aac098639e0d8c1ff6577f64e1b3488b6e4a901da9004",
+    "vmlinux": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "ubuntu": "e52d7220ad88daf4b7aaa45ac1280cefdf71eb64e495d674cf5f21cec77de3cf",
+    "agent": "c4dda8598d2789210d735db2b3256dd3377ff5c7c95c20f8d84c31cec6cf3b94",
+    "restore_with": "c19d9920c74021271a016a6d7396e3bce674048da939c4cd826b01a8ed73565d"
+  },
+  "disk": true,
+  "state_bytes": 16224,
+  "memory_bytes": 268439552,
+  "pause_ms": 0.283,
+  "snapshot_ms": 81.993,
+  "samples": [
+    {
+      "launch_to_ping_ms": 6.742,
+      "pss_kib": 3978,
+      "first_true_ms": 6.214,
+      "launch_to_true_ms": 13.115
+    },
+    {
+      "launch_to_ping_ms": 10.17,
+      "pss_kib": 3991,
+      "first_true_ms": 6.235,
+      "launch_to_true_ms": 12.659
+    }
+  ],
+  "median": {
+    "launch_to_ping_ms": 8.456,
+    "pss_kib": 3984.5,
+    "first_true_ms": 6.224500000000001,
+    "launch_to_true_ms": 12.887
+  }
+}

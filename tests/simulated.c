@@ -22,13 +22,43 @@ static struct kvm_run *page;
 static size_t ip;
 static int interrupted;
 static int disk = -1;
+static void *memory, *run_page;
+static size_t memory_size;
 
 static int fault(const char *name) {
     const char *mode = getenv("BB_TEST_FAULT");
     return mode && strcmp(mode, name) == 0;
 }
 
+// The simulator owns a second view of the run page. Only the VMM's
+// mappings go through these hooks, including on partially initialized VMs.
+static void *fake_mmap(void *addr, size_t size, int prot, int flags, int fd, off_t offset) {
+    int guest = fd == -1;
+    assert(guest ? (!memory && vm == -1) : (cpu >= 0 && fd == cpu && !run_page));
+    if (fault(guest ? "map-ram" : "map-run")) { errno = ENOMEM; return MAP_FAILED; }
+    void *p = mmap(addr, size, prot, flags, fd, offset);
+    assert(p != MAP_FAILED);
+    if (guest) { memory = p; memory_size = size; }
+    else run_page = p;
+    return p;
+}
+
+static int fake_munmap(void *addr, size_t size) {
+    if (addr == run_page) {
+        assert(run_page && cpu >= 0 && size == 4096);
+        run_page = NULL;
+    } else {
+        assert(memory && addr == memory && size == memory_size && vm == -1 && device >= 0);
+        memory = NULL;
+    }
+    int rc = munmap(addr, size);
+    assert(rc == 0);
+    return rc;
+}
+
 static int fake_open(const char *path, int flags) {
+    if (!strcmp(path, "/proc/self/fd/0")) return open(path, flags);
+    if (flags == (O_RDONLY | O_CLOEXEC | O_NONBLOCK)) return open(path, flags);
     if (!strcmp(path, "test-disk")) {
         disk = memfd_create("test-disk", 0);
         assert(disk >= 0 && ftruncate(disk, 4096) == 0);
@@ -44,20 +74,21 @@ static int fake_close(int fd) {
     if (fd == disk) {
         disk = -1;
     } else if (fd == cpu) {
+        assert(!run_page);
         assert(munmap(page, 4096) == 0);
         cpu = -1;
     } else if (fd == vm) {
         assert(cpu == -1);
         vm = -1;
     } else if (fd == device) {
-        assert(vm == -1);
+        assert(vm == -1 && !memory);
         device = -1;
     }
     return close(fd);
 }
 
 __attribute__((destructor)) static void check_cleanup(void) {
-    assert(device == -1 && vm == -1 && cpu == -1 && disk == -1);
+    assert(device == -1 && vm == -1 && cpu == -1 && disk == -1 && !memory && !run_page);
 }
 
 static int step(void) {
@@ -88,7 +119,7 @@ static int step(void) {
 // It has its own CPU and devices and cannot validate the KVM execution loop.
 static struct kvm_sregs initial;
 static size_t params;
-static _Atomic int irq4;
+static int irq4;
 
 static void save(const char *name, size_t at, size_t size) {
     FILE *out = fopen(name, "wx");
@@ -121,7 +152,7 @@ static int linux_step(void) {
         page->io.port = 0x3fd;
         break;
     case 1:
-        // The stdin reader may already have queued 'A' before the first poll.
+        // The initial nonblocking probe may find preloaded input.
         assert(*byte == 0x60 || (getenv("BB_TEST_STDIN") && *byte == 0x61));
         page->io.port = 0x3f9;
         *byte = 2;
@@ -144,8 +175,8 @@ static int linux_step(void) {
         *byte = 1;
         break;
     case 6:
-        // The input thread can start before or after the guest enables IRQ4.
-        while (!irq4) usleep(100);
+        // Let bb_run drain an actual SIGIO if input arrived after startup.
+        if (!irq4) { --n; errno = EINTR; return -1; }
         page->io.direction = KVM_EXIT_IO_IN;
         page->io.port = 0x3fd;
         break;
@@ -161,7 +192,7 @@ static int linux_step(void) {
         break;
     case 9:
         assert(*byte == 'A');
-        while (!irq4) usleep(100);
+        if (!irq4) { --n; errno = EINTR; return -1; }
         page->io.direction = KVM_EXIT_IO_IN;
         page->io.port = 0x3f8;
         break;
@@ -257,17 +288,36 @@ static int fake_ioctl(int fd, unsigned long op, ...) {
         rc = !fault("memory");
         break;
     case KVM_GET_VCPU_MMAP_SIZE: rc = 4096; break;
-    case KVM_CREATE_VM: rc = vm = dup(device); break;
+    case KVM_CREATE_VM:
+        if (fault("create-vm")) { errno = ENOMEM; rc = -1; break; }
+        rc = vm = dup(device);
+        break;
     case KVM_SET_TSS_ADDR: assert(fd == vm); break;
     case KVM_SET_USER_MEMORY_REGION:
+        if (fault("register")) { errno = EINVAL; rc = -1; break; }
         ram = *va_arg(args, struct kvm_userspace_memory_region *);
         assert(fd == vm && ram.guest_phys_addr == 0 && ram.slot == 0);
         break;
     case KVM_CREATE_IRQCHIP:
     case KVM_CREATE_PIT2: assert(fd == vm && cpu == -1); break;
-    case KVM_GET_SUPPORTED_CPUID: assert(fd == device); break;
-    case KVM_SET_CPUID2: assert(fd == cpu); break;
+    case KVM_GET_SUPPORTED_CPUID: {
+        assert(fd == device);
+        struct kvm_cpuid2 *ids = va_arg(args, struct kvm_cpuid2 *);
+        ids->nent = 2;
+        ids->entries[0] = (struct kvm_cpuid_entry2){.ebx = 0x756e6547, .edx = 0x49656e69, .ecx = 0x6c65746e};
+        ids->entries[1] = (struct kvm_cpuid_entry2){.function = 10, .eax = 3};
+        break;
+    }
+    case KVM_SET_CPUID2: {
+        assert(fd == cpu);
+        struct kvm_cpuid2 *ids = va_arg(args, struct kvm_cpuid2 *);
+        const char *profile = getenv("BLOODBOXER_CPU");
+        int masked = profile && !strcmp(profile, "intel-no-pmu");
+        assert(ids->entries[1].eax == (masked ? 0u : 3u));
+        break;
+    }
     case KVM_CREATE_VCPU:
+        if (fault("create-cpu")) { errno = ENOMEM; rc = -1; break; }
         assert(fd == vm && ram.userspace_addr != 0);
         rc = cpu = memfd_create("test-cpu", 0);
         assert(ftruncate(cpu, 4096) == 0);
@@ -310,8 +360,34 @@ static int fake_ioctl(int fd, unsigned long op, ...) {
     return rc;
 }
 
+#define mmap fake_mmap
+#define munmap fake_munmap
 #define fdatasync fake_sync
 #define open fake_open
 #define close fake_close
 #define ioctl fake_ioctl
 #include "../kvm_linux.c"
+
+#ifdef CHECK_WAKEUPS
+#undef close
+// Run the real EINTR path with four blocked Linux signals and no live VM.
+// fake_ioctl returns EINTR on the first real-mode step of each iteration.
+int main(void) {
+    struct kvm_run run = {0};
+    struct bb_exit event = {0};
+    const int signals[] = { SIGIO, SIGUSR1, SIGWINCH, SIGUSR2 };
+    cpu = memfd_create("wake-test", 0);
+    assert(cpu >= 0);
+    for (unsigned i = 0; i < 4; ++i) assert(!wake_on(cpu, signals[i]));
+    for (unsigned mask = 1; mask < 16; ++mask) {
+        for (unsigned i = 0; i < 4; ++i)
+            if (mask & (1u << i)) assert(!raise(signals[i]));
+        interrupted = 0;
+        assert(!bb_run(cpu, (uintptr_t)&run, sizeof run, &event));
+        assert(event.reason == KVM_EXIT_INTR && event.value == mask && pending == 0);
+    }
+    assert(!close(cpu));
+    cpu = -1;
+    return 0;
+}
+#endif

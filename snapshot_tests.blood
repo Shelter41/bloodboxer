@@ -1,0 +1,106 @@
+namespace bloodboxer
+
+@budget(max_heap_allocs: 0)
+priv fn checked_extent(data: [u8], mut cursor: u64, start: u64, end: u64) -> bool {
+    let .Some(run) = next_extent(data, mut cursor) else { return false }
+    run.start == start && run.end == end
+}
+
+test "snapshot scan detects a single byte in every SIMD lane and the scalar tail" {
+    let page: [u8; 4097] = [0; 4097]
+    assert !page_has_data(page)
+    for i in 0..page.len {
+        page[i] = if i % 2 == 0 { 1 } else { 128 }
+        assert page_has_data(page)
+        page[i] = 0
+    }
+    assert !page_has_data(page)
+}
+
+test "snapshot scan skips holes and coalesces adjacent populated pages without allocating" {
+    let bytes: [u8; 24577] = [0; 24577]
+    let cursor: u64 = 0
+    assert next_extent(bytes, mut cursor) is .None
+    assert cursor == bytes.len
+    bytes[8191] = 1
+    bytes[8192] = 128
+    bytes[24576] = 255
+    cursor = 0
+    assert checked_extent(bytes, mut cursor, 4096, 12288)
+    assert cursor == 16384
+    assert checked_extent(bytes, mut cursor, 24576, bytes.len)
+    assert next_extent(bytes, mut cursor) is .None
+    cursor = 0
+    for i in 0..6 { bytes[i * 4096] = 1 }
+    assert checked_extent(bytes, mut cursor, 0, bytes.len)
+    assert cursor == bytes.len
+}
+
+test "snapshot extents reconstruct every eight-page occupancy pattern including trailing holes" {
+    let bytes: [u8; 32768] = [0; 32768]
+    for mask in 0..256 {
+        for page in 0..8 {
+            bytes[page * 4096] = if mask & (1 << page) != 0 { 1 } else { 0 }
+        }
+        let cursor: u64 = 0
+        let actual: u64 = 0
+        while cursor < bytes.len {
+            let before = cursor
+            let .Some(run) = next_extent(bytes, mut cursor) else { break }
+            assert run.start >= before && run.start < run.end && run.end <= cursor
+            assert run.start % 4096 == 0 && run.end % 4096 == 0
+            for page in run.start / 4096..run.end / 4096 {
+                actual |= 1 << page
+            }
+        }
+        assert cursor == bytes.len && actual == mask
+    }
+}
+
+test "device v1 preserves the UART and i8042 and rejects invalid flags and untagged disk state" {
+    let disk = Disk { bus: transport(1, BLOCK_FEATURES), fd: -1, sectors: 0, generation: 0 }
+    let devices = reset_devices()
+    devices.uart[1] = 3
+    devices.uart[9] = 255
+    devices.uart[10] = 1
+    devices.controller.writing = true
+    devices.controller.response = 85
+    let bytes = Vec.filled<u8>(80, 255)
+    save_devices(devices.uart, devices.controller, disk, mut bytes)
+    let .Some(saved) = decode_devices(bytes) else { fail std.NotFound {} }
+    assert saved.uart[1] == 3 && saved.uart[9] == 255 && saved.uart[10] == 1
+    assert saved.controller.config == 4 && saved.controller.writing && !saved.controller.ready
+    assert saved.controller.response == 85 && saved.block is .None
+    for offset in [10u64, 12, 13, 15, 16, 79] {
+        let old = bytes[offset]
+        bytes[offset] = 2
+        assert decode_devices(bytes) is .None
+        bytes[offset] = old
+    }
+}
+
+test "snapshot v1 pairs bind generation, machine size and RAM size" {
+    let image: [u8; 96] = [0; 96]
+    encode_prefix(mut image, LINUX_RAM)
+    image[39] = 255
+    let header: [u8; 40] = [0; 40]
+    for i in 0..40 { header[i] = image[i] }
+    assert matching_pair(image, header, LINUX_RAM)
+    assert !matching_pair(image, header, LINUX_RAM - 4096)
+    assert !matching_pair(image[0..47], header, LINUX_RAM)
+    assert !matching_pair(image[0..95], header, LINUX_RAM)
+    assert !matching_pair(image, header[0..39], LINUX_RAM)
+    for i in 0..40 {
+        header[i] ^= 1
+        assert !matching_pair(image, header, LINUX_RAM)
+        header[i] ^= 1
+    }
+    // Identical but unsupported magic, version or size must still fail.
+    for i in [0u64, 8, 16] {
+        image[i] ^= 1
+        header[i] ^= 1
+        assert !matching_pair(image, header, LINUX_RAM)
+        image[i] ^= 1
+        header[i] ^= 1
+    }
+}

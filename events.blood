@@ -1,0 +1,54 @@
+namespace bloodboxer
+
+// One bit per coalescible wake source from kvm_linux.c. The vCPU stays
+// outside KVM until this batch is empty. New signals wait for the next run.
+priv const WAKE_INPUT: u8 = 1
+priv const WAKE_RESCAN: u8 = 2
+priv const WAKE_TAP: u8 = 4
+priv const WAKE_PAUSE: u8 = 8
+
+@derive(Copy)
+priv enum Wake { Pause, Input, Rescan, Tap }
+
+priv fn next_wake(mut pending: u8) -> Option<Wake> {
+    // Freeze the VM before touching queues. Remaining work survives resume.
+    if pending & WAKE_PAUSE != 0 { pending ^= WAKE_PAUSE; return .Some(.Pause) }
+    if pending & WAKE_INPUT != 0 { pending ^= WAKE_INPUT; return .Some(.Input) }
+    if pending & WAKE_TAP != 0 { pending ^= WAKE_TAP; return .Some(.Tap) }
+    if pending & WAKE_RESCAN != 0 { pending ^= WAKE_RESCAN; return .Some(.Rescan) }
+    .None
+}
+
+@derive(Copy)
+priv struct Mmio { reg: u64, value: u32, write: bool }
+
+@derive(Copy)
+priv enum Target { Socket, Disk, Network }
+
+priv fn mmio_target(addr: u64) -> Option<Target> {
+    if addr % 4 != 0 { return .None }
+    let base = addr & 0xfffffffffffff000
+    if base == SOCKET_MMIO { return .Some(.Socket) }
+    if base == DISK_MMIO { return .Some(.Disk) }
+    if base == TAP_MMIO { return .Some(.Network) }
+    .None
+}
+
+test "pause takes priority and resume drains all coalesced sources once" {
+    let pending = WAKE_RESCAN | WAKE_PAUSE | WAKE_TAP | WAKE_INPUT
+    assert next_wake(mut pending) is .Some(.Pause)
+    assert next_wake(mut pending) is .Some(.Input)
+    assert next_wake(mut pending) is .Some(.Tap)
+    assert next_wake(mut pending) is .Some(.Rescan)
+    assert pending == 0 && next_wake(mut pending) is .None
+}
+
+test "MMIO dispatch only accepts aligned accesses in the three device pages" {
+    assert mmio_target(SOCKET_MMIO) is .Some(.Socket)
+    assert mmio_target(DISK_MMIO + 4092) is .Some(.Disk)
+    assert mmio_target(TAP_MMIO) is .Some(.Network)
+    assert mmio_target(TAP_MMIO + 4096) is .None
+    assert mmio_target(SOCKET_MMIO - 4) is .None
+    assert mmio_target(SOCKET_MMIO + 1) is .None
+    assert mmio_target(SOCKET_MMIO + 0x100000000) is .None
+}

@@ -6,11 +6,14 @@ blood=$(./scripts/setup.sh)
 "$blood" check
 "$blood" lint
 "$blood" test
+./tests/check-ownership.sh
 build/bloodboxer --help
 status=0
 build/bloodboxer unknown 2>/dev/null || status=$?
 test "$status" = 2
 if [ "$(uname -sm)" = "Linux x86_64" ]; then
+    ./scripts/check-reference.py build/bloodboxer
+    ./scripts/test-api.py build/bloodboxer
     # Link the generated Blood IR against a test-only syscall translation unit.
     # Production always links kvm_linux.c directly.
     tmp=$(mktemp -d build/simulation.XXXXXX)
@@ -19,6 +22,8 @@ if [ "$(uname -sm)" = "Linux x86_64" ]; then
     clang -std=c11 -Wall -Wextra -Werror -O2 -c tests/simulated.c -o "$tmp/sim.o"
     clang -O2 -Wno-override-module "$tmp/ir/"*.ll "$tmp/sim.o" -lm -pthread -o build/simulated
     ./tests/check-simulation.sh build/simulated
+    clang -std=c11 -Wall -Wextra -Werror -O2 -DCHECK_WAKEUPS tests/simulated.c -pthread -o "$tmp/wake"
+    timeout 10 "$tmp/wake"
 else
     echo "Linux syscall simulation skipped on $(uname -sm)"
 fi

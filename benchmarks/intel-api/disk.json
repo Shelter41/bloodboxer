@@ -1,0 +1,150 @@
+{
+  "supervisor": "native",
+  "prewarm": false,
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw random.trust_cpu=on memhp_default_state=online quiet i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd",
+  "cpu_profile": "intel-no-pmu",
+  "sha256": {
+    "bloodboxer": "b1606c3ee588ac1878ef4199ba7afd8428e48ca2471827f493b3704000ef8149",
+    "vmlinux": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "ubuntu": "baae5f2627ae2628c1966fa505b4cb6ec5a1b4d1090bf55d3ff787b891a9b19d",
+    "agent": "93d84b2fdbad175258ff51c39b6d1e481c42403f4dca223abc43824e6cb94749"
+  },
+  "disk": true,
+  "state_bytes": 16224,
+  "memory_bytes": 268439552,
+  "pause_ms": 0.238,
+  "snapshot_ms": 142.325,
+  "samples": [
+    {
+      "launch_to_ping_ms": 9.067,
+      "pss_kib": 4521,
+      "first_true_ms": 6.305,
+      "launch_to_true_ms": 17.401,
+      "api_launch_to_ping_ms": 8.373,
+      "load_resume_api_ms": 6.747,
+      "api_socket_ready_ms": 0.703,
+      "api_request_to_ping_ms": 7.67
+    },
+    {
+      "launch_to_ping_ms": 8.959,
+      "pss_kib": 4509,
+      "first_true_ms": 6.361,
+      "launch_to_true_ms": 19.751,
+      "api_launch_to_ping_ms": 10.153,
+      "load_resume_api_ms": 8.418,
+      "api_socket_ready_ms": 0.812,
+      "api_request_to_ping_ms": 9.341
+    },
+    {
+      "launch_to_ping_ms": 7.306,
+      "pss_kib": 4576,
+      "first_true_ms": 6.301,
+      "launch_to_true_ms": 12.561,
+      "api_launch_to_ping_ms": 9.821,
+      "load_resume_api_ms": 8.194,
+      "api_socket_ready_ms": 0.695,
+      "api_request_to_ping_ms": 9.127
+    },
+    {
+      "launch_to_ping_ms": 8.9,
+      "pss_kib": 4404,
+      "first_true_ms": 6.326,
+      "launch_to_true_ms": 13.628,
+      "api_launch_to_ping_ms": 11.269,
+      "load_resume_api_ms": 9.549,
+      "api_socket_ready_ms": 0.82,
+      "api_request_to_ping_ms": 10.449
+    },
+    {
+      "launch_to_ping_ms": 13.357,
+      "pss_kib": 4454,
+      "first_true_ms": 6.265,
+      "launch_to_true_ms": 16.399,
+      "api_launch_to_ping_ms": 9.036,
+      "load_resume_api_ms": 7.273,
+      "api_socket_ready_ms": 0.809,
+      "api_request_to_ping_ms": 8.227
+    },
+    {
+      "launch_to_ping_ms": 9.756,
+      "pss_kib": 4439,
+      "first_true_ms": 6.315,
+      "launch_to_true_ms": 16.284,
+      "api_launch_to_ping_ms": 8.037,
+      "load_resume_api_ms": 6.293,
+      "api_socket_ready_ms": 0.812,
+      "api_request_to_ping_ms": 7.225
+    },
+    {
+      "launch_to_ping_ms": 7.246,
+      "pss_kib": 4458,
+      "first_true_ms": 6.388,
+      "launch_to_true_ms": 12.675,
+      "api_launch_to_ping_ms": 8.099,
+      "load_resume_api_ms": 6.346,
+      "api_socket_ready_ms": 0.811,
+      "api_request_to_ping_ms": 7.289
+    },
+    {
+      "launch_to_ping_ms": 8.397,
+      "pss_kib": 4443,
+      "first_true_ms": 6.204,
+      "launch_to_true_ms": 13.559,
+      "api_launch_to_ping_ms": 14.4,
+      "load_resume_api_ms": 12.687,
+      "api_socket_ready_ms": 0.816,
+      "api_request_to_ping_ms": 13.584
+    },
+    {
+      "launch_to_ping_ms": 8.368,
+      "pss_kib": 4370,
+      "first_true_ms": 6.354,
+      "launch_to_true_ms": 16.166,
+      "api_launch_to_ping_ms": 7.723,
+      "load_resume_api_ms": 5.962,
+      "api_socket_ready_ms": 0.807,
+      "api_request_to_ping_ms": 6.916
+    },
+    {
+      "launch_to_ping_ms": 7.66,
+      "pss_kib": 4442,
+      "first_true_ms": 6.307,
+      "launch_to_true_ms": 15.834,
+      "api_launch_to_ping_ms": 8.418,
+      "load_resume_api_ms": 6.699,
+      "api_socket_ready_ms": 0.807,
+      "api_request_to_ping_ms": 7.611
+    },
+    {
+      "launch_to_ping_ms": 8.695,
+      "pss_kib": 4441,
+      "first_true_ms": 6.289,
+      "launch_to_true_ms": 15.581,
+      "api_launch_to_ping_ms": 12.317,
+      "load_resume_api_ms": 10.607,
+      "api_socket_ready_ms": 0.802,
+      "api_request_to_ping_ms": 11.515
+    },
+    {
+      "launch_to_ping_ms": 12.846,
+      "pss_kib": 4521,
+      "first_true_ms": 6.266,
+      "launch_to_true_ms": 13.332,
+      "api_launch_to_ping_ms": 11.15,
+      "load_resume_api_ms": 9.417,
+      "api_socket_ready_ms": 0.806,
+      "api_request_to_ping_ms": 10.344
+    }
+  ],
+  "median": {
+    "launch_to_ping_ms": 8.7975,
+    "pss_kib": 4448.5,
+    "first_true_ms": 6.306,
+    "launch_to_true_ms": 15.7075,
+    "api_launch_to_ping_ms": 9.4285,
+    "load_resume_api_ms": 7.7335,
+    "api_socket_ready_ms": 0.808,
+    "api_request_to_ping_ms": 8.677
+  }
+}

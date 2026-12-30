@@ -5,6 +5,8 @@ priv const RSDP: u64 = 0xe0000
 priv const SOCKET_MMIO: u64 = 0xd0000000
 priv const SOCKET_IRQ: u32 = 5
 priv const DISK_MMIO: u64 = 0xd0001000
+priv const TAP_MMIO: u64 = 0xd0002000
+priv const TAP_IRQ: u32 = 7
 priv const DISK_IRQ: u32 = 6
 
 priv fn checksum(data: [u8]) -> u8 {
@@ -21,7 +23,7 @@ priv fn table(mut buf: Vec<u8>, at: u64, signature: [u8], length: u64, revision:
     buf[at + 9] = checksum(buf[at..at + length])
 }
 
-priv fn device_tables(socket: bool, disk: bool) -> Vec<u8> {
+priv fn device_tables(socket: bool, disk: bool, net: bool) -> Vec<u8> {
     let b = Vec.filled<u8>(1024, 0)
     b.copy_from_slice(0, "RSD PTR ", 0, 8)
     b.copy_from_slice(9, "BOXER ", 0, 6)
@@ -75,6 +77,19 @@ priv fn device_tables(socket: bool, disk: bool) -> Vec<u8> {
         b.copy_from_slice(640 + length, aml, 0, aml.len())
         length += aml.len()
     }
+    if net {
+        aml.copy_from_slice(9, "NET0", 0, 4)
+        // AML has single-byte Zero and One opcodes. UID 2 needs BytePrefix.
+        aml[1] += 1
+        aml[8] += 1
+        aml[33] = 0x0a
+        aml.put_u32_le(47, TAP_MMIO.to_u32())
+        aml.put_u16_le(56, (1u32 << TAP_IRQ).to_u16())
+        b.copy_from_slice(640 + length, aml, 0, 34)
+        b[640 + length + 34] = 2
+        b.copy_from_slice(640 + length + 35, aml, 34, aml.len() - 34)
+        length += aml.len() + 1
+    }
     // Linux can print early boot messages by polling COM1, but the tty
     // driver also needs an ACPI IRQ route to open the port from userspace.
     let serial: Vec<u8> = [
@@ -91,7 +106,7 @@ priv fn device_tables(socket: bool, disk: bool) -> Vec<u8> {
 }
 
 test "ACPI pointers, checksums and vsock resources agree" {
-    let b = device_tables(true, false)
+    let b = device_tables(true, false, false)
     assert checksum(b[0..20]) == 0 && checksum(b[0..36]) == 0
     assert std.bytes.load_u64_le(b, 24) == RSDP + 64
     assert checksum(b[64..116]) == 0 && checksum(b[128..404]) == 0

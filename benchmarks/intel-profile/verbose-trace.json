@@ -1,0 +1,963 @@
+{
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off acpi=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd",
+  "sha256": {
+    "bloodboxer": "24c0ce2573936fbd3a2a2719cef3ece5deaa4e7b3d4e124c5b31688659db8f0d",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "initramfs": "65b9a503a3bb16d3a85e3cea1edf95ed8c0378667ae44de12d9f9daf2d9f6479",
+    "baseline": "dea5d818b61709b40ec42092ced2de346207867c7e311ca4c97a91a73557f9ad"
+  },
+  "process_to_init_ms": {
+    "bloodboxer": [
+      355.168,
+      338.528,
+      355.132,
+      368.376,
+      336.798,
+      364.29
+    ],
+    "firecracker": [
+      362.593,
+      370.505,
+      366.048,
+      365.936,
+      364.383,
+      365.173
+    ],
+    "baseline": [
+      382.097,
+      377.864,
+      390.316,
+      374.672,
+      363.796,
+      359.728
+    ]
+  },
+  "profiles": {
+    "bloodboxer": [
+      {
+        "at_marker": {
+          "VmHWM": 48700,
+          "Threads": 2,
+          "Rss": 48700,
+          "Pss": 47238,
+          "Pss_Anon": 46920,
+          "guest_ticks": 14,
+          "host_ticks": 19
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.28,
+            0.37
+          ],
+          "ksys_pread64": [
+            0.372,
+            0.374,
+            3.705,
+            3.708,
+            3.814,
+            4.148,
+            11.167,
+            11.636,
+            11.76
+          ],
+          "kvm_arch_init_vm": [
+            0.632
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.734,
+            12.73,
+            13.134
+          ],
+          "kvm_arch_vcpu_create": [
+            12.703
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            17.289
+          ],
+          "kvm_entry": [
+            17.379
+          ]
+        },
+        "launch_to_entry_ms": 17.379,
+        "entry_to_init_ms": 337.789,
+        "console_bytes": 16087
+      },
+      {
+        "at_marker": {
+          "VmHWM": 48432,
+          "Threads": 2,
+          "Rss": 48432,
+          "Pss": 47032,
+          "Pss_Anon": 46716,
+          "guest_ticks": 16,
+          "host_ticks": 15
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.272,
+            0.371
+          ],
+          "ksys_pread64": [
+            0.373,
+            0.376,
+            0.857,
+            0.859,
+            0.968,
+            1.301,
+            8.382,
+            8.849,
+            8.903
+          ],
+          "kvm_arch_init_vm": [
+            0.635
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.723,
+            9.978,
+            12.801
+          ],
+          "kvm_arch_vcpu_create": [
+            9.954
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            12.908
+          ],
+          "kvm_entry": [
+            12.986
+          ]
+        },
+        "launch_to_entry_ms": 12.986,
+        "entry_to_init_ms": 325.542,
+        "console_bytes": 16012
+      },
+      {
+        "at_marker": {
+          "VmHWM": 48648,
+          "Threads": 2,
+          "Rss": 48648,
+          "Pss": 47204,
+          "Pss_Anon": 46888,
+          "guest_ticks": 14,
+          "host_ticks": 19
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.246,
+            0.316
+          ],
+          "ksys_pread64": [
+            0.318,
+            0.321,
+            0.844,
+            0.846,
+            0.919,
+            1.228,
+            8.66,
+            9.166,
+            9.222
+          ],
+          "kvm_arch_init_vm": [
+            0.579
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.663,
+            10.237,
+            13.133
+          ],
+          "kvm_arch_vcpu_create": [
+            10.21
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            13.328
+          ],
+          "kvm_entry": [
+            13.391
+          ]
+        },
+        "launch_to_entry_ms": 13.391,
+        "entry_to_init_ms": 341.741,
+        "console_bytes": 16087
+      },
+      {
+        "at_marker": {
+          "VmHWM": 48636,
+          "Threads": 2,
+          "Rss": 48636,
+          "Pss": 47255,
+          "Pss_Anon": 46940,
+          "guest_ticks": 10,
+          "host_ticks": 24
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.28,
+            0.376
+          ],
+          "ksys_pread64": [
+            0.379,
+            0.381,
+            0.921,
+            0.923,
+            0.991,
+            1.294,
+            8.392,
+            8.868,
+            8.926
+          ],
+          "kvm_arch_init_vm": [
+            0.632
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.735,
+            10.016,
+            12.841
+          ],
+          "kvm_arch_vcpu_create": [
+            9.99
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            13.004
+          ],
+          "kvm_entry": [
+            13.07
+          ]
+        },
+        "launch_to_entry_ms": 13.07,
+        "entry_to_init_ms": 355.306,
+        "console_bytes": 16088
+      },
+      {
+        "at_marker": {
+          "VmHWM": 48568,
+          "Threads": 2,
+          "Rss": 48568,
+          "Pss": 47171,
+          "Pss_Anon": 46856,
+          "guest_ticks": 13,
+          "host_ticks": 19
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.287,
+            0.373
+          ],
+          "ksys_pread64": [
+            0.375,
+            0.377,
+            1.207,
+            1.21,
+            1.277,
+            1.585,
+            8.549,
+            9.015,
+            9.102
+          ],
+          "kvm_arch_init_vm": [
+            0.628
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.714,
+            10.088,
+            10.111
+          ],
+          "kvm_arch_vcpu_create": [
+            10.063
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            10.218
+          ],
+          "kvm_entry": [
+            10.307
+          ]
+        },
+        "launch_to_entry_ms": 10.307,
+        "entry_to_init_ms": 326.491,
+        "console_bytes": 16012
+      },
+      {
+        "at_marker": {
+          "VmHWM": 48592,
+          "Threads": 2,
+          "Rss": 48592,
+          "Pss": 47182,
+          "Pss_Anon": 46864,
+          "guest_ticks": 14,
+          "host_ticks": 19
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.277,
+            0.377
+          ],
+          "ksys_pread64": [
+            0.379,
+            0.382,
+            1.592,
+            1.594,
+            1.661,
+            1.953,
+            9.028,
+            9.522,
+            9.576
+          ],
+          "kvm_arch_init_vm": [
+            0.63
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.715,
+            10.609,
+            10.665
+          ],
+          "kvm_arch_vcpu_create": [
+            10.581
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            10.831
+          ],
+          "kvm_entry": [
+            10.918
+          ]
+        },
+        "launch_to_entry_ms": 10.918,
+        "entry_to_init_ms": 353.372,
+        "console_bytes": 16087
+      }
+    ],
+    "firecracker": [
+      {
+        "at_marker": {
+          "VmHWM": 49352,
+          "Threads": 3,
+          "Rss": 49352,
+          "Pss": 49340,
+          "Pss_Anon": 46752,
+          "guest_ticks": 13,
+          "host_ticks": 22
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.264,
+            0.543,
+            0.606,
+            0.608,
+            5.466,
+            5.471,
+            5.472,
+            5.473,
+            5.474,
+            5.475,
+            5.481,
+            12.648,
+            13.174,
+            13.229,
+            14.156,
+            14.157,
+            14.158,
+            14.16,
+            14.16,
+            14.162,
+            14.169,
+            14.933,
+            15.024,
+            15.057
+          ],
+          "kvm_arch_init_vm": [
+            0.73
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.874,
+            1.223,
+            5.26
+          ],
+          "kvm_arch_vcpu_create": [
+            1.209
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            14.992
+          ],
+          "kvm_entry": [
+            15.112
+          ]
+        },
+        "launch_to_entry_ms": 15.112,
+        "entry_to_init_ms": 347.481,
+        "console_bytes": 16316
+      },
+      {
+        "at_marker": {
+          "VmHWM": 49200,
+          "Threads": 3,
+          "Rss": 49200,
+          "Pss": 49188,
+          "Pss_Anon": 46620,
+          "guest_ticks": 11,
+          "host_ticks": 24
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.261,
+            0.524,
+            0.555,
+            0.556,
+            9.242,
+            9.245,
+            9.246,
+            9.247,
+            9.248,
+            9.248,
+            9.254,
+            16.342,
+            16.823,
+            16.88,
+            17.969,
+            17.971,
+            17.972,
+            17.973,
+            17.974,
+            17.976,
+            17.983,
+            18.726,
+            18.823,
+            18.834
+          ],
+          "kvm_arch_init_vm": [
+            0.681
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.815,
+            1.009,
+            5.153
+          ],
+          "kvm_arch_vcpu_create": [
+            0.993
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            18.767
+          ],
+          "kvm_entry": [
+            18.883
+          ]
+        },
+        "launch_to_entry_ms": 18.883,
+        "entry_to_init_ms": 351.622,
+        "console_bytes": 16317
+      },
+      {
+        "at_marker": {
+          "VmHWM": 49408,
+          "Threads": 3,
+          "Rss": 49408,
+          "Pss": 49396,
+          "Pss_Anon": 46748,
+          "guest_ticks": 14,
+          "host_ticks": 21
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.267,
+            0.546,
+            0.597,
+            0.598,
+            9.425,
+            9.429,
+            9.431,
+            9.432,
+            9.432,
+            9.433,
+            9.44,
+            16.579,
+            17.051,
+            17.151,
+            18.09,
+            18.091,
+            18.093,
+            18.094,
+            18.094,
+            18.096,
+            18.104,
+            18.843,
+            18.96,
+            18.975
+          ],
+          "kvm_arch_init_vm": [
+            0.716
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.872,
+            0.989,
+            9.226
+          ],
+          "kvm_arch_vcpu_create": [
+            0.973
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            18.923
+          ],
+          "kvm_entry": [
+            19.001
+          ]
+        },
+        "launch_to_entry_ms": 19.001,
+        "entry_to_init_ms": 347.047,
+        "console_bytes": 16316
+      },
+      {
+        "at_marker": {
+          "VmHWM": 49332,
+          "Threads": 3,
+          "Rss": 49332,
+          "Pss": 49320,
+          "Pss_Anon": 46744,
+          "guest_ticks": 14,
+          "host_ticks": 21
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.263,
+            0.562,
+            0.609,
+            0.611,
+            8.285,
+            8.29,
+            8.291,
+            8.292,
+            8.293,
+            8.293,
+            8.3,
+            15.382,
+            15.855,
+            15.913,
+            16.927,
+            16.929,
+            16.931,
+            16.932,
+            16.933,
+            16.934,
+            16.941,
+            17.723,
+            17.797,
+            17.807
+          ],
+          "kvm_arch_init_vm": [
+            0.735
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.867,
+            1.03,
+            5.288
+          ],
+          "kvm_arch_vcpu_create": [
+            1.013
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            17.796
+          ],
+          "kvm_entry": [
+            17.865
+          ]
+        },
+        "launch_to_entry_ms": 17.865,
+        "entry_to_init_ms": 348.071,
+        "console_bytes": 16316
+      },
+      {
+        "at_marker": {
+          "VmHWM": 49404,
+          "Threads": 3,
+          "Rss": 49404,
+          "Pss": 49392,
+          "Pss_Anon": 46744,
+          "guest_ticks": 11,
+          "host_ticks": 24
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.265,
+            0.545,
+            0.594,
+            0.596,
+            5.298,
+            5.301,
+            5.303,
+            5.303,
+            5.304,
+            5.305,
+            5.311,
+            12.434,
+            12.972,
+            13.026,
+            14.008,
+            14.009,
+            14.011,
+            14.012,
+            14.013,
+            14.014,
+            14.022,
+            14.78,
+            14.9,
+            14.911
+          ],
+          "kvm_arch_init_vm": [
+            0.711
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.858,
+            1.228,
+            5.156
+          ],
+          "kvm_arch_vcpu_create": [
+            1.214
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            14.841
+          ],
+          "kvm_entry": [
+            14.958
+          ]
+        },
+        "launch_to_entry_ms": 14.958,
+        "entry_to_init_ms": 349.425,
+        "console_bytes": 16317
+      },
+      {
+        "at_marker": {
+          "VmHWM": 49232,
+          "Threads": 3,
+          "Rss": 49232,
+          "Pss": 49220,
+          "Pss_Anon": 46572,
+          "guest_ticks": 11,
+          "host_ticks": 24
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.263,
+            0.54,
+            0.569,
+            0.571,
+            5.326,
+            5.329,
+            5.331,
+            5.331,
+            5.332,
+            5.333,
+            5.339,
+            12.965,
+            13.473,
+            13.527,
+            14.452,
+            14.454,
+            14.455,
+            14.456,
+            14.457,
+            14.458,
+            14.466,
+            15.307,
+            15.429,
+            15.44
+          ],
+          "kvm_arch_init_vm": [
+            0.7
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.845,
+            1.155,
+            5.183
+          ],
+          "kvm_arch_vcpu_create": [
+            1.14
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            15.366
+          ],
+          "kvm_entry": [
+            15.487
+          ]
+        },
+        "launch_to_entry_ms": 15.487,
+        "entry_to_init_ms": 349.686,
+        "console_bytes": 16317
+      }
+    ],
+    "baseline": [
+      {
+        "at_marker": {
+          "VmHWM": 69040,
+          "Threads": 2,
+          "Rss": 49148,
+          "Pss": 47808,
+          "Pss_Anon": 47488,
+          "guest_ticks": 11,
+          "host_ticks": 25
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.291,
+            0.383,
+            0.974,
+            19.899,
+            19.928,
+            20.262
+          ],
+          "ksys_pread64": [
+            0.387,
+            0.39
+          ],
+          "kvm_arch_init_vm": [
+            0.638
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.739,
+            34.88,
+            37.195
+          ],
+          "kvm_arch_vcpu_create": [
+            34.858
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            37.366
+          ],
+          "kvm_entry": [
+            37.462
+          ]
+        },
+        "launch_to_entry_ms": 37.462,
+        "entry_to_init_ms": 344.635,
+        "console_bytes": 16087
+      },
+      {
+        "at_marker": {
+          "VmHWM": 69136,
+          "Threads": 2,
+          "Rss": 49332,
+          "Pss": 47989,
+          "Pss_Anon": 47668,
+          "guest_ticks": 12,
+          "host_ticks": 23
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.279,
+            0.372,
+            0.853,
+            19.505,
+            19.533,
+            19.865
+          ],
+          "ksys_pread64": [
+            0.374,
+            0.376
+          ],
+          "kvm_arch_init_vm": [
+            0.628
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.729,
+            34.24,
+            37.162
+          ],
+          "kvm_arch_vcpu_create": [
+            34.219
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            37.352
+          ],
+          "kvm_entry": [
+            37.441
+          ]
+        },
+        "launch_to_entry_ms": 37.441,
+        "entry_to_init_ms": 340.423,
+        "console_bytes": 16087
+      },
+      {
+        "at_marker": {
+          "VmHWM": 69144,
+          "Threads": 2,
+          "Rss": 49360,
+          "Pss": 48006,
+          "Pss_Anon": 47684,
+          "guest_ticks": 11,
+          "host_ticks": 25
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.287,
+            0.378,
+            1.269,
+            19.635,
+            19.661,
+            19.995
+          ],
+          "ksys_pread64": [
+            0.38,
+            0.382
+          ],
+          "kvm_arch_init_vm": [
+            0.641
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.742,
+            34.363,
+            37.202
+          ],
+          "kvm_arch_vcpu_create": [
+            34.341
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            37.376
+          ],
+          "kvm_entry": [
+            37.465
+          ]
+        },
+        "launch_to_entry_ms": 37.465,
+        "entry_to_init_ms": 352.851,
+        "console_bytes": 16088
+      },
+      {
+        "at_marker": {
+          "VmHWM": 69140,
+          "Threads": 2,
+          "Rss": 49284,
+          "Pss": 47934,
+          "Pss_Anon": 47612,
+          "guest_ticks": 13,
+          "host_ticks": 22
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.278,
+            0.377,
+            1.246,
+            19.519,
+            19.546,
+            19.876
+          ],
+          "ksys_pread64": [
+            0.38,
+            0.382
+          ],
+          "kvm_arch_init_vm": [
+            0.633
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.736,
+            34.359,
+            34.411
+          ],
+          "kvm_arch_vcpu_create": [
+            34.337
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            34.569
+          ],
+          "kvm_entry": [
+            34.66
+          ]
+        },
+        "launch_to_entry_ms": 34.66,
+        "entry_to_init_ms": 340.012,
+        "console_bytes": 16085
+      },
+      {
+        "at_marker": {
+          "VmHWM": 69144,
+          "Threads": 2,
+          "Rss": 49372,
+          "Pss": 47971,
+          "Pss_Anon": 47648,
+          "guest_ticks": 11,
+          "host_ticks": 24
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.278,
+            0.367,
+            1.195,
+            19.931,
+            19.958,
+            20.291
+          ],
+          "ksys_pread64": [
+            0.37,
+            0.372
+          ],
+          "kvm_arch_init_vm": [
+            0.626
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.712,
+            34.796,
+            34.822
+          ],
+          "kvm_arch_vcpu_create": [
+            34.776
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            34.927
+          ],
+          "kvm_entry": [
+            35.018
+          ]
+        },
+        "launch_to_entry_ms": 35.018,
+        "entry_to_init_ms": 328.778,
+        "console_bytes": 16087
+      },
+      {
+        "at_marker": {
+          "VmHWM": 69100,
+          "Threads": 2,
+          "Rss": 49284,
+          "Pss": 47984,
+          "Pss_Anon": 47668,
+          "guest_ticks": 13,
+          "host_ticks": 21
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.288,
+            0.382,
+            0.867,
+            19.564,
+            19.593,
+            19.924
+          ],
+          "ksys_pread64": [
+            0.384,
+            0.387
+          ],
+          "kvm_arch_init_vm": [
+            0.632
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.721,
+            34.436,
+            34.455
+          ],
+          "kvm_arch_vcpu_create": [
+            34.415
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            34.553
+          ],
+          "kvm_entry": [
+            34.638
+          ]
+        },
+        "launch_to_entry_ms": 34.638,
+        "entry_to_init_ms": 325.09,
+        "console_bytes": 16012
+      }
+    ]
+  },
+  "clock_ticks_per_sec": 100,
+  "median_ms": {
+    "bloodboxer": 355.15,
+    "firecracker": 365.55449999999996,
+    "baseline": 376.26800000000003
+  }
+}

@@ -1,0 +1,50 @@
+namespace bloodboxer
+
+// SNAP_VERSION 1 embeds an 80-byte device record. Only the UART's hardware
+// register file is indexed at runtime. The last UART byte is its TX latch.
+priv const DEVICE_BYTES: u64 = 80
+
+priv struct DevicesV1 {
+    uart: [u8; 11],
+    controller: Controller,
+    block: Option<BlockV1>,
+}
+
+priv fn reset_devices() -> DevicesV1 {
+    DevicesV1 {
+        uart: [0; 11], block: .None,
+        controller: Controller { config: 4, writing: false, ready: false, response: 0 },
+    }
+}
+
+priv fn decode_devices(bytes: [u8]) -> Option<DevicesV1> {
+    if bytes.len != DEVICE_BYTES { return .None }
+    let r = std.bytes.Reader.new(bytes)
+    let uart: [u8; 11] = [0; 11]
+    for i in 0..uart.len { uart[i] = r.u8() ?? return .None }
+    if uart[10] > 1 { return .None }
+    let config = r.u8() ?? return .None
+    let writing = r.bool() ?? return .None
+    let ready = r.bool() ?? return .None
+    let response = r.u8() ?? return .None
+    let controller = Controller { config, writing, ready, response }
+    let present = r.bool() ?? return .None
+    if present {
+        let block = decode_block_v1(mut r) ?? return .None
+        return .Some(DevicesV1 { uart, controller, block: .Some(block) })
+    }
+    // A missing disk tag must not silently discard a populated queue.
+    for i in r.pos()..bytes.len { if bytes[i] != 0 { return .None } }
+    .Some(DevicesV1 { uart, controller, block: .None })
+}
+
+priv fn save_devices(uart: [u8; 11], ctl: Controller, disk: Disk, mut state: Vec<u8>) {
+    state.truncate(0)
+    for byte in uart { state.push(byte) }
+    state.push(ctl.config)
+    state.push(if ctl.writing { 1 } else { 0 })
+    state.push(if ctl.ready { 1 } else { 0 })
+    state.push(ctl.response)
+    if disk.fd >= 0 { append_block_v1(disk, mut state) }
+    else { state.resize_u8(DEVICE_BYTES, 0) }
+}

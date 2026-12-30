@@ -1,0 +1,70 @@
+namespace bloodboxer
+
+// Modern virtio-net uses a 12-byte header even without mergeable buffers.
+// Advertise no offloads. TAP sees only Ethernet frames, without a PI prefix.
+priv const NET_HEADER: u64 = 12
+priv const NET_MAX: u64 = 1518
+
+priv fn valid_tx(frame: [u8]) -> bool {
+    frame.len() >= NET_HEADER + 14 && frame.len() <= NET_HEADER + NET_MAX
+        && frame[0] == 0 && frame[1] == 0
+}
+
+priv fn net_pump(mut bus: Transport, transmit: bool) -> bool needs { GuestMemory, DeviceIo } {
+    if (bus.status & 4) == 0 { return true }
+    let which: u64 = if transmit { 1 } else { 0 }
+    let queue = bus.rings[which]
+    if !queue.ready { return true }
+    let buf: [u8; 1531] = [0; 1531] // header + max frame + one byte to detect oversize
+    for _ in 0..queue.count.to_u64() {
+        let slot = head(queue)
+        if slot is .Empty { break }
+        let .Next(id) = slot else { return false }
+        let written: u32 = 0
+        if transmit {
+            let n = transfer(queue, id, mut buf, 0)
+            if !valid_tx(buf[0..n]) || DeviceIo.tap_write(buf[NET_HEADER..n]) < 0 { return false }
+        } else {
+            let n = DeviceIo.tap_read(mut buf[NET_HEADER..buf.len])
+            if n < 0 { return false }
+            if n == 0 { break }
+            if n < 14 || n.to_u64() > NET_MAX { continue }
+            let bytes = NET_HEADER + n.to_u64()
+            if transfer(queue, id, mut buf, bytes) != bytes { return false }
+            written = bytes.to_u32()
+        }
+        if !complete(mut queue, id, written) { return false }
+        bus.irq = true
+    }
+    bus.rings[which] = queue
+    true
+}
+
+priv fn net_exit(mut bus: Transport, vm: i32, area: u64, request: Option<Mmio>) -> bool needs { Kvm, GuestMemory, DeviceIo } {
+    let previous = bus.irq
+    if request is .Some(io) {
+        let reg = io.reg
+        let value = io.value
+        if !io.write {
+            Kvm.mmio_reply(area, read_mmio(bus, reg))
+            return true
+        }
+        if !write_mmio(mut bus, reg, value) { return false }
+        if reg == 0x50 && !net_pump(mut bus, value == 1) { return false }
+    } else if !net_pump(mut bus, false) { return false }
+    if previous == bus.irq { return true }
+    Kvm.irq(vm, TAP_IRQ, if bus.irq { 1 } else { 0 }) >= 0
+}
+
+test "network identity and bounded Ethernet without offloads" {
+    assert read_mmio(transport(2, 0), 8) == 1
+    let packet = Vec.filled<u8>(NET_HEADER + NET_MAX + 1, 0)
+    assert !valid_tx(packet)
+    assert valid_tx(packet[0..26])
+    assert !valid_tx(packet[0..25])
+    packet[0] = 1
+    assert !valid_tx(packet[0..26])
+    let tables = device_tables(true, true, true)
+    assert checksum(tables[640..912]) == 0
+    assert std.bytes.load_u32_le(tables, 844) == TAP_MMIO.to_u32()
+}

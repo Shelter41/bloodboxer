@@ -5,6 +5,36 @@ a TAP interface, instance metadata, live memory growth and full snapshots.
 Firecracker v1.19.0 is the initial compatibility reference. The two executables
 should run independently against the same test fixtures.
 
+## Blood implementation priorities
+
+1. [x] Replace heap scratch in the block, vsock and network queues with
+   bounded buffers. Check allocations in [queue tests](queue_tests.blood).
+2. [x] Separate guest memory and device I/O with [Blood services](device_io.blood).
+   Run the same queue code with Linux and in-memory layers.
+3. [x] Write sparse full snapshots. [Scanner tests](snapshot_tests.blood)
+   cover empty through fully populated batches. [KVM measurements](benchmarks/intel-sparse/README.md)
+   check logical bytes, file length, allocated storage, save time and restore.
+4. [x] Give the KVM device, VM, vCPU and both mappings [linear owners](ownership.blood).
+   Check missing and duplicate cleanup at compile time and unwind partially
+   initialized VMs in the Linux simulator.
+5. [x] Decode [version 1 device state](device_state.blood) into typed UART,
+   controller and block records. Check the legacy layout, truncation, invalid
+   flags and [restores across builds](benchmarks/intel-owners/README.md).
+6. [x] Schedule pause, vsock, TAP and disk wakes in the [Blood event loop](events.blood).
+   The Linux shim delivers signals. Compare
+   [wakeups and command timings](benchmarks/intel-events/README.md) against Firecracker.
+7. [x] Run the [serial receiver](serial.blood) on the vCPU thread. Check
+   backpressure, shared IRQ4, pause and resume, then compare
+   [latency on both VMMs](benchmarks/intel-serial/README.md).
+8. [x] Move version 1 header validation, snapshot file ownership and the
+   restore sequence into Blood. Keep native CPU ioctls at the Linux boundary.
+9. [x] Put client deadlines, acknowledgement handling and failed launch
+   recovery in [the Blood supervisor](api.blood).
+10. [x] Extend linear cleanup checks to disk, TAP, vsock and serial descriptors.
+11. [ ] Compare asynchronous device notifications with the current signal path.
+12. [ ] Compare a minimal virtual hardware profile with the compatible machine.
+13. [ ] Audit the remaining C boundary and keep VM policy in Blood.
+
 ## 1. First guest — in progress
 
 - [x] Pin Blood and build an executable that talks to Linux KVM.
@@ -19,7 +49,7 @@ should run independently against the same test fixtures.
   round trips, direct execution, shell commands and host idle CPU use.
 - [x] Boot with ACPI and a virtio-MMIO vsock device, then compare one persistent
   guest-initiated command stream against serial on both VMMs.
-- [ ] Extend the control-plane comparison to running guests when the API lands.
+- [ ] Extend the control-plane comparison to running guests on both VMMs.
 
 ## 2. Linux boot — in progress
 
@@ -34,24 +64,27 @@ should run independently against the same test fixtures.
 
 ## 3. Usable microVM
 
-4. Implement a Unix HTTP control socket and JSON boot configuration. Compare
-   valid and invalid lifecycle transitions against the reference.
-5. Add virtio-net, TAP and per-instance metadata with session tokens. Test
-   traffic, expiry, network isolation and metadata separation across guests.
-6. Validate cold boot, console output, command execution, shutdown and cleanup
-   through an external process supervisor.
+4. The native Unix HTTP supervisor accepts a JSON boot configuration and
+   drives start, pause, resume, snapshot and restore. Compare running-guest
+   lifecycle errors with the reference and profile [restore latency](benchmarks/intel-api/README.md) after the socket opens.
+5. Virtio-net passed a two-way UDP test over TAP in an isolated namespace.
+   Add guest-visible per-instance metadata with session tokens. Test expiry,
+   network isolation and metadata separation across guests.
+6. Failed launches, retry, termination while paused and a TAP boot passed.
+   Extend the supervisor tests to cover disconnects and high load.
 
 ## 4. Persistence and resize
 
 7. Implement virtio-mem and expose live disk capacity refresh through
    `PATCH /drives/rootfs`. The current disk rescan uses `SIGUSR1`. Validate
    memory and disk growth under load.
-8. Quiesce vCPUs, pending I/O and devices. Persist versioned CPU, interrupt,
-   device and clock state plus full logical RAM. Fail incomplete saves safely.
-9. Restore into a fresh, paused process using private file-backed memory.
-   Refresh identity before resume. Verify clocks, process continuity, resized
-   guests, clone independence and warm starts. Keep each snapshot tied to a
-   compatible reader. Direct Firecracker state interchange is an open question.
+8. Full single-vCPU serial snapshots save CPU, interrupt, device and clock
+   state plus full logical RAM. Support quiescing TAP and vsock next. Exercise
+   interrupted saves and recovery on persistent storage.
+9. Private file-backed restore passed [clock, counter and independent disk
+   tests](benchmarks/intel-milestones/README.md) on one Intel host. Refresh
+   identity before resume and validate resized guests and additional CPU
+   layouts. Direct Firecracker state interchange remains an open question.
 
 ## 5. Release criteria
 
@@ -59,12 +92,11 @@ should run independently against the same test fixtures.
     Test resource limits, crash recovery and tenant isolation independently.
 11. Compare cold boot, warm restore, durable pause, CPU time, memory footprint,
     disk and network performance at matching VM densities. Report distributions,
-    hardware, compiler, host kernel and exact guest inputs. Measure sparse writes
-    and queue batching individually before adopting them.
+    hardware, compiler, host kernel and exact guest inputs. Repeat sparse write
+    tests on persistent storage and measure queue batching separately.
 12. Run upgrade and rollback drills with existing snapshots. Publish supported
     host and guest combinations, known limitations and reproducible results.
 
-The first API comparison covers GET /, GET /machine-config, PATCH /vm,
-PUT /actions, PUT /mmds/config, PUT /mmds, PUT /snapshot/create,
-PUT /snapshot/load, GET and PATCH /hotplug/memory, and PATCH /drives/{drive_id}.
-These are planned targets. No API compatibility is claimed yet.
+The [pre-boot comparison](tests/preboot.json) covers eight normalized responses.
+Guest metadata, memory hotplug and API-driven disk growth remain open. The
+current supervisor implements a subset of the Firecracker API.

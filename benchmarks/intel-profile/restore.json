@@ -1,0 +1,183 @@
+{
+  "host_kernel": "7.1.6",
+  "config": {
+    "boot-source": {
+      "kernel_image_path": "vmlinux",
+      "initrd_path": "init.cpio",
+      "boot_args": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0"
+    },
+    "drives": [],
+    "machine-config": {
+      "vcpu_count": 1,
+      "mem_size_mib": 256,
+      "smt": false
+    }
+  },
+  "sha256": {
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "vmlinux": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "init.cpio": "6c20854777448f468540e51588ba91cfe3b23c0669f2a2aaddc36efbd0b77390"
+  },
+  "pause_ms": 0.663,
+  "full_snapshot_ms": 135.338,
+  "memory_bytes": 268435456,
+  "inspection_kib": {
+    "paused": {
+      "Rss": 3356,
+      "Pss": 3348,
+      "Pss_File": 4,
+      "Private_Dirty": 3344
+    },
+    "after_ping": {
+      "Rss": 15584,
+      "Pss": 15572,
+      "Pss_File": 12,
+      "Private_Dirty": 15564
+    },
+    "after_true": {
+      "Rss": 19804,
+      "Pss": 19792,
+      "Pss_File": 12,
+      "Private_Dirty": 19784
+    }
+  },
+  "samples": [
+    {
+      "launch_to_ping_ms": 14.544,
+      "load_resume_api_ms": 7.389,
+      "first_true_ms": 3.009,
+      "after_ping_kib": {
+        "Rss": 15564,
+        "Pss": 15552,
+        "Pss_File": 12,
+        "Private_Dirty": 15544
+      }
+    },
+    {
+      "launch_to_ping_ms": 29.054,
+      "load_resume_api_ms": 17.185,
+      "first_true_ms": 9.498,
+      "after_ping_kib": {
+        "Rss": 14720,
+        "Pss": 14708,
+        "Pss_File": 12,
+        "Private_Dirty": 14700
+      }
+    },
+    {
+      "launch_to_ping_ms": 24.79,
+      "load_resume_api_ms": 12.642,
+      "first_true_ms": 9.067,
+      "after_ping_kib": {
+        "Rss": 14904,
+        "Pss": 14892,
+        "Pss_File": 12,
+        "Private_Dirty": 14884
+      }
+    },
+    {
+      "launch_to_ping_ms": 23.324,
+      "load_resume_api_ms": 12.046,
+      "first_true_ms": 10.152,
+      "after_ping_kib": {
+        "Rss": 14720,
+        "Pss": 14708,
+        "Pss_File": 12,
+        "Private_Dirty": 14700
+      }
+    },
+    {
+      "launch_to_ping_ms": 28.421,
+      "load_resume_api_ms": 16.46,
+      "first_true_ms": 9.372,
+      "after_ping_kib": {
+        "Rss": 15000,
+        "Pss": 14988,
+        "Pss_File": 12,
+        "Private_Dirty": 14980
+      }
+    },
+    {
+      "launch_to_ping_ms": 23.883,
+      "load_resume_api_ms": 11.798,
+      "first_true_ms": 9.336,
+      "after_ping_kib": {
+        "Rss": 14996,
+        "Pss": 14984,
+        "Pss_File": 12,
+        "Private_Dirty": 14976
+      }
+    },
+    {
+      "launch_to_ping_ms": 25.93,
+      "load_resume_api_ms": 13.426,
+      "first_true_ms": 9.486,
+      "after_ping_kib": {
+        "Rss": 14940,
+        "Pss": 14928,
+        "Pss_File": 12,
+        "Private_Dirty": 14920
+      }
+    },
+    {
+      "launch_to_ping_ms": 19.669,
+      "load_resume_api_ms": 9.617,
+      "first_true_ms": 2.395,
+      "after_ping_kib": {
+        "Rss": 15732,
+        "Pss": 15720,
+        "Pss_File": 12,
+        "Private_Dirty": 15712
+      }
+    },
+    {
+      "launch_to_ping_ms": 26.244,
+      "load_resume_api_ms": 13.581,
+      "first_true_ms": 8.034,
+      "after_ping_kib": {
+        "Rss": 15232,
+        "Pss": 15220,
+        "Pss_File": 12,
+        "Private_Dirty": 15212
+      }
+    },
+    {
+      "launch_to_ping_ms": 22.579,
+      "load_resume_api_ms": 9.907,
+      "first_true_ms": 8.674,
+      "after_ping_kib": {
+        "Rss": 14980,
+        "Pss": 14968,
+        "Pss_File": 12,
+        "Private_Dirty": 14960
+      }
+    },
+    {
+      "launch_to_ping_ms": 28.128,
+      "load_resume_api_ms": 15.788,
+      "first_true_ms": 8.926,
+      "after_ping_kib": {
+        "Rss": 14956,
+        "Pss": 14944,
+        "Pss_File": 12,
+        "Private_Dirty": 14936
+      }
+    },
+    {
+      "launch_to_ping_ms": 24.94,
+      "load_resume_api_ms": 13.019,
+      "first_true_ms": 9.514,
+      "after_ping_kib": {
+        "Rss": 14712,
+        "Pss": 14700,
+        "Pss_File": 12,
+        "Private_Dirty": 14692
+      }
+    }
+  ],
+  "median_ms": {
+    "launch_to_ping_ms": 24.865000000000002,
+    "load_resume_api_ms": 12.8305,
+    "first_true_ms": 9.2015
+  }
+}

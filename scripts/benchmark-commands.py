@@ -68,10 +68,55 @@ def cpu_seconds(pid):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def run(argv, work, count, idle_ms, listener, wrap_test):
+def trace_pings(pid, stream, count):
+    """Collect operation counts in an isolated tracefs instance, outside timing."""
+    for _ in range(WARMUP):
+        request(stream, stream, "P")
+    root = Path("/sys/kernel/tracing/instances") / f"vsock-{os.getpid()}"
+    root.mkdir()
+    try:
+        def put(path, value):
+            (root / path).write_text(f"{value}\n")
+
+        put("tracing_on", 0)
+        tids = [p.name for p in Path(f"/proc/{pid}/task").iterdir()]
+        put("set_event_pid", " ".join(tids))
+        # x86-64 recvfrom and rt_sigtimedwait. Some kernels expose only
+        # raw syscall tracing. Retain counts, never arguments or guest data.
+        put("events/raw_syscalls/sys_enter/filter", "id == 45 || id == 128")
+        events = ("kvm/kvm_userspace_exit", "kvm/kvm_mmio", "raw_syscalls/sys_enter")
+        for event in events:
+            put(f"events/{event}/enable", 1)
+        put("tracing_on", 1)
+        for _ in range(count):
+            request(stream, stream, "P")
+        put("tracing_on", 0)
+        trace = (root / "trace").read_text()
+        sizes = re.search(r"entries-in-buffer/entries-written:\s*(\d+)/(\d+)", trace)
+        if not sizes or sizes[1] != sizes[2]:
+            raise RuntimeError("missing or incomplete ping trace")
+        totals = {event.split("/")[1]: trace.count(f": {event.split('/')[1]}:") for event in events}
+        if not totals["kvm_userspace_exit"]:
+            raise RuntimeError("no KVM exits captured")
+        totals["recvfrom"] = trace.count(": sys_enter: NR 45 ")
+        totals["rt_sigtimedwait"] = trace.count(": sys_enter: NR 128 ")
+        if totals.pop("sys_enter") != totals["recvfrom"] + totals["rt_sigtimedwait"]:
+            raise RuntimeError("unknown syscall trace format")
+        totals["mmio_exits"] = trace.count("reason KVM_EXIT_MMIO ")
+        totals["interrupted"] = trace.count("reason restart ")
+        totals["rx_kicks"] = len(re.findall(r"mmio write len 4 gpa 0x[0-9a-f]+050 val 0x0\b", trace))
+        totals["tx_kicks"] = len(re.findall(r"mmio write len 4 gpa 0x[0-9a-f]+050 val 0x1\b", trace))
+        totals["pings"] = count
+        return totals
+    finally:
+        root.rmdir()
+
+
+def run(argv, work, count, idle_ms, listener, wrap_test, trace_count):
     samples = {name: [] for name, _ in CASES.values()}
     stream = None
     output = subprocess.DEVNULL if listener else subprocess.PIPE
+    launched = time.monotonic_ns()
     with subprocess.Popen(argv, cwd=work, stdin=subprocess.PIPE, stdout=output, bufsize=0) as proc:
         try:
             if listener:
@@ -80,11 +125,15 @@ def run(argv, work, count, idle_ms, listener, wrap_test):
             else:
                 reader, writer = proc.stdout, proc.stdin
             read_until(reader, marker=b"BB_READY\n")
+            boot_ms = round((time.monotonic_ns() - launched) / 1e6, 3)
             time.sleep(0.2)
+            pss = int(next(line for line in Path(f"/proc/{proc.pid}/smaps_rollup").read_text().splitlines()
+                           if line.startswith("Pss:")).split()[1])
             cpu = cpu_seconds(proc.pid)
             start = time.monotonic()
             time.sleep(1)
             idle_percent = 100 * (cpu_seconds(proc.pid) - cpu) / (time.monotonic() - start)
+            trace = trace_pings(proc.pid, stream, trace_count) if trace_count else None
             if wrap_test:
                 # Each exchange consumes at least one TX and RX entry. Force
                 # both 16-bit indices to wrap on one live connection.
@@ -108,7 +157,7 @@ def run(argv, work, count, idle_ms, listener, wrap_test):
                 stream.close()
             if proc.poll() is None:
                 proc.kill()
-    return samples, round(idle_percent, 2)
+    return samples, round(idle_percent, 2), boot_ms, pss, trace
 
 
 def summarize(values):
@@ -119,21 +168,32 @@ def summarize(values):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kernel", type=Path, default=ROOT / "vmlinux")
     parser.add_argument("--firecracker", type=Path, required=True)
     parser.add_argument("--bloodboxer", type=Path, default=ROOT / "bloodboxer")
     parser.add_argument("--baseline", type=Path, help="another build supporting linux-stdio")
     parser.add_argument("--boots", type=int, default=6)
     parser.add_argument("--count", type=int, default=100, help="requests per case per boot")
     parser.add_argument("--transport", choices=("serial", "vsock"), default="serial")
+    parser.add_argument("--worker", action="store_true",
+                        help="include fixed echo in a persistent guest shell (new agent only)")
+    parser.add_argument("--thp", action="store_true",
+                        help="request transparent huge pages on both VMMs")
     parser.add_argument("--disk", action="store_true", help="boot the agent from a fresh Ubuntu ext4 image over vsock")
+    parser.add_argument("--trace-pings", type=int, default=0,
+                        help="count tracefs events for extra vsock pings before timed samples")
     parser.add_argument("--wrap-test", action="store_true",
                         help="verify 65537 vsock round trips before warmup on each boot")
     parser.add_argument("--vmm-cpu", type=int, help="pin each VMM process with taskset")
     parser.add_argument("--idle-ms", type=int, default=0, help="delay before each timed request")
     parser.add_argument("--raw", type=Path, help="save per-boot pairs [wall_ns, guest_ns]")
     args = parser.parse_args()
+    if args.worker:
+        CASES["W"] = ("worker_echo", b"hello\n")
     if args.disk and args.transport != "vsock":
         parser.error("--disk requires --transport vsock")
+    if args.trace_pings < 0 or (args.trace_pings and args.transport != "vsock"):
+        parser.error("--trace-pings needs a nonnegative count and vsock")
     if args.wrap_test and args.transport != "vsock":
         parser.error("--wrap-test requires --transport vsock")
     if args.idle_ms < 0:
@@ -144,7 +204,7 @@ def main():
                if args.disk else {"init.cpio": ROOT / "commands.cpio"})
     paths = {name: path.resolve(strict=True) for name, path in {
         "bloodboxer": args.bloodboxer, "firecracker": args.firecracker,
-        "baseline": args.baseline, "vmlinux": ROOT / "vmlinux",
+        "baseline": args.baseline, "vmlinux": args.kernel.resolve(strict=True),
         **fixture,
     }.items() if path}
     # The boot smoke test disables ACPI. That kept the reference vCPU busy
@@ -152,6 +212,9 @@ def main():
     tests = ROOT / "tests"
     cmdline = (tests / ("disk-cmdline" if args.disk else "command-cmdline")).read_text().strip()
     config = json.loads((tests / ("reference-disk.json" if args.disk else "reference-boot.json")).read_text())
+    os.environ["BLOODBOXER_THP"] = "1" if args.thp else "0"
+    if args.thp:
+        config["machine-config"]["huge_pages"] = "Transparent"
     vsock = args.transport == "vsock"
     if vsock:
         cmdline += " -- vsock"
@@ -176,7 +239,10 @@ def main():
         (work / "boot.json").write_text(json.dumps(config))
         names = [name for name in ("bloodboxer", "firecracker", "baseline") if name in paths]
         samples = {name: [] for name in names}
+        traces = {name: [] for name in names}
         idle_cpu = {name: [] for name in names}
+        ready_ms = {name: [] for name in names}
+        pss_kib = {name: [] for name in names}
         for _ in range(args.boots):
             for name in names:
                 flags = (["--no-api", "--config-file", "boot.json"] if name == "firecracker"
@@ -191,12 +257,16 @@ def main():
                 argv = [paths[name], *flags]
                 if args.vmm_cpu is not None:
                     argv = ["taskset", "-c", str(args.vmm_cpu), *argv]
-                batch, cpu = run(argv, work, args.count, args.idle_ms,
-                                 listener if vsock else None, args.wrap_test)
+                batch, cpu, boot, pss, trace = run(argv, work, args.count, args.idle_ms,
+                                 listener if vsock else None, args.wrap_test, args.trace_pings)
+                if trace:
+                    traces[name].append(trace)
                 if vsock:
                     (work / "agent.sock").unlink(missing_ok=True)
                 samples[name].append(batch)
                 idle_cpu[name].append(cpu)
+                ready_ms[name].append(boot)
+                pss_kib[name].append(pss)
             names = names[1:] + names[:1]
     if args.raw:
         args.raw.write_text(json.dumps(samples))
@@ -213,10 +283,15 @@ def main():
             results[name][case] = row
     print(json.dumps({
         "host_kernel": platform.release(), "cmdline": cmdline,
+        "thp": args.thp, "cpu_profile": os.getenv("BLOODBOXER_CPU", "host"),
+        "worker": args.worker,
+        "test_cpu_mode": os.getenv("BB_TEST_CPU", "") if args.bloodboxer.name == "cpu-profile" else "",
         "disk": args.disk, "wrap_test": args.wrap_test, "transport": args.transport, "vmm_cpu": args.vmm_cpu,
         "idle_ms": args.idle_ms, "boots": args.boots, "count_per_boot": args.count, "warmup_per_boot": WARMUP,
         "sha256": {k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in paths.items()},
+        **({"ping_traces": traces} if args.trace_pings else {}),
         "idle_cpu_percent_per_boot": idle_cpu,
+        "launch_to_ready_ms": ready_ms, "idle_pss_kib": pss_kib,
         "microseconds": results,
     }, indent=2))
 

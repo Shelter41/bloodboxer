@@ -1,0 +1,397 @@
+namespace bloodboxer
+
+priv struct ApiState {
+    lost: bool = false,
+    phase: str = "Not started",
+    memory: u64 = 128,
+    huge: str = "None",
+    kernel: str = "",
+    initrd: str = "",
+    cmd: str = "",
+    disk: str = "",
+    tap: str = "",
+    vsock: str = "",
+    metadata: str = "{}",
+}
+
+priv fn fields(doc: std.json.Value, allowed: [str]) -> bool {
+    if doc is .Object { keys, .. } {
+        if keys.len() > allowed.len { return false }
+        for i in 0..keys.len() {
+            let found = false
+            for key in allowed {
+                if keys.get(i) == key { found = true }
+            }
+            if !found { return false }
+            for j in 0..i {
+                if keys.get(j) == keys.get(i) { return false }
+            }
+        }
+        return true
+    }
+    false
+}
+
+priv fn string_field(doc: std.json.Value, key: str) -> str fails { NotFound } {
+    let field = doc.get(key)?
+    if field is .Str { value } && !std.text.contains(value, "\x00") { return value.clone() }
+    fail NotFound {}
+}
+
+test "API rejects duplicate and unsupported fields" {
+    let doc = std.json.decode_value_bytes("{\"a\":\"abc\"}", 16) ?? std.json.Value.Null
+    assert fields(doc, ["a", "b"])
+    assert !fields(doc, ["b"])
+    assert (string_field(doc, "a") ?? "") == "abc"
+    let repeated = std.json.decode_value_bytes("{\"a\":0,\"a\":1}", 16) ?? std.json.Value.Null
+    assert !fields(repeated, ["a", "b"])
+}
+
+extern service Supervisor {
+    fn listen(path: [u8]) -> i32 = "bb_listen"
+    fn accept(mut status: i32) -> i32 = "bb_accept"
+    fn now_ms() -> i64 = "bb_mono_ms"
+    fn receive(mut dst: [u8], timeout: i32) -> i32 = "bb_receive"
+    fn respond(data: [u8], timeout: i32) -> i32 = "bb_respond"
+    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32) -> i32 = "bb_launch"
+    fn interrupt_child() -> i32 = "bb_interrupt_child"
+    fn wait_ack(timeout: i32, mut status: i32) -> i32 = "bb_wait_ack"
+    fn stop_child() = "bb_stop_child"
+    fn request(msg: [u8]) -> i32 = "bb_request"
+    fn cleanup() = "bb_api_cleanup"
+}
+
+priv const PREBOOT: str = "The requested operation is not supported before starting the microVM."
+priv const INVALID: str = "Unsupported or invalid configuration"
+
+priv struct Reply { status: u64, body: str }
+priv fn bad(reason: str) -> Reply {
+    let msg = std.json.encode(reason)
+    Reply { status: 400, body: "{\"fault_message\":$msg}" }
+}
+priv fn done() -> Reply { Reply { status: 204, body: "" } }
+priv fn ok(body: str) -> Reply { Reply { status: 200, body: body.clone() } }
+
+priv fn has(doc: std.json.Value, key: str) -> bool {
+    let _ = doc.get(key) ?? return false
+    true
+}
+
+priv fn path_field(doc: std.json.Value, key: str) -> str fails { NotFound } {
+    let path = string_field(doc, key)?
+    if path == "" || path.len >= 4096 { fail NotFound {} }
+    path
+}
+
+priv fn configure(mut vm: ApiState, route: str, doc: std.json.Value) -> bool {
+    if route == "/machine-config" {
+        if !fields(doc, ["vcpu_count", "mem_size_mib", "smt", "track_dirty_pages", "pcie_hotplug_ports", "huge_pages"])
+            || std.json.encode(doc.get("vcpu_count") ?? return false) != "1"
+            || std.json.encode(doc.get("mem_size_mib") ?? return false) != "256" { return false }
+        for key in ["smt", "track_dirty_pages"] {
+            if has(doc, key) && (doc.get(key) ?? return false) != (std.json.Value.Bool { value: false }) { return false }
+        }
+        if has(doc, "pcie_hotplug_ports") && std.json.encode(doc.get("pcie_hotplug_ports") ?? return false) != "0" { return false }
+        if has(doc, "huge_pages") {
+            let huge = string_field(doc, "huge_pages") ?? return false
+            if huge != "None" && huge != "Transparent" { return false }
+            vm.huge = huge
+        }
+        vm.memory = 256
+    } else if route == "/boot-source" {
+        if !fields(doc, ["kernel_image_path", "boot_args", "initrd_path"]) { return false }
+        let kernel = path_field(doc, "kernel_image_path") ?? return false
+        let cmd = string_field(doc, "boot_args") ?? return false
+        let initrd = if has(doc, "initrd_path") { path_field(doc, "initrd_path") ?? return false } else { "" }
+        vm.kernel = kernel
+        vm.cmd = cmd
+        vm.initrd = initrd
+    } else if route == "/drives/rootfs" {
+        if !fields(doc, ["drive_id", "path_on_host", "is_root_device", "is_read_only", "cache_type"])
+            || (string_field(doc, "drive_id") ?? "") != "rootfs"
+            || (doc.get("is_root_device") ?? return false) != (std.json.Value.Bool { value: true })
+            || (doc.get("is_read_only") ?? return false) != (std.json.Value.Bool { value: false })
+            || (has(doc, "cache_type") && (string_field(doc, "cache_type") ?? "") != "Writeback") { return false }
+        vm.disk = path_field(doc, "path_on_host") ?? return false
+    } else if route == "/vsock" {
+        if !fields(doc, ["guest_cid", "uds_path"]) || std.json.encode(doc.get("guest_cid") ?? return false) != "3" { return false }
+        vm.vsock = path_field(doc, "uds_path") ?? return false
+    } else if std.text.starts_with(route, "/network-interfaces/") {
+        let id = path_field(doc, "iface_id") ?? return false
+        let name = path_field(doc, "host_dev_name") ?? return false
+        if !fields(doc, ["iface_id", "host_dev_name"]) || vm.tap != "" || name.len >= 16
+            || route != "/network-interfaces/$id" { return false }
+        vm.tap = name
+    } else { return false }
+    true
+}
+
+priv const CONTROL_TIMEOUT_MS: i32 = 20000
+priv const PEER_TIMEOUT_MS: i64 = 5000
+
+// Never retry a command after losing an acknowledgement. The vCPU may
+// already have applied it. A guest rejection leaves the channel usable.
+priv fn control_request(mut vm: ApiState, msg: [u8]) -> i32 needs { Supervisor } {
+    let rc = if msg.len == 0 { Supervisor.interrupt_child() } else { Supervisor.request(msg) }
+    let status: i32 = 0
+    if rc == 0 { rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status) }
+    if rc < 0 {
+        vm.lost = true
+        return rc
+    }
+    status
+}
+
+priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool) -> Reply needs { Supervisor } {
+    // NUL is excluded from all argument strings before packing the argv.
+    let packed = std.text.join(args, "\x00")
+    packed.push("\x00")
+    let rc = Supervisor.launch(packed, vm.tap, if paused { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 })
+    if rc < 0 { return bad("VMM launch failed ($rc)") }
+    let status: i32 = 0
+    rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status)
+    if rc < 0 || status < 0 {
+        // A failed start can be retried on this same API socket.
+        Supervisor.stop_child()
+        let failure = if rc < 0 { rc } else { status }
+        return bad("VMM launch failed ($failure)")
+    }
+    vm.memory = 256
+    vm.phase = if paused { "Paused" } else { "Running" }
+    done()
+}
+
+priv fn start_vm(mut vm: ApiState) -> Reply needs { Supervisor } {
+    if vm.kernel == "" || (vm.disk == "") == (vm.initrd == "") {
+        return bad("Configure a kernel and exactly one of initrd or root disk")
+    }
+    let mode = if vm.disk != "" {
+        if vm.vsock == "" { "linux-block-stdio" } else { "linux-block" }
+    } else if vm.vsock == "" { "linux-stdio" } else { "linux-vsock" }
+    let image = if vm.disk == "" { vm.initrd.clone() } else { vm.disk.clone() }
+    let args: Vec<str> = [mode, vm.kernel.clone(), image, vm.cmd.clone()]
+    if vm.vsock != "" { args.push(vm.vsock.clone()) }
+    launch_vm(mut vm, args, false)
+}
+
+priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervisor } {
+    if vm.kernel != "" || vm.disk != "" || vm.tap != "" || vm.vsock != ""
+        || !fields(doc, ["snapshot_path", "mem_backend", "resume_vm", "drive_overrides"]) { return bad(INVALID) }
+    let backend = doc.get("mem_backend") ?? return bad(INVALID)
+    if !fields(backend, ["backend_type", "backend_path"]) || (string_field(backend, "backend_type") ?? "") != "File" {
+        return bad(INVALID)
+    }
+    let state = path_field(doc, "snapshot_path") ?? return bad(INVALID)
+    let mem = path_field(backend, "backend_path") ?? return bad(INVALID)
+    let args: Vec<str> = ["restore", state, mem]
+    if has(doc, "drive_overrides") {
+        let .List { items } = doc.get("drive_overrides") ?? return bad(INVALID) else { return bad(INVALID) }
+        if items.len() > 1 { return bad(INVALID) }
+        if items.len() == 1 {
+            let disk = items.get(0)
+            if !fields(disk, ["drive_id", "path_on_host"]) || (string_field(disk, "drive_id") ?? "") != "rootfs" { return bad(INVALID) }
+            args.push(path_field(disk, "path_on_host") ?? return bad(INVALID))
+        }
+    }
+    let resume = doc.get("resume_vm") ?? std.json.Value.Bool { value: false }
+    let .Bool { value } = resume else { return bad(INVALID) }
+    launch_vm(mut vm, args, !value)
+}
+
+priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply needs { Supervisor } {
+    let pre = vm.phase == "Not started"
+    if method == "GET" {
+        if route == "/" { return ok("{\"app_name\":\"Bloodboxer\",\"state\":\"${vm.phase}\"}") }
+        if route == "/machine-config" {
+            return ok("{\"vcpu_count\":1,\"mem_size_mib\":${vm.memory},\"huge_pages\":\"${vm.huge}\",\"smt\":false,\"track_dirty_pages\":false,\"pcie_hotplug_ports\":0}")
+        }
+        if route == "/mmds" { return ok(vm.metadata) }
+        if route == "/hotplug/memory" && pre { return bad(PREBOOT) }
+        return bad("Unsupported endpoint")
+    }
+    let doc = std.json.decode_value_bytes(body, 32) ?? return bad("Invalid JSON body")
+    if !(doc is .Object { .. }) { return bad(INVALID) }
+    if method == "PATCH" && route == "/vm" {
+        if pre { return bad(PREBOOT) }
+        if !fields(doc, ["state"]) { return bad(INVALID) }
+        let state = string_field(doc, "state") ?? return bad(INVALID)
+        let pause = state == "Paused" && vm.phase == "Running"
+        if !pause && !(state == "Resumed" && vm.phase == "Paused") { return bad("Invalid state transition") }
+        let rc = control_request(mut vm, if pause { "" } else { "R" })
+        if rc < 0 { return bad("State transition failed ($rc)") }
+        vm.phase = if pause { "Paused" } else { "Running" }
+        return done()
+    }
+    if method != "PUT" { return bad(INVALID) }
+    if route == "/mmds" {
+        vm.metadata = std.json.encode(doc)
+        return done()
+    }
+    if route == "/snapshot/create" {
+        if vm.phase != "Paused" { return bad("Pause the VM before taking a snapshot") }
+        if !fields(doc, ["snapshot_type", "snapshot_path", "mem_file_path", "memory_mode"])
+            || (has(doc, "snapshot_type") && (string_field(doc, "snapshot_type") ?? "") != "Full") { return bad(INVALID) }
+        let state = path_field(doc, "snapshot_path") ?? return bad(INVALID)
+        let memory = path_field(doc, "mem_file_path") ?? return bad(INVALID)
+        let mode = if has(doc, "memory_mode") { string_field(doc, "memory_mode") ?? return bad(INVALID) } else { "Sparse" }
+        if mode != "Sparse" && mode != "Dense" { return bad(INVALID) }
+        let op = if mode == "Dense" { "D" } else { "S" }
+        let rc = control_request(mut vm, "$op$state\x00$memory\x00")
+        if rc < 0 { return bad("Snapshot failed ($rc)") }
+        return done()
+    }
+    if !pre { return bad("Unsupported endpoint or state") }
+    if route == "/snapshot/load" { return load_vm(mut vm, doc) }
+    if route == "/actions" {
+        if !fields(doc, ["action_type"]) || (string_field(doc, "action_type") ?? "") != "InstanceStart" { return bad(PREBOOT) }
+        return start_vm(mut vm)
+    }
+    if configure(mut vm, route, doc) { done() } else { bad(INVALID) }
+}
+
+priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
+    let doc = std.json.decode_value_bytes(src, 32) ?? return false
+    if !fields(doc, ["machine-config", "boot-source", "vsock", "drives", "network-interfaces"]) { return false }
+    for key in ["machine-config", "boot-source", "vsock"] {
+        if has(doc, key) && !configure(mut vm, "/$key", doc.get(key) ?? return false) { return false }
+    }
+    for key in ["drives", "network-interfaces"] {
+        if has(doc, key) {
+            let .List { items } = doc.get(key) ?? return false else { return false }
+            if items.len() > 1 { return false }
+            if items.len() == 1 {
+                let entry = items.get(0)
+                let id = path_field(entry, if key == "drives" { "drive_id" } else { "iface_id" }) ?? return false
+                if !configure(mut vm, "/$key/$id", entry) { return false }
+            }
+        }
+    }
+    start_vm(mut vm).status == 204
+}
+
+// One request per Unix connection. Bound both framing and body independently.
+// The receive deadline also covers clients sending the header byte by byte.
+priv const MAX_HEAD: u64 = 8192
+priv const MAX_BODY: u64 = 65536
+priv struct HttpHead { method: str, route: str, length: u64 }
+
+priv fn parse_head(raw: [u8]) -> Option<HttpHead> {
+    for byte in raw {
+        if (byte < 32 && byte != 9 && byte != 13 && byte != 10) || byte >= 127 { return .None }
+    }
+    let text = std.bytes.to_str(raw) ?? return .None
+    let lines = std.text.split(text, "\r\n")
+    if std.text.contains(lines[0], "\n") || std.text.contains(lines[0], "\r") { return .None }
+    let start_line = std.text.split(lines[0], " ")
+    if start_line.len() != 3 || (start_line[2] != "HTTP/1.1" && start_line[2] != "HTTP/1.0") { return .None }
+    let length: u64 = 0
+    let seen = false
+    for i in 1..lines.len() {
+        let line = lines[i]
+        if std.text.contains(line, "\n") || std.text.contains(line, "\r") { return .None }
+        let pair = std.text.split_once(line, ":") ?? return .None
+        let key = pair.before
+        if key == "" || std.text.trim(key) != key || std.text.eq_ignore_ascii_case(key, "Transfer-Encoding") { return .None }
+        if std.text.eq_ignore_ascii_case(key, "Content-Length") {
+            if seen { return .None }
+            seen = true
+            let digits = std.text.trim(pair.after)
+            if digits == "" { return .None }
+            let bytes: [u8] = digits
+            for c in bytes {
+                if c < 48 || c > 57 { return .None }
+                length = 10 * length + (c - 48).to_u64()
+                if length > MAX_BODY { return .None }
+            }
+        }
+    }
+    .Some(HttpHead { method: start_line[0].clone(), route: start_line[1].clone(), length: length })
+}
+
+// One deadline spans both headers and body. Partial reads never renew it.
+priv fn remaining_ms(deadline: i64, now: i64) -> i32 {
+    if now >= deadline { 0 } else { (deadline - now).to_i32() }
+}
+
+priv fn respond(data: [u8]) needs { Supervisor } {
+    let deadline = Supervisor.now_ms() + PEER_TIMEOUT_MS
+    let sent: u64 = 0
+    while sent < data.len {
+        let left = remaining_ms(deadline, Supervisor.now_ms())
+        if left == 0 { return }
+        let n = Supervisor.respond(data[sent..data.len], left)
+        if n <= 0 { return }
+        sent += n.to_u64()
+    }
+}
+
+priv fn transaction(mut vm: ApiState, mut buf: [u8]) -> Reply needs { Supervisor } {
+    let deadline = Supervisor.now_ms() + PEER_TIMEOUT_MS
+    let used: u64 = 0
+    let pos: u64 = 0
+    while used < MAX_HEAD {
+        let n = Supervisor.receive(mut buf[used..MAX_HEAD], remaining_ms(deadline, Supervisor.now_ms()))
+        if n <= 0 { return bad("Incomplete request") }
+        used += n.to_u64()
+        while pos + 4 <= used {
+            if std.bytes.load_u32_le(buf, pos) == 0x0a0d0a0d {
+                let .Some(head) = parse_head(buf[0..pos]) else { return bad("Invalid headers") }
+                let offset = pos + 4
+                let end = offset + head.length
+                if used > end { return bad("Unexpected request data") }
+                while used < end {
+                    let count = Supervisor.receive(mut buf[used..end], remaining_ms(deadline, Supervisor.now_ms()))
+                    if count <= 0 { return bad("Incomplete body") }
+                    used += count.to_u64()
+                }
+                return dispatch(mut vm, head.method, head.route, buf[offset..end])
+            }
+            pos += 1
+        }
+    }
+    bad("Headers too large")
+}
+
+priv fn serve(path: str, config: str) -> u8 needs { Kvm, Supervisor, std.sys.Stdio } {
+    let rc = Supervisor.listen(path)
+    defer Supervisor.cleanup()
+    defer Supervisor.stop_child()
+    if rc < 0 { return error("listen on API socket", rc) }
+    let vm = ApiState {}
+    let buf = Vec.filled<u8>(MAX_HEAD + MAX_BODY, 0)
+    if config != "" {
+        let bytes: u64 = 0
+        let fd = Kvm.image_open(config, mut bytes)
+        if fd < 0 { return error("open API config", fd) }
+        defer Kvm.close(fd)
+        if bytes == 0 || bytes > MAX_BODY || Kvm.image_read(fd, 0, mut buf[0..bytes]) < 0
+            || !boot_config(mut vm, buf[0..bytes]) { return error("load API config", -22) }
+    }
+    let status: i32 = 0
+    loop {
+        let ready = Supervisor.accept(mut status)
+        if ready < 0 { return error("accept API client", ready) }
+        if ready == 0 { return status.to_u8() }
+        let reply = transaction(mut vm, mut buf)
+        let code = if reply.status == 200 { "200 OK" } else if reply.status == 204 { "204 No Content" } else { "400 Bad Request" }
+        respond("HTTP/1.1 $code\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${reply.body.len}\r\n\r\n${reply.body}")
+        if vm.lost { return error("lost guest control", -32) }
+    }
+}
+
+
+test "HTTP framing rejects ambiguous sizes and unsupported encodings" {
+    assert parse_head("GET / HTTP/1.1") is .Some(_)
+    assert parse_head("PUT /mmds HTTP/1.1\r\ncontent-length: 65536") is .Some(_)
+    assert parse_head("PUT /mmds HTTP/1.1\r\nContent-Length: 65537") is .None
+    assert parse_head("PUT /mmds HTTP/1.1\r\nContent-Length: 5\r\nCONTENT-LENGTH: 5") is .None
+    assert parse_head("PUT /mmds HTTP/1.1\r\nTransfer-Encoding: chunked") is .None
+}
+
+test "HTTP timeouts count down across fragments and expire without wrapping" {
+    let deadline = 10000i64 + PEER_TIMEOUT_MS
+    assert remaining_ms(deadline, 10001) == 4999
+    assert remaining_ms(deadline, 14999) == 1
+    assert remaining_ms(deadline, 15000) == 0
+    assert remaining_ms(deadline, 18000) == 0
+}

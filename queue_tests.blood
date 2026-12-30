@@ -1,0 +1,345 @@
+namespace bloodboxer
+
+// Simulate only the memory map and host I/O. The parser, DMA validation,
+// completion writes and interrupt decisions are the production paths.
+priv fn test_memory(src: [u8]) -> Vec<std.cell.Cell<u8>> {
+    let bytes: Vec<std.cell.Cell<u8>> = []
+    for b in src { bytes.push(std.cell.Cell.new<u8>(b)) }
+    bytes
+}
+
+priv layer GuestMemory.Test(move bytes: Vec<std.cell.Cell<u8>>): GuestMemory {
+    fn read(addr: u64, mut dst: [u8]) -> bool {
+        if addr > bytes.len() || dst.len > bytes.len() - addr { return false }
+        for i in 0..dst.len { dst[i] = bytes[addr + i].get() }
+        true
+    }
+    fn write(addr: u64, src: [u8]) -> bool {
+        if addr > bytes.len() || src.len > bytes.len() - addr { return false }
+        for i in 0..src.len { bytes[addr + i].set(src[i]) }
+        true
+    }
+}
+
+priv layer DeviceIo.Test: DeviceIo {
+    fn disk_sync(fd: i32) -> i32 { if fd == 7 { 0 } else { -1 } }
+    fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32 {
+        if fd == 7 && addr == 1024 && length == 512 && offset == 512 && writing == 0 { 0 } else { -1 }
+    }
+    fn serial_recv(mut data: [u8]) -> i32 {
+        for i in 0..data.len { data[i] = i.to_u8() }
+        data.len.to_i32()
+    }
+    fn stream_recv(mut data: [u8]) -> i32 {
+        // The one-byte credit fixture supplies a single byte. Larger
+        // windows simulate a nonblocking read returning EAGAIN.
+        if data.len != 1 { return 0 }
+        data[0] = 42
+        1
+    }
+    fn stream_send(data: [u8]) -> i32 { if data.len == 1 && data[0] == 42 { 0 } else { -1 } }
+    fn tap_read(mut data: [u8]) -> i32 {
+        if data.len < 14 { return -1 }
+        data[13] = 42
+        14
+    }
+    fn tap_write(data: [u8]) -> i32 { if data.len == 14 && data[13] == 42 { 0 } else { -1 } }
+}
+
+// A budget disables inlining. Enforce it around each complete drain in
+// tests so production code remains inlinable and has no budget traps.
+@budget(max_heap_allocs: 0)
+priv fn checked_disk(mut d: Disk) -> bool needs { GuestMemory, DeviceIo } {
+    service_disk(mut d)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn checked_vsock(mut v: Vsock) -> bool needs { GuestMemory, DeviceIo } {
+    pump(mut v, true)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn checked_net(mut bus: Transport, tx: bool) -> bool needs { GuestMemory, DeviceIo } {
+    net_pump(mut bus, tx)
+}
+
+priv fn test_queue() -> Ring {
+    Ring { desc: 0, avail: 128, used: 256, count: 8, cursor: 0, ready: true }
+}
+
+priv fn entry(mut mem: Vec<u8>, index: u64, addr: u64, size: u32, flags: u16, next: u16) {
+    let at = index * 16
+    mem.put_u64_le(at, addr)
+    mem.put_u32_le(at + 8, size)
+    mem.put_u16_le(at + 12, flags)
+    mem.put_u16_le(at + 14, next)
+}
+
+test "queue completion wraps, updates the last used slot and rejects a lapped producer" {
+    let mem = Vec.filled<u8>(512, 0)
+    let q = test_queue()
+    q.cursor = 65535
+    mem.put_u16_le(146, 7)
+    provide { GuestMemory.Test(test_memory(mem)) } {
+        let before = std.perf.heap_allocs()
+        assert head(q) is .Next(7)
+        assert complete(mut q, 7, 123)
+        assert q.cursor == 0 && head(q) is .Empty
+        let elem: [u8; 8] = [0; 8]
+        assert GuestMemory.read(316, mut elem)
+        assert std.bytes.load_u32_le(elem, 0) == 7
+        assert std.bytes.load_u32_le(elem, 4) == 123
+        assert GuestMemory.write(130, [9, 0])
+        assert head(q) is .Invalid
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "virtio-block reads a split chain without allocating and reports the written length" {
+    let mem = Vec.filled<u8>(2048, 0)
+    mem.put_u16_le(130, 1)
+    entry(mut mem, 0, 512, 16, 1, 1)
+    entry(mut mem, 1, 1024, 512, 3, 2)
+    entry(mut mem, 2, 600, 1, 2, 0)
+    mem.put_u64_le(520, 1)
+    mem[600] = 255
+    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 8, generation: 0 }
+    d.bus.status = 15
+    d.bus.rings[0] = test_queue()
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        let before = std.perf.heap_allocs()
+        assert checked_disk(mut d)
+        assert d.bus.irq && d.bus.rings[0].cursor == 1
+        let status: [u8; 1] = [255]
+        assert GuestMemory.read(600, mut status) && status[0] == 0
+        let used: [u8; 12] = [0; 12]
+        assert GuestMemory.read(256, mut used)
+        assert std.bytes.load_u16_le(used, 2) == 1
+        assert std.bytes.load_u32_le(used, 8) == 513
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "vsock gathers a split packet without allocating" {
+    let mem = Vec.filled<u8>(1024, 0)
+    mem.put_u16_le(130, 1)
+    entry(mut mem, 0, 512, 44, 1, 1)
+    entry(mut mem, 1, 600, 1, 0, 0)
+    mem.put_u64_le(512, 3)
+    mem.put_u64_le(520, 2)
+    mem.put_u32_le(528, 9000)
+    mem.put_u32_le(532, HOST_PORT)
+    mem.put_u32_le(536, 1)
+    mem.put_u16_le(540, 1)
+    mem.put_u16_le(542, 5)
+    mem[600] = 42
+    let v = new_vsock()
+    v.bus.status = 15
+    v.bus.rings[1] = test_queue()
+    v.peer = 9000
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        let before = std.perf.heap_allocs()
+        assert checked_vsock(mut v)
+        assert v.bus.irq && v.received == 1 && v.bus.rings[1].cursor == 1
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "network receive and transmit preserve header and payload without allocating" {
+    let mem = Vec.filled<u8>(1024, 0)
+    mem.put_u16_le(130, 1)
+    entry(mut mem, 0, 512, 26, 2, 0)
+    let bus = transport(2, 0)
+    bus.status = 15
+    bus.rings[0] = test_queue()
+    bus.rings[1] = test_queue()
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        let before = std.perf.heap_allocs()
+        assert checked_net(mut bus, false)
+        assert bus.irq && bus.rings[0].cursor == 1
+        // Return the same frame through a read-only descriptor on the TX ring.
+        assert GuestMemory.write(12, [0, 0])
+        assert checked_net(mut bus, true)
+        assert bus.rings[1].cursor == 1
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "queue processing rejects cycles, wrong directions and inaccessible descriptors" {
+    let mem = Vec.filled<u8>(1024, 0)
+    mem.put_u16_le(130, 1)
+    entry(mut mem, 0, 512, 16, 1, 0)
+    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 8, generation: 0 }
+    d.bus.status = 15
+    d.bus.rings[0] = test_queue()
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        let before = std.perf.heap_allocs()
+        assert !checked_disk(mut d)
+        assert !d.bus.irq && d.bus.rings[0].cursor == 0
+        let packet: [u8; 128] = [0; 128]
+        let q = test_queue()
+        assert transfer(q, 0, mut packet, 0) == 0
+        assert transfer(q, 0, mut packet, 1) == 0
+        assert transfer(q, 0, mut packet, 129) == 0
+        q.desc = 1024
+        assert descriptor(q, 0) is .None
+        assert GuestMemory.write(132, [8, 0])
+        assert head(q) is .Invalid
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "block queue handles all 126 data descriptors without growing the scratch space" {
+    let mem = Vec.filled<u8>(8192, 0)
+    let q = Ring { desc: 0, avail: 2048, used: 4096, count: 128, cursor: 0, ready: true }
+    assert valid_ring(q)
+    mem.put_u16_le(2050, 1)
+    entry(mut mem, 0, 6144, 16, 1, 1)
+    mem.put_u64_le(6152, 1)
+    for i in 1u64..127 {
+        entry(mut mem, i, 1024, 512, 3, (i + 1).to_u16())
+    }
+    entry(mut mem, 127, 6160, 1, 2, 0)
+    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 128, generation: 0 }
+    d.bus.status = 15
+    d.bus.rings[0] = q
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        // DeviceIo.Test accepts only offset 512. The second segment must
+        // fail cleanly after the parser has accepted the maximum chain.
+        assert checked_disk(mut d)
+        let status: [u8; 1] = [0]
+        assert GuestMemory.read(6160, mut status) && status[0] == 1
+        assert d.bus.rings[0].cursor == 1
+    }
+}
+
+test "vsock preserves readiness across empty RX and zero credit and rearms refill notifications" {
+    let mem = Vec.filled<u8>(1024, 0)
+    entry(mut mem, 0, 512, 64, 2, 0)
+    let v = new_vsock()
+    v.bus.status = 15
+    v.bus.rings[0] = test_queue()
+    v.peer = 9000
+    v.readable = true
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        let flags: [u8; 2] = [0; 2]
+        let before = std.perf.heap_allocs()
+        assert pump(mut v, false) && v.readable && !v.bus.irq
+        assert GuestMemory.read(256, mut flags) && flags[0] == 0
+        assert GuestMemory.write(130, [1, 0])
+        assert pump(mut v, false) && v.readable && !v.bus.irq
+        assert GuestMemory.read(256, mut flags) && flags[0] == 1
+        v.space = 1
+        assert checked_vsock(mut v) && v.bus.irq && v.sent == 1
+        assert GuestMemory.read(556, mut flags) && flags[0] == 42
+        assert GuestMemory.read(256, mut flags) && flags[0] == 0
+        assert GuestMemory.write(130, [2, 0])
+        v.space = 4096
+        assert pump(mut v, false) && !v.readable
+        assert GuestMemory.read(256, mut flags) && flags[0] == 1
+        v.space = 1
+        assert checked_vsock(mut v) && v.sent == 1
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "vsock control replies bypass the host input readiness gate" {
+    let mem = Vec.filled<u8>(1024, 0)
+    entry(mut mem, 0, 512, 64, 2, 0)
+    mem.put_u16_le(130, 1)
+    let v = new_vsock()
+    v.bus.status = 15
+    v.bus.rings[0] = test_queue()
+    v.peer = 9000
+    v.reply = 6
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        assert checked_vsock(mut v) && v.reply == 0 && v.bus.irq
+        let op: [u8; 2] = [0; 2]
+        assert GuestMemory.read(542, mut op) && op[0] == 6
+    }
+}
+
+test "vsock receive respects the posted chain capacity before reading the stream" {
+    let mem = Vec.filled<u8>(1024, 0)
+    entry(mut mem, 0, 512, 44, 3, 1)
+    entry(mut mem, 1, 600, 1, 2, 0)
+    entry(mut mem, 2, 640, 44, 2, 0)
+    entry(mut mem, 3, 704, 128, 0, 0)
+    entry(mut mem, 4, 832, 96, 3, 4)
+    entry(mut mem, 5, 1024, 8192, 2, 0)
+    mem.put_u16_le(130, 1)
+    let v = new_vsock()
+    v.bus.status = 15
+    v.bus.rings[0] = test_queue()
+    v.peer = 9000
+    v.readable = true
+    v.space = 4096
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+        let q = test_queue()
+        assert rx_payload_limit(q, 0) == 1
+        assert rx_payload_limit(q, 2) == 0
+        assert rx_payload_limit(q, 3) == 0
+        assert rx_payload_limit(q, 4) == 0
+        assert rx_payload_limit(q, 5) == PAYLOAD
+        assert checked_vsock(mut v) && v.sent == 1 && v.space == 4095
+        let byte: [u8; 1] = [0]
+        assert GuestMemory.read(600, mut byte) && byte[0] == 42
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn drain_serial(mut rx: Receiver) -> bool needs { DeviceIo } {
+    if receive_serial(mut rx) != 0 { return false }
+    // Three batches from one notification. A guest that reads only status
+    // or the divisor must see the same first byte on its next data read.
+    for _ in 0..3 {
+        for i in 0..64 {
+            if serial_byte(mut rx, 5, 0) != i.to_i32() { return false }
+            if serial_byte(mut rx, 0, 0x80) != i.to_i32() { return false }
+            if serial_byte(mut rx, 0, 0) != i.to_i32() { return false }
+        }
+    }
+    true
+}
+
+test "serial input drains full batches without allocating or waiting for more signals" {
+    provide { DeviceIo.Test() } {
+        let rx = receiver()
+        assert serial_byte(mut rx, 0, 0) == 256
+        let before = std.perf.heap_allocs()
+        assert drain_serial(mut rx)
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "serial backpressure preserves unread bytes across coalesced wakes" {
+    provide { DeviceIo.Test() } {
+        let rx = receiver()
+        rx.data[0] = 255
+        rx.data[1] = 42
+        rx.end = 2
+        assert receive_serial(mut rx) == 0
+        assert receive_serial(mut rx) == 0
+        assert serial_byte(mut rx, 0, 0) == 255
+        assert serial_byte(mut rx, 0, 0) == 42
+        assert serial_byte(mut rx, 0, 0) == 0
+        assert serial_byte(mut rx, 0, 0) == 1
+    }
+}
+
+test "IRQ4 stays high until the last enabled source is acknowledged" {
+    provide { DeviceIo.Test() } {
+        let regs: [u8; 11] = [0; 11]
+        let rx = receiver()
+        rx.end = 1
+        assert serial_level(regs, rx) == 0
+        regs[1] = 3
+        assert serial_level(regs, rx) == 1
+        regs[10] = 1
+        assert serial_byte(mut rx, 0, 0) == 0
+        assert serial_level(regs, rx) == 1
+        regs[10] = 0
+        assert serial_level(regs, rx) == 0
+        assert serial_byte(mut rx, 0, 0) == 256
+    }
+}

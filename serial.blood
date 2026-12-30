@@ -1,0 +1,44 @@
+namespace bloodboxer
+
+// Only the vCPU consumes input. A full batch or a coalesced SIGIO during
+// a partial drain requires another read, even without another host write.
+priv struct Receiver {
+    data: [u8; 64], next: u64, end: u64, refill: bool,
+}
+
+priv fn receiver() -> Receiver {
+    Receiver { data: [0; 64], next: 0, end: 0, refill: false }
+}
+
+priv fn receive_serial(mut rx: Receiver) -> i32 needs { DeviceIo } {
+    if rx.next < rx.end {
+        rx.refill = true
+        return 0
+    }
+    let n = DeviceIo.serial_recv(mut rx.data)
+    if n < 0 { return n }
+    rx.next = 0
+    rx.end = n.to_u64()
+    rx.refill = rx.end == rx.data.len
+    0
+}
+
+// The divisor latch aliases the data port. Status and divisor reads must
+// not consume input. 256 denotes an empty receiver, distinct from NUL.
+priv fn serial_byte(mut rx: Receiver, reg: u64, lcr: u8) -> i32 needs { DeviceIo } {
+    if rx.next == rx.end { return 256 }
+    let byte = rx.data[rx.next]
+    if reg == 0 && (lcr & 0x80) == 0 {
+        rx.next += 1
+        if rx.next == rx.end && rx.refill {
+            let rc = receive_serial(mut rx)
+            if rc < 0 { return rc }
+        }
+    }
+    byte.to_i32()
+}
+
+// RX and TX share IRQ4. Clearing one source must not lower the other.
+priv fn serial_level(regs: [u8], rx: Receiver) -> u32 {
+    if regs[10] != 0 || ((regs[1] & 1) != 0 && rx.next < rx.end) { 1 } else { 0 }
+}

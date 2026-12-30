@@ -1,5 +1,22 @@
 namespace bloodboxer
 
+priv fn parse_kernel(data: [u8], limit: u64) -> Option<Kernel> {
+    let .Some(bytes) = table_size(data, data.len()) else { return .None }
+    let offset = std.bytes.load_u64_le(data, 32)
+    parse_segments(data[offset..offset + bytes], std.bytes.load_u64_le(data, 24), data.len(), limit)
+}
+
+test "ELF table can follow a sparse gap but must fit the file" {
+    let b = fixture_elf()
+    b.put_u64_le(32, 65536)
+    assert table_size(b[0..64], 65536 + 112) is .Some(112)
+    assert table_size(b[0..64], 65536 + 111) is .None
+    b.put_u16_le(56, 0)
+    assert table_size(b, 65536 + 112) is .None
+    b.put_u16_le(56, 129)
+    assert table_size(b, 100000) is .None
+}
+
 priv fn fixture_elf() -> Vec<u8> {
     let b = Vec.filled<u8>(180, 0)
     b.put_u32_le(0, 0x464c457f)

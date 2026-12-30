@@ -1,0 +1,1840 @@
+{
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "cpu_profile": "intel-no-pmu",
+  "guest_bytes": 268435456,
+  "firecracker_version": "Firecracker v1.19.0",
+  "sha256": {
+    "bloodboxer": "534c2044c5769356753aac098639e0d8c1ff6577f64e1b3488b6e4a901da9004",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "vmlinux": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "initramfs": "20b3d5a423c59d86e5948bb11d812242f3ce08946daf508893456e0fcbad6e10",
+    "previous": "1d9571eb04f0f01c278547b1f656bb5e6c68ed9a74ce04bfe1e0b9838073f7c5"
+  },
+  "first_save": {
+    "None": {
+      "median": {
+        "Dense": {
+          "create_ms": 139.912,
+          "allocated_bytes": 268439552.0,
+          "minor_faults": 58438.0,
+          "api_to_ping_ms": 10.881,
+          "launch_to_ping_ms": 11.6355
+        },
+        "Firecracker": {
+          "create_ms": 140.2185,
+          "allocated_bytes": 268435456.0,
+          "minor_faults": 58470.0,
+          "api_to_ping_ms": 11.8805,
+          "launch_to_ping_ms": 12.5465
+        },
+        "Sparse": {
+          "create_ms": 82.465,
+          "allocated_bytes": 27172864.0,
+          "minor_faults": 58453.0,
+          "api_to_ping_ms": 9.064,
+          "launch_to_ping_ms": 9.991
+        }
+      },
+      "samples": [
+        {
+          "Dense": {
+            "create_ms": 141.434,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 16.108,
+            "launch_to_ping_ms": 17.482
+          },
+          "Firecracker": {
+            "create_ms": 140.229,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58469,
+            "api_to_ping_ms": 9.736,
+            "launch_to_ping_ms": 10.387
+          },
+          "Sparse": {
+            "create_ms": 82.711,
+            "allocated_bytes": 27172864,
+            "minor_faults": 58452,
+            "api_to_ping_ms": 13.807,
+            "launch_to_ping_ms": 15.178
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 140.611,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58472,
+            "api_to_ping_ms": 11.899,
+            "launch_to_ping_ms": 12.686
+          },
+          "Sparse": {
+            "create_ms": 82.367,
+            "allocated_bytes": 27172864,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 7.574,
+            "launch_to_ping_ms": 8.203
+          },
+          "Dense": {
+            "create_ms": 140.519,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 15.277,
+            "launch_to_ping_ms": 15.864
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 82.092,
+            "allocated_bytes": 27164672,
+            "minor_faults": 58454,
+            "api_to_ping_ms": 8.068,
+            "launch_to_ping_ms": 8.629
+          },
+          "Dense": {
+            "create_ms": 141.444,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 16.613,
+            "launch_to_ping_ms": 17.987
+          },
+          "Firecracker": {
+            "create_ms": 140.208,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58470,
+            "api_to_ping_ms": 15.465,
+            "launch_to_ping_ms": 16.853
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 141.031,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 15.865,
+            "launch_to_ping_ms": 17.255
+          },
+          "Firecracker": {
+            "create_ms": 138.746,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58470,
+            "api_to_ping_ms": 8.869,
+            "launch_to_ping_ms": 9.515
+          },
+          "Sparse": {
+            "create_ms": 82.762,
+            "allocated_bytes": 27168768,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 7.501,
+            "launch_to_ping_ms": 8.262
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 138.695,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58472,
+            "api_to_ping_ms": 11.953,
+            "launch_to_ping_ms": 12.543
+          },
+          "Sparse": {
+            "create_ms": 82.626,
+            "allocated_bytes": 27172864,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 9.482,
+            "launch_to_ping_ms": 10.752
+          },
+          "Dense": {
+            "create_ms": 139.807,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58437,
+            "api_to_ping_ms": 7.863,
+            "launch_to_ping_ms": 8.445
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 82.516,
+            "allocated_bytes": 27168768,
+            "minor_faults": 58455,
+            "api_to_ping_ms": 8.646,
+            "launch_to_ping_ms": 9.23
+          },
+          "Dense": {
+            "create_ms": 139.133,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 9.605,
+            "launch_to_ping_ms": 10.683
+          },
+          "Firecracker": {
+            "create_ms": 141.74,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58470,
+            "api_to_ping_ms": 15.612,
+            "launch_to_ping_ms": 16.82
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 138.793,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 11.313,
+            "launch_to_ping_ms": 12.06
+          },
+          "Firecracker": {
+            "create_ms": 140.305,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58470,
+            "api_to_ping_ms": 15.484,
+            "launch_to_ping_ms": 16.141
+          },
+          "Sparse": {
+            "create_ms": 82.081,
+            "allocated_bytes": 27168768,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 13.479,
+            "launch_to_ping_ms": 14.285
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 138.193,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58471,
+            "api_to_ping_ms": 8.974,
+            "launch_to_ping_ms": 9.596
+          },
+          "Sparse": {
+            "create_ms": 83.0,
+            "allocated_bytes": 27168768,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 10.693,
+            "launch_to_ping_ms": 11.558
+          },
+          "Dense": {
+            "create_ms": 140.796,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 10.449,
+            "launch_to_ping_ms": 11.211
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 82.431,
+            "allocated_bytes": 27172864,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 8.053,
+            "launch_to_ping_ms": 8.635
+          },
+          "Dense": {
+            "create_ms": 138.152,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 7.973,
+            "launch_to_ping_ms": 8.606
+          },
+          "Firecracker": {
+            "create_ms": 138.533,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58470,
+            "api_to_ping_ms": 11.862,
+            "launch_to_ping_ms": 12.698
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 138.208,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58437,
+            "api_to_ping_ms": 9.556,
+            "launch_to_ping_ms": 10.142
+          },
+          "Firecracker": {
+            "create_ms": 139.521,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58470,
+            "api_to_ping_ms": 11.737,
+            "launch_to_ping_ms": 12.393
+          },
+          "Sparse": {
+            "create_ms": 82.403,
+            "allocated_bytes": 27172864,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 10.653,
+            "launch_to_ping_ms": 11.237
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 141.083,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58470,
+            "api_to_ping_ms": 11.963,
+            "launch_to_ping_ms": 12.55
+          },
+          "Sparse": {
+            "create_ms": 82.416,
+            "allocated_bytes": 27172864,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 9.691,
+            "launch_to_ping_ms": 11.055
+          },
+          "Dense": {
+            "create_ms": 140.017,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 11.644,
+            "launch_to_ping_ms": 12.277
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 82.499,
+            "allocated_bytes": 27172864,
+            "minor_faults": 58453,
+            "api_to_ping_ms": 7.637,
+            "launch_to_ping_ms": 8.4
+          },
+          "Dense": {
+            "create_ms": 139.726,
+            "allocated_bytes": 268439552,
+            "minor_faults": 58438,
+            "api_to_ping_ms": 8.04,
+            "launch_to_ping_ms": 8.64
+          },
+          "Firecracker": {
+            "create_ms": 140.319,
+            "allocated_bytes": 268435456,
+            "minor_faults": 58470,
+            "api_to_ping_ms": 11.562,
+            "launch_to_ping_ms": 12.426
+          }
+        }
+      ]
+    },
+    "Transparent": {
+      "median": {
+        "Dense": {
+          "create_ms": 69.0715,
+          "allocated_bytes": 268439552.0,
+          "minor_faults": 120.0,
+          "api_to_ping_ms": 12.311,
+          "launch_to_ping_ms": 13.2485
+        },
+        "Firecracker": {
+          "create_ms": 68.764,
+          "allocated_bytes": 268435456.0,
+          "minor_faults": 149.0,
+          "api_to_ping_ms": 12.6365,
+          "launch_to_ping_ms": 13.363
+        },
+        "Sparse": {
+          "create_ms": 18.0835,
+          "allocated_bytes": 27168768.0,
+          "minor_faults": 135.0,
+          "api_to_ping_ms": 8.5865,
+          "launch_to_ping_ms": 9.436
+        }
+      },
+      "samples": [
+        {
+          "Dense": {
+            "create_ms": 69.327,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 13.264,
+            "launch_to_ping_ms": 14.387
+          },
+          "Firecracker": {
+            "create_ms": 69.337,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 9.067,
+            "launch_to_ping_ms": 9.691
+          },
+          "Sparse": {
+            "create_ms": 18.045,
+            "allocated_bytes": 27168768,
+            "minor_faults": 135,
+            "api_to_ping_ms": 8.95,
+            "launch_to_ping_ms": 9.826
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 67.845,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 14.847,
+            "launch_to_ping_ms": 16.048
+          },
+          "Sparse": {
+            "create_ms": 17.964,
+            "allocated_bytes": 27172864,
+            "minor_faults": 135,
+            "api_to_ping_ms": 8.537,
+            "launch_to_ping_ms": 9.375
+          },
+          "Dense": {
+            "create_ms": 69.449,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 13.273,
+            "launch_to_ping_ms": 14.425
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 17.648,
+            "allocated_bytes": 27172864,
+            "minor_faults": 135,
+            "api_to_ping_ms": 13.302,
+            "launch_to_ping_ms": 14.352
+          },
+          "Dense": {
+            "create_ms": 67.98,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 12.124,
+            "launch_to_ping_ms": 12.92
+          },
+          "Firecracker": {
+            "create_ms": 68.325,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 17.666,
+            "launch_to_ping_ms": 18.888
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 67.296,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 8.531,
+            "launch_to_ping_ms": 9.194
+          },
+          "Firecracker": {
+            "create_ms": 67.1,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 15.029,
+            "launch_to_ping_ms": 15.925
+          },
+          "Sparse": {
+            "create_ms": 18.012,
+            "allocated_bytes": 27168768,
+            "minor_faults": 135,
+            "api_to_ping_ms": 8.318,
+            "launch_to_ping_ms": 9.11
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 69.423,
+            "allocated_bytes": 268435456,
+            "minor_faults": 150,
+            "api_to_ping_ms": 9.284,
+            "launch_to_ping_ms": 9.911
+          },
+          "Sparse": {
+            "create_ms": 17.677,
+            "allocated_bytes": 27168768,
+            "minor_faults": 135,
+            "api_to_ping_ms": 8.58,
+            "launch_to_ping_ms": 9.445
+          },
+          "Dense": {
+            "create_ms": 68.643,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 8.286,
+            "launch_to_ping_ms": 8.911
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 18.137,
+            "allocated_bytes": 27172864,
+            "minor_faults": 135,
+            "api_to_ping_ms": 15.547,
+            "launch_to_ping_ms": 16.924
+          },
+          "Dense": {
+            "create_ms": 67.244,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 12.498,
+            "launch_to_ping_ms": 13.902
+          },
+          "Firecracker": {
+            "create_ms": 68.66,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 12.09,
+            "launch_to_ping_ms": 12.72
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 69.618,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 12.774,
+            "launch_to_ping_ms": 13.577
+          },
+          "Firecracker": {
+            "create_ms": 68.868,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 9.258,
+            "launch_to_ping_ms": 9.813
+          },
+          "Sparse": {
+            "create_ms": 18.177,
+            "allocated_bytes": 27168768,
+            "minor_faults": 135,
+            "api_to_ping_ms": 11.648,
+            "launch_to_ping_ms": 13.329
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 67.119,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 12.896,
+            "launch_to_ping_ms": 13.721
+          },
+          "Sparse": {
+            "create_ms": 18.099,
+            "allocated_bytes": 27172864,
+            "minor_faults": 135,
+            "api_to_ping_ms": 8.593,
+            "launch_to_ping_ms": 9.427
+          },
+          "Dense": {
+            "create_ms": 67.164,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 13.676,
+            "launch_to_ping_ms": 14.453
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 18.068,
+            "allocated_bytes": 27168768,
+            "minor_faults": 135,
+            "api_to_ping_ms": 8.439,
+            "launch_to_ping_ms": 9.241
+          },
+          "Dense": {
+            "create_ms": 69.243,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 9.058,
+            "launch_to_ping_ms": 9.944
+          },
+          "Firecracker": {
+            "create_ms": 69.665,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 16.438,
+            "launch_to_ping_ms": 17.637
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 69.701,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 12.648,
+            "launch_to_ping_ms": 14.111
+          },
+          "Firecracker": {
+            "create_ms": 69.763,
+            "allocated_bytes": 268435456,
+            "minor_faults": 150,
+            "api_to_ping_ms": 11.665,
+            "launch_to_ping_ms": 12.28
+          },
+          "Sparse": {
+            "create_ms": 18.518,
+            "allocated_bytes": 27168768,
+            "minor_faults": 135,
+            "api_to_ping_ms": 8.523,
+            "launch_to_ping_ms": 9.352
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 67.555,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 12.377,
+            "launch_to_ping_ms": 13.005
+          },
+          "Sparse": {
+            "create_ms": 18.168,
+            "allocated_bytes": 27168768,
+            "minor_faults": 135,
+            "api_to_ping_ms": 12.59,
+            "launch_to_ping_ms": 14.002
+          },
+          "Dense": {
+            "create_ms": 69.132,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 8.512,
+            "launch_to_ping_ms": 9.35
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 18.274,
+            "allocated_bytes": 27168768,
+            "minor_faults": 135,
+            "api_to_ping_ms": 8.308,
+            "launch_to_ping_ms": 9.106
+          },
+          "Dense": {
+            "create_ms": 69.011,
+            "allocated_bytes": 268439552,
+            "minor_faults": 120,
+            "api_to_ping_ms": 8.293,
+            "launch_to_ping_ms": 9.09
+          },
+          "Firecracker": {
+            "create_ms": 69.874,
+            "allocated_bytes": 268435456,
+            "minor_faults": 149,
+            "api_to_ping_ms": 14.319,
+            "launch_to_ping_ms": 15.143
+          }
+        }
+      ]
+    }
+  },
+  "levels": [
+    {
+      "filled_mib": 0,
+      "median": {
+        "Dense": {
+          "create_ms": 63.743,
+          "allocated_bytes": 268439552.0,
+          "minor_faults": 0.0,
+          "api_to_ping_ms": 12.1985,
+          "launch_to_ping_ms": 13.6075
+        },
+        "Firecracker": {
+          "create_ms": 61.997,
+          "allocated_bytes": 268435456.0,
+          "minor_faults": 31.0,
+          "api_to_ping_ms": 13.916,
+          "launch_to_ping_ms": 15.128
+        },
+        "Sparse": {
+          "create_ms": 16.358,
+          "allocated_bytes": 27172864.0,
+          "minor_faults": 0.0,
+          "api_to_ping_ms": 12.1375,
+          "launch_to_ping_ms": 13.269
+        }
+      },
+      "samples": [
+        {
+          "Dense": {
+            "create_ms": 63.533,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 11.729,
+            "launch_to_ping_ms": 12.324
+          },
+          "Firecracker": {
+            "create_ms": 64.27,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 13.927,
+            "launch_to_ping_ms": 15.125
+          },
+          "Sparse": {
+            "create_ms": 16.26,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.176,
+            "launch_to_ping_ms": 13.591
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 64.358,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 10.734,
+            "launch_to_ping_ms": 11.342
+          },
+          "Sparse": {
+            "create_ms": 16.417,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.269,
+            "launch_to_ping_ms": 9.068
+          },
+          "Dense": {
+            "create_ms": 63.859,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 16.001,
+            "launch_to_ping_ms": 17.041
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 16.584,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.103,
+            "launch_to_ping_ms": 10.861
+          },
+          "Dense": {
+            "create_ms": 63.964,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 16.043,
+            "launch_to_ping_ms": 17.082
+          },
+          "Firecracker": {
+            "create_ms": 61.555,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 13.555,
+            "launch_to_ping_ms": 15.017
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 64.089,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.023,
+            "launch_to_ping_ms": 9.776
+          },
+          "Firecracker": {
+            "create_ms": 61.738,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 13.95,
+            "launch_to_ping_ms": 15.178
+          },
+          "Sparse": {
+            "create_ms": 16.316,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.099,
+            "launch_to_ping_ms": 13.543
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 62.099,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 13.025,
+            "launch_to_ping_ms": 13.613
+          },
+          "Sparse": {
+            "create_ms": 16.378,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.881,
+            "launch_to_ping_ms": 13.703
+          },
+          "Dense": {
+            "create_ms": 63.743,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.111,
+            "launch_to_ping_ms": 13.512
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 16.342,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 7.727,
+            "launch_to_ping_ms": 8.482
+          },
+          "Dense": {
+            "create_ms": 63.779,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.929,
+            "launch_to_ping_ms": 13.82
+          },
+          "Firecracker": {
+            "create_ms": 61.619,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 13.905,
+            "launch_to_ping_ms": 15.131
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 63.743,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 11.472,
+            "launch_to_ping_ms": 12.217
+          },
+          "Firecracker": {
+            "create_ms": 61.586,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 17.698,
+            "launch_to_ping_ms": 18.599
+          },
+          "Sparse": {
+            "create_ms": 16.368,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.265,
+            "launch_to_ping_ms": 13.643
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 61.86,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 10.501,
+            "launch_to_ping_ms": 11.091
+          },
+          "Sparse": {
+            "create_ms": 16.195,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.244,
+            "launch_to_ping_ms": 9.038
+          },
+          "Dense": {
+            "create_ms": 61.507,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.018,
+            "launch_to_ping_ms": 13.461
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 16.246,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.127,
+            "launch_to_ping_ms": 8.883
+          },
+          "Dense": {
+            "create_ms": 61.48,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.492,
+            "launch_to_ping_ms": 13.889
+          },
+          "Firecracker": {
+            "create_ms": 61.895,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 16.148,
+            "launch_to_ping_ms": 17.597
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 62.464,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 7.67,
+            "launch_to_ping_ms": 8.418
+          },
+          "Firecracker": {
+            "create_ms": 62.249,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 18.125,
+            "launch_to_ping_ms": 19.321
+          },
+          "Sparse": {
+            "create_ms": 16.575,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.191,
+            "launch_to_ping_ms": 13.613
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 63.92,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 9.005,
+            "launch_to_ping_ms": 9.644
+          },
+          "Sparse": {
+            "create_ms": 16.441,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.755,
+            "launch_to_ping_ms": 13.966
+          },
+          "Dense": {
+            "create_ms": 63.53,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.286,
+            "launch_to_ping_ms": 13.703
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 16.348,
+            "allocated_bytes": 27172864,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.258,
+            "launch_to_ping_ms": 12.995
+          },
+          "Dense": {
+            "create_ms": 63.744,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 15.267,
+            "launch_to_ping_ms": 16.638
+          },
+          "Firecracker": {
+            "create_ms": 63.881,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 13.932,
+            "launch_to_ping_ms": 15.165
+          }
+        }
+      ]
+    },
+    {
+      "filled_mib": 64,
+      "median": {
+        "Dense": {
+          "create_ms": 66.737,
+          "allocated_bytes": 268439552.0,
+          "minor_faults": 0.0,
+          "api_to_ping_ms": 10.274,
+          "launch_to_ping_ms": 11.243
+        },
+        "Firecracker": {
+          "create_ms": 65.574,
+          "allocated_bytes": 268435456.0,
+          "minor_faults": 31.0,
+          "api_to_ping_ms": 11.3765,
+          "launch_to_ping_ms": 12.01
+        },
+        "Sparse": {
+          "create_ms": 33.7295,
+          "allocated_bytes": 87453696.0,
+          "minor_faults": 0.0,
+          "api_to_ping_ms": 9.7305,
+          "launch_to_ping_ms": 10.49
+        }
+      },
+      "samples": [
+        {
+          "Dense": {
+            "create_ms": 65.824,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.252,
+            "launch_to_ping_ms": 10.037
+          },
+          "Firecracker": {
+            "create_ms": 66.799,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 10.651,
+            "launch_to_ping_ms": 11.239
+          },
+          "Sparse": {
+            "create_ms": 33.648,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 14.313,
+            "launch_to_ping_ms": 15.711
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 67.024,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 7.267,
+            "launch_to_ping_ms": 7.899
+          },
+          "Sparse": {
+            "create_ms": 33.776,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.445,
+            "launch_to_ping_ms": 11.811
+          },
+          "Dense": {
+            "create_ms": 67.024,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.909,
+            "launch_to_ping_ms": 10.492
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 33.882,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.368,
+            "launch_to_ping_ms": 9.947
+          },
+          "Dense": {
+            "create_ms": 66.664,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.212,
+            "launch_to_ping_ms": 11.58
+          },
+          "Firecracker": {
+            "create_ms": 66.854,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 11.225,
+            "launch_to_ping_ms": 11.808
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 64.492,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 6.905,
+            "launch_to_ping_ms": 7.506
+          },
+          "Firecracker": {
+            "create_ms": 66.15,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 12.447,
+            "launch_to_ping_ms": 13.663
+          },
+          "Sparse": {
+            "create_ms": 32.96,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.674,
+            "launch_to_ping_ms": 10.394
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 67.549,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 8.865,
+            "launch_to_ping_ms": 9.5
+          },
+          "Sparse": {
+            "create_ms": 33.862,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.117,
+            "launch_to_ping_ms": 10.695
+          },
+          "Dense": {
+            "create_ms": 67.106,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.865,
+            "launch_to_ping_ms": 10.564
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 33.947,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.856,
+            "launch_to_ping_ms": 9.608
+          },
+          "Dense": {
+            "create_ms": 66.925,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.391,
+            "launch_to_ping_ms": 10.195
+          },
+          "Firecracker": {
+            "create_ms": 66.862,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 19.019,
+            "launch_to_ping_ms": 20.231
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 66.896,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 13.754,
+            "launch_to_ping_ms": 14.505
+          },
+          "Firecracker": {
+            "create_ms": 64.464,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 11.312,
+            "launch_to_ping_ms": 11.983
+          },
+          "Sparse": {
+            "create_ms": 33.697,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.787,
+            "launch_to_ping_ms": 10.586
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 64.73,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 13.753,
+            "launch_to_ping_ms": 14.38
+          },
+          "Sparse": {
+            "create_ms": 33.59,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.585,
+            "launch_to_ping_ms": 10.357
+          },
+          "Dense": {
+            "create_ms": 66.64,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 12.717,
+            "launch_to_ping_ms": 13.47
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 33.762,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.136,
+            "launch_to_ping_ms": 9.87
+          },
+          "Dense": {
+            "create_ms": 66.901,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.336,
+            "launch_to_ping_ms": 11.7
+          },
+          "Firecracker": {
+            "create_ms": 64.548,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 16.368,
+            "launch_to_ping_ms": 17.567
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 64.297,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.549,
+            "launch_to_ping_ms": 11.308
+          },
+          "Firecracker": {
+            "create_ms": 64.745,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 11.335,
+            "launch_to_ping_ms": 11.966
+          },
+          "Sparse": {
+            "create_ms": 32.984,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.52,
+            "launch_to_ping_ms": 11.896
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 64.998,
+            "allocated_bytes": 268435456,
+            "minor_faults": 31,
+            "api_to_ping_ms": 11.418,
+            "launch_to_ping_ms": 12.037
+          },
+          "Sparse": {
+            "create_ms": 33.075,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.933,
+            "launch_to_ping_ms": 10.627
+          },
+          "Dense": {
+            "create_ms": 65.17,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 14.163,
+            "launch_to_ping_ms": 15.537
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 33.775,
+            "allocated_bytes": 87453696,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.251,
+            "launch_to_ping_ms": 9.007
+          },
+          "Dense": {
+            "create_ms": 66.81,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.586,
+            "launch_to_ping_ms": 11.178
+          },
+          "Firecracker": {
+            "create_ms": 64.804,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 12.407,
+            "launch_to_ping_ms": 13.612
+          }
+        }
+      ]
+    },
+    {
+      "filled_mib": 160,
+      "median": {
+        "Dense": {
+          "create_ms": 71.671,
+          "allocated_bytes": 268439552.0,
+          "minor_faults": 0.0,
+          "api_to_ping_ms": 9.958,
+          "launch_to_ping_ms": 11.082
+        },
+        "Firecracker": {
+          "create_ms": 71.786,
+          "allocated_bytes": 268435456.0,
+          "minor_faults": 29.0,
+          "api_to_ping_ms": 11.7425,
+          "launch_to_ping_ms": 12.8385
+        },
+        "Sparse": {
+          "create_ms": 62.626,
+          "allocated_bytes": 188313600.0,
+          "minor_faults": 0.0,
+          "api_to_ping_ms": 10.355,
+          "launch_to_ping_ms": 11.3145
+        }
+      },
+      "samples": [
+        {
+          "Dense": {
+            "create_ms": 71.851,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 11.606,
+            "launch_to_ping_ms": 12.229
+          },
+          "Firecracker": {
+            "create_ms": 71.939,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 10.487,
+            "launch_to_ping_ms": 11.297
+          },
+          "Sparse": {
+            "create_ms": 62.561,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 16.161,
+            "launch_to_ping_ms": 17.54
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 69.854,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 11.138,
+            "launch_to_ping_ms": 11.731
+          },
+          "Sparse": {
+            "create_ms": 62.615,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 13.853,
+            "launch_to_ping_ms": 15.242
+          },
+          "Dense": {
+            "create_ms": 71.642,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.961,
+            "launch_to_ping_ms": 11.331
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 62.95,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.643,
+            "launch_to_ping_ms": 9.404
+          },
+          "Dense": {
+            "create_ms": 71.698,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.623,
+            "launch_to_ping_ms": 10.373
+          },
+          "Firecracker": {
+            "create_ms": 69.792,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 11.385,
+            "launch_to_ping_ms": 12.591
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 71.644,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 7.238,
+            "launch_to_ping_ms": 7.993
+          },
+          "Firecracker": {
+            "create_ms": 71.025,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 14.045,
+            "launch_to_ping_ms": 14.664
+          },
+          "Sparse": {
+            "create_ms": 62.506,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.028,
+            "launch_to_ping_ms": 11.401
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 72.245,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 14.015,
+            "launch_to_ping_ms": 14.612
+          },
+          "Sparse": {
+            "create_ms": 62.296,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 17.957,
+            "launch_to_ping_ms": 19.327
+          },
+          "Dense": {
+            "create_ms": 71.144,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.955,
+            "launch_to_ping_ms": 11.334
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 62.68,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.248,
+            "launch_to_ping_ms": 9.004
+          },
+          "Dense": {
+            "create_ms": 71.272,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.191,
+            "launch_to_ping_ms": 10.952
+          },
+          "Firecracker": {
+            "create_ms": 72.084,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 12.141,
+            "launch_to_ping_ms": 13.352
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 71.713,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.669,
+            "launch_to_ping_ms": 9.429
+          },
+          "Firecracker": {
+            "create_ms": 71.837,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 11.883,
+            "launch_to_ping_ms": 13.086
+          },
+          "Sparse": {
+            "create_ms": 62.356,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.193,
+            "launch_to_ping_ms": 10.829
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 71.939,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 13.934,
+            "launch_to_ping_ms": 14.572
+          },
+          "Sparse": {
+            "create_ms": 62.817,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.852,
+            "launch_to_ping_ms": 10.656
+          },
+          "Dense": {
+            "create_ms": 71.845,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.113,
+            "launch_to_ping_ms": 11.491
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 62.637,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.61,
+            "launch_to_ping_ms": 11.366
+          },
+          "Dense": {
+            "create_ms": 71.758,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 14.127,
+            "launch_to_ping_ms": 15.502
+          },
+          "Firecracker": {
+            "create_ms": 72.508,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 11.462,
+            "launch_to_ping_ms": 12.082
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 72.061,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.616,
+            "launch_to_ping_ms": 10.389
+          },
+          "Firecracker": {
+            "create_ms": 71.735,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 15.877,
+            "launch_to_ping_ms": 17.074
+          },
+          "Sparse": {
+            "create_ms": 62.69,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.517,
+            "launch_to_ping_ms": 11.263
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 69.866,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 8.722,
+            "launch_to_ping_ms": 9.315
+          },
+          "Sparse": {
+            "create_ms": 62.662,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.187,
+            "launch_to_ping_ms": 10.938
+          },
+          "Dense": {
+            "create_ms": 71.594,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 6.9,
+            "launch_to_ping_ms": 7.482
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 60.825,
+            "allocated_bytes": 188313600,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.611,
+            "launch_to_ping_ms": 11.367
+          },
+          "Dense": {
+            "create_ms": 69.384,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.635,
+            "launch_to_ping_ms": 11.212
+          },
+          "Firecracker": {
+            "create_ms": 69.781,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 11.602,
+            "launch_to_ping_ms": 12.225
+          }
+        }
+      ]
+    },
+    {
+      "filled_mib": 208,
+      "median": {
+        "Dense": {
+          "create_ms": 74.0185,
+          "allocated_bytes": 268439552.0,
+          "minor_faults": 0.0,
+          "api_to_ping_ms": 11.617,
+          "launch_to_ping_ms": 12.3705
+        },
+        "Firecracker": {
+          "create_ms": 74.4875,
+          "allocated_bytes": 268435456.0,
+          "minor_faults": 29.0,
+          "api_to_ping_ms": 10.264,
+          "launch_to_ping_ms": 10.877
+        },
+        "Sparse": {
+          "create_ms": 76.9655,
+          "allocated_bytes": 238743552.0,
+          "minor_faults": 0.0,
+          "api_to_ping_ms": 9.779,
+          "launch_to_ping_ms": 10.5775
+        }
+      },
+      "samples": [
+        {
+          "Dense": {
+            "create_ms": 73.571,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.726,
+            "launch_to_ping_ms": 11.368
+          },
+          "Firecracker": {
+            "create_ms": 74.427,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 15.485,
+            "launch_to_ping_ms": 16.681
+          },
+          "Sparse": {
+            "create_ms": 77.071,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 11.392,
+            "launch_to_ping_ms": 12.161
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 74.612,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 7.673,
+            "launch_to_ping_ms": 8.27
+          },
+          "Sparse": {
+            "create_ms": 77.013,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 16.526,
+            "launch_to_ping_ms": 17.877
+          },
+          "Dense": {
+            "create_ms": 74.231,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.366,
+            "launch_to_ping_ms": 10.068
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 76.988,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.396,
+            "launch_to_ping_ms": 11.147
+          },
+          "Dense": {
+            "create_ms": 74.092,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.439,
+            "launch_to_ping_ms": 11.247
+          },
+          "Firecracker": {
+            "create_ms": 74.067,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 15.524,
+            "launch_to_ping_ms": 16.732
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 74.062,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 11.371,
+            "launch_to_ping_ms": 12.129
+          },
+          "Firecracker": {
+            "create_ms": 74.314,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 9.167,
+            "launch_to_ping_ms": 9.785
+          },
+          "Sparse": {
+            "create_ms": 76.943,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 11.528,
+            "launch_to_ping_ms": 12.117
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 74.994,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 10.93,
+            "launch_to_ping_ms": 11.52
+          },
+          "Sparse": {
+            "create_ms": 74.83,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.809,
+            "launch_to_ping_ms": 10.658
+          },
+          "Dense": {
+            "create_ms": 71.411,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 10.091,
+            "launch_to_ping_ms": 11.224
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 75.029,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.598,
+            "launch_to_ping_ms": 9.21
+          },
+          "Dense": {
+            "create_ms": 71.878,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 13.996,
+            "launch_to_ping_ms": 15.378
+          },
+          "Firecracker": {
+            "create_ms": 74.343,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 18.242,
+            "launch_to_ping_ms": 19.445
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 72.077,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 11.726,
+            "launch_to_ping_ms": 12.481
+          },
+          "Firecracker": {
+            "create_ms": 74.525,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 8.747,
+            "launch_to_ping_ms": 9.348
+          },
+          "Sparse": {
+            "create_ms": 74.745,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 8.412,
+            "launch_to_ping_ms": 9.453
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 74.45,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 9.104,
+            "launch_to_ping_ms": 9.735
+          },
+          "Sparse": {
+            "create_ms": 76.71,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 7.906,
+            "launch_to_ping_ms": 8.697
+          },
+          "Dense": {
+            "create_ms": 74.279,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 16.708,
+            "launch_to_ping_ms": 18.087
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 77.279,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.749,
+            "launch_to_ping_ms": 10.497
+          },
+          "Dense": {
+            "create_ms": 74.275,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 13.807,
+            "launch_to_ping_ms": 15.193
+          },
+          "Firecracker": {
+            "create_ms": 74.262,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 12.97,
+            "launch_to_ping_ms": 13.553
+          }
+        },
+        {
+          "Dense": {
+            "create_ms": 74.216,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 11.508,
+            "launch_to_ping_ms": 12.26
+          },
+          "Firecracker": {
+            "create_ms": 74.679,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 9.598,
+            "launch_to_ping_ms": 10.234
+          },
+          "Sparse": {
+            "create_ms": 77.067,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 9.398,
+            "launch_to_ping_ms": 10.102
+          }
+        },
+        {
+          "Firecracker": {
+            "create_ms": 74.716,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 11.072,
+            "launch_to_ping_ms": 11.706
+          },
+          "Sparse": {
+            "create_ms": 76.905,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 13.551,
+            "launch_to_ping_ms": 14.137
+          },
+          "Dense": {
+            "create_ms": 73.86,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 13.886,
+            "launch_to_ping_ms": 15.256
+          }
+        },
+        {
+          "Sparse": {
+            "create_ms": 77.27,
+            "allocated_bytes": 238743552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 7.415,
+            "launch_to_ping_ms": 8.166
+          },
+          "Dense": {
+            "create_ms": 73.975,
+            "allocated_bytes": 268439552,
+            "minor_faults": 0,
+            "api_to_ping_ms": 13.653,
+            "launch_to_ping_ms": 15.034
+          },
+          "Firecracker": {
+            "create_ms": 74.636,
+            "allocated_bytes": 268435456,
+            "minor_faults": 29,
+            "api_to_ping_ms": 7.961,
+            "launch_to_ping_ms": 8.577
+          }
+        }
+      ]
+    }
+  ]
+}

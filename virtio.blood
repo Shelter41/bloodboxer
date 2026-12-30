@@ -17,10 +17,12 @@ priv fn in_ram(addr: u64, size: u64) -> bool {
     addr < LINUX_RAM && size <= LINUX_RAM - addr
 }
 
+priv type RingSize = u32 where self > 0 && self <= RING_MAX && (self & (self - 1)) == 0
+
 priv fn valid_ring(q: Ring) -> bool {
+    if RingSize.check(q.count) is .None { return false }
     let n = q.count.to_u64()
-    n > 0 && n <= RING_MAX.to_u64() && (n & (n - 1)) == 0
-        && q.desc % 16 == 0 && q.avail % 2 == 0 && q.used % 4 == 0
+    q.desc % 16 == 0 && q.avail % 2 == 0 && q.used % 4 == 0
         && in_ram(q.desc, 16 * n) && in_ram(q.avail, 6 + 2 * n) && in_ram(q.used, 6 + 8 * n)
         && (q.desc + 16 * n <= q.avail || q.avail + 6 + 2 * n <= q.desc)
         && (q.avail + 6 + 2 * n <= q.used || q.used + 6 + 8 * n <= q.avail)
@@ -28,12 +30,12 @@ priv fn valid_ring(q: Ring) -> bool {
 }
 
 priv struct Transport {
-    rings: Vec<Ring>, selected: u32, dev_sel: u32, driver_sel: u32,
+    rings: [Ring; 3], count: u64, selected: u32, dev_sel: u32, driver_sel: u32,
     modern: bool, status: u32, irq: bool, changed: bool, features: u32,
 }
 
-priv fn transport(count: u64, features: u32) -> Transport {
-    Transport { rings: Vec.filled<Ring>(count, empty_ring()), selected: 0,
+priv fn transport(count: u64, features: u32) -> Transport requires count >= 1 && count <= 3 {
+    Transport { rings: [empty_ring(); 3], count, selected: 0,
         dev_sel: 0, driver_sel: 0, modern: false, status: 0, irq: false,
         changed: false, features }
 }
@@ -42,11 +44,11 @@ priv fn read_mmio(v: Transport, reg: u64) -> u32 {
     match reg {
         0 => 0x74726976,
         4 => 2,
-        8 => if v.rings.len() == 1 { 2 } else { 19 },
+        8 => if v.count == 1 { 2 } else if v.count == 2 { 1 } else { 19 },
         12 => 0x42425852,
         0x10 => if v.dev_sel == 1 { 1 } else if v.dev_sel == 0 { v.features } else { 0 }, // VERSION_1
-        0x34 => if v.selected.to_u64() < v.rings.len() { RING_MAX } else { 0 },
-        0x44 => if v.selected.to_u64() < v.rings.len() && v.rings[v.selected.to_u64()].ready { 1 } else { 0 },
+        0x34 => if v.selected.to_u64() < v.count { RING_MAX } else { 0 },
+        0x44 => if v.selected.to_u64() < v.count && v.rings[v.selected.to_u64()].ready { 1 } else { 0 },
         0x60 => (if v.irq { 1u32 } else { 0u32 }) | (if v.changed { 2u32 } else { 0u32 }),
         0x70 => v.status,
         0xb0 => 0xffffffff,
@@ -70,7 +72,7 @@ priv fn write_mmio(mut v: Transport, reg: u64, value: u32) -> bool {
     }
     if reg == 0x70 {
         if value == 0 {
-            v = transport(v.rings.len(), v.features)
+            v = transport(v.count, v.features)
             return true
         }
         if (value & 8) != 0 && !v.modern { return false }
@@ -78,8 +80,8 @@ priv fn write_mmio(mut v: Transport, reg: u64, value: u32) -> bool {
         v.status = value
         return true
     }
-    if reg == 0x50 { return value.to_u64() < v.rings.len() && v.rings[value.to_u64()].ready }
-    if v.selected.to_u64() >= v.rings.len() { return false }
+    if reg == 0x50 { return value.to_u64() < v.count && v.rings[value.to_u64()].ready }
+    if v.selected.to_u64() >= v.count { return false }
     let i = v.selected.to_u64()
     let q = v.rings[i]
     if reg == 0x44 && value == 0 {
@@ -105,27 +107,73 @@ priv fn write_mmio(mut v: Transport, reg: u64, value: u32) -> bool {
     true
 }
 
-// An empty ring returns -1. Reject a producer that has lapped the device.
-priv fn head(ram: u64, q: Ring) -> i32 needs { Kvm } {
-    let word = Vec.filled<u8>(2, 0)
-    if Kvm.fetch(ram, LINUX_RAM, q.avail + 2, mut word) < 0 { return -2 }
+// A malformed producer must stop the device. An idle queue is normal.
+@derive(Copy)
+priv enum Head { Empty, Invalid, Next(u32) }
+
+priv fn head(q: Ring) -> Head needs { GuestMemory } {
+    let word: [u8; 2] = [0; 2]
+    if !GuestMemory.read(q.avail + 2, mut word) { return .Invalid }
     let n = std.bytes.load_u16_le(word, 0).wrapping_sub(q.cursor)
-    if n == 0 { return -1 }
-    if n.to_u32() > q.count { return -2 }
+    if n == 0 { return .Empty }
+    if n.to_u32() > q.count { return .Invalid }
     let slot = q.cursor.to_u64() % q.count.to_u64()
-    if Kvm.fetch(ram, LINUX_RAM, q.avail + 4 + 2 * slot, mut word) < 0 { return -2 }
-    let index = std.bytes.load_u16_le(word, 0)
-    if index.to_u32() >= q.count { return -2 }
-    index.to_i32()
+    if !GuestMemory.read(q.avail + 4 + 2 * slot, mut word) { return .Invalid }
+    let index = std.bytes.load_u16_le(word, 0).to_u32()
+    if index >= q.count { return .Invalid }
+    .Next(index)
 }
 
-priv fn complete(ram: u64, mut q: Ring, index: u32, length: u32) -> bool needs { Kvm } {
+priv fn complete(mut q: Ring, index: u32, length: u32) -> bool needs { GuestMemory } {
     let slot = q.cursor.to_u64() % q.count.to_u64()
-    let elem = Vec.filled<u8>(8, 0)
-    elem.put_u32_le(0, index)
-    elem.put_u32_le(4, length)
-    if Kvm.load(ram, LINUX_RAM, q.used + 4 + 8 * slot, elem) < 0 { return false }
-    q.cursor = q.cursor.wrapping_add(1)
-    elem.put_u16_le(0, q.cursor)
-    Kvm.load(ram, LINUX_RAM, q.used + 2, elem[0..2]) == 0
+    let elem: [u8; 8] = [0; 8]
+    std.bytes.store_u32_le_slice(mut elem, 0, index)
+    std.bytes.store_u32_le_slice(mut elem, 4, length)
+    if !GuestMemory.write(q.used + 4 + 8 * slot, elem) { return false }
+    let next = q.cursor.wrapping_add(1)
+    std.bytes.store_u16_le_slice(mut elem, 0, next)
+    if !GuestMemory.write(q.used + 2, elem[0..2]) { return false }
+    q.cursor = next
+    true
+}
+
+// Both block and packet queues use the same little-endian split descriptor.
+@derive(Copy)
+priv struct Descriptor { addr: u64, length: u64, flags: u16, next: u32 }
+
+priv fn descriptor(q: Ring, index: u32) -> Option<Descriptor> needs { GuestMemory } {
+    let raw: [u8; 16] = [0; 16]
+    if index >= q.count || !GuestMemory.read(q.desc + 16 * index.to_u64(), mut raw) { return .None }
+    let addr = std.bytes.load_u64_le(raw, 0)
+    let length = std.bytes.load_u32_le(raw, 8).to_u64()
+    let flags = std.bytes.load_u16_le(raw, 12)
+    if !in_ram(addr, length) || flags > 3 { return .None }
+    .Some(Descriptor { addr, length, flags, next: std.bytes.load_u16_le(raw, 14).to_u32() })
+}
+
+// Gather TX or scatter RX. Linux can split a packet between the header
+// and a separate payload descriptor. Bound chain traversal even on cycles.
+priv fn transfer(q: Ring, first: u32, mut packet: [u8], out: u64) -> u64 needs { GuestMemory } {
+    if out > packet.len { return 0 }
+    let index = first
+    let pos: u64 = 0
+    for _ in 0..q.count.to_u64() {
+        let .Some(dsc) = descriptor(q, index) else { return 0 }
+        let addr = dsc.addr
+        let len = dsc.length
+        let flags = dsc.flags
+        if ((flags & 2) != 0) != (out != 0) { return 0 }
+        if out != 0 {
+            let n = if len < out - pos { len } else { out - pos }
+            if !GuestMemory.write(addr, packet[pos..pos + n]) { return 0 }
+            pos += n
+        } else {
+            if len > packet.len - pos { return 0 }
+            if !GuestMemory.read(addr, mut packet[pos..pos + len]) { return 0 }
+            pos += len
+        }
+        if (flags & 1) == 0 { return pos }
+        index = dsc.next
+    }
+    0
 }

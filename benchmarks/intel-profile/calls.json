@@ -1,0 +1,1694 @@
+{
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0,115200 reboot=k panic=-1 pci=off acpi=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd loglevel=1 initcall_debug log_buf_len=1M -- initcalls",
+  "sha256": {
+    "bloodboxer": "2e44dc92a908608df20540d3b9696bcd34296a2b7a498803415f29d69c1b97d5",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "initramfs": "fa45415a789f5520a81dc5b8152fe6eae2d6c0ec39b5b8f997fc74ffb0f21c7e"
+  },
+  "process_to_init_ms": {
+    "bloodboxer": [
+      100.239,
+      112.6,
+      113.222
+    ],
+    "firecracker": [
+      98.739,
+      98.751,
+      102.108
+    ],
+    "bloodboxer_thp": [
+      78.939,
+      98.838,
+      91.288
+    ],
+    "firecracker_thp": [
+      67.828,
+      68.203,
+      67.772
+    ]
+  },
+  "profiles": {
+    "bloodboxer": [
+      {
+        "at_marker": {
+          "VmHWM": 53828,
+          "Threads": 2,
+          "Rss": 53828,
+          "Pss": 52451,
+          "Pss_Anon": 52132,
+          "AnonHugePages": 0,
+          "guest_ticks": 7,
+          "host_ticks": 2
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.306,
+            0.41
+          ],
+          "ksys_pread64": [
+            0.412,
+            0.414,
+            0.965,
+            0.967,
+            1.039,
+            1.388,
+            8.731,
+            9.315,
+            9.371
+          ],
+          "kvm_arch_init_vm": [
+            0.666
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.752,
+            10.382,
+            10.405
+          ],
+          "kvm_arch_vcpu_create": [
+            10.357
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            10.517
+          ],
+          "kvm_entry": [
+            10.579
+          ]
+        },
+        "launch_to_entry_ms": 10.579,
+        "entry_to_init_ms": 89.66,
+        "console_bytes": 98,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "init_hw_perf_events",
+            4000
+          ],
+          [
+            "iomap_init",
+            127
+          ],
+          [
+            "chr_dev_init",
+            1247
+          ],
+          [
+            "inet_init",
+            449
+          ],
+          [
+            "init_sunrpc",
+            241
+          ],
+          [
+            "kswapd_init",
+            1711
+          ],
+          [
+            "slab_sysfs_init",
+            1446
+          ],
+          [
+            "ext4_init_fs",
+            191
+          ],
+          [
+            "init_nfs_fs",
+            434
+          ],
+          [
+            "init_xfs_fs",
+            341
+          ],
+          [
+            "jent_mod_init",
+            12423
+          ],
+          [
+            "serial8250_init",
+            268
+          ],
+          [
+            "cacheinfo_sysfs_init",
+            377
+          ],
+          [
+            "loop_init",
+            6274
+          ],
+          [
+            "iscsi_transport_init",
+            521
+          ],
+          [
+            "i8042_init",
+            262
+          ],
+          [
+            "ptp_kvm_init",
+            369
+          ],
+          [
+            "inet6_init",
+            938
+          ],
+          [
+            "load_umh",
+            1095
+          ],
+          [
+            "load",
+            120
+          ],
+          [
+            "init_zswap",
+            128
+          ],
+          [
+            "crypto_algapi_init",
+            869
+          ]
+        ]
+      },
+      {
+        "at_marker": {
+          "VmHWM": 53816,
+          "Threads": 2,
+          "Rss": 53816,
+          "Pss": 52428,
+          "Pss_Anon": 52108,
+          "AnonHugePages": 0,
+          "guest_ticks": 7,
+          "host_ticks": 2
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.293,
+            0.36
+          ],
+          "ksys_pread64": [
+            0.362,
+            0.364,
+            1.251,
+            1.253,
+            1.334,
+            1.675,
+            8.601,
+            9.079,
+            9.177
+          ],
+          "kvm_arch_init_vm": [
+            0.624
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.712,
+            10.135,
+            12.98
+          ],
+          "kvm_arch_vcpu_create": [
+            10.111
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            13.162
+          ],
+          "kvm_entry": [
+            13.251
+          ]
+        },
+        "launch_to_entry_ms": 13.251,
+        "entry_to_init_ms": 99.349,
+        "console_bytes": 98,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "init_hw_perf_events",
+            8000
+          ],
+          [
+            "param_sysfs_init",
+            4000
+          ],
+          [
+            "iomap_init",
+            126
+          ],
+          [
+            "chr_dev_init",
+            1189
+          ],
+          [
+            "inet_init",
+            456
+          ],
+          [
+            "init_sunrpc",
+            253
+          ],
+          [
+            "kswapd_init",
+            1711
+          ],
+          [
+            "slab_sysfs_init",
+            1581
+          ],
+          [
+            "ext4_init_fs",
+            188
+          ],
+          [
+            "init_nfs_fs",
+            460
+          ],
+          [
+            "init_xfs_fs",
+            423
+          ],
+          [
+            "jent_mod_init",
+            12541
+          ],
+          [
+            "serial8250_init",
+            268
+          ],
+          [
+            "cacheinfo_sysfs_init",
+            372
+          ],
+          [
+            "loop_init",
+            6124
+          ],
+          [
+            "iscsi_transport_init",
+            542
+          ],
+          [
+            "i8042_init",
+            263
+          ],
+          [
+            "ptp_kvm_init",
+            365
+          ],
+          [
+            "inet6_init",
+            1002
+          ],
+          [
+            "load_umh",
+            1008
+          ],
+          [
+            "load",
+            107
+          ],
+          [
+            "init_zswap",
+            124
+          ],
+          [
+            "crypto_algapi_init",
+            857
+          ]
+        ]
+      },
+      {
+        "at_marker": {
+          "VmHWM": 54248,
+          "Threads": 2,
+          "Rss": 54248,
+          "Pss": 52847,
+          "Pss_Anon": 52528,
+          "AnonHugePages": 0,
+          "guest_ticks": 6,
+          "host_ticks": 3
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.304,
+            0.402
+          ],
+          "ksys_pread64": [
+            0.404,
+            0.407,
+            1.222,
+            1.223,
+            1.291,
+            1.632,
+            8.754,
+            9.321,
+            9.377
+          ],
+          "kvm_arch_init_vm": [
+            0.657
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.758,
+            10.345,
+            13.125
+          ],
+          "kvm_arch_vcpu_create": [
+            10.32
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            13.348
+          ],
+          "kvm_entry": [
+            13.446
+          ]
+        },
+        "launch_to_entry_ms": 13.446,
+        "entry_to_init_ms": 99.776,
+        "console_bytes": 98,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "init_hw_perf_events",
+            8000
+          ],
+          [
+            "ksm_init",
+            4000
+          ],
+          [
+            "iomap_init",
+            213
+          ],
+          [
+            "chr_dev_init",
+            1999
+          ],
+          [
+            "inet_init",
+            657
+          ],
+          [
+            "init_sunrpc",
+            342
+          ],
+          [
+            "perf_event_sysfs_init",
+            129
+          ],
+          [
+            "kswapd_init",
+            2371
+          ],
+          [
+            "slab_sysfs_init",
+            2025
+          ],
+          [
+            "ext4_init_fs",
+            234
+          ],
+          [
+            "init_nfs_fs",
+            612
+          ],
+          [
+            "init_xfs_fs",
+            456
+          ],
+          [
+            "jent_mod_init",
+            13675
+          ],
+          [
+            "pty_init",
+            198
+          ],
+          [
+            "serial8250_init",
+            344
+          ],
+          [
+            "cacheinfo_sysfs_init",
+            380
+          ],
+          [
+            "loop_init",
+            6165
+          ],
+          [
+            "iscsi_transport_init",
+            377
+          ],
+          [
+            "i8042_init",
+            257
+          ],
+          [
+            "ptp_kvm_init",
+            334
+          ],
+          [
+            "inet6_init",
+            913
+          ],
+          [
+            "load_umh",
+            1084
+          ],
+          [
+            "load",
+            139
+          ],
+          [
+            "init_zswap",
+            195
+          ],
+          [
+            "crypto_algapi_init",
+            1040
+          ]
+        ]
+      }
+    ],
+    "firecracker": [
+      {
+        "at_marker": {
+          "VmHWM": 54804,
+          "Threads": 3,
+          "Rss": 54804,
+          "Pss": 54792,
+          "Pss_Anon": 52104,
+          "AnonHugePages": 0,
+          "guest_ticks": 6,
+          "host_ticks": 3
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.289,
+            0.564,
+            0.628,
+            0.63,
+            5.311,
+            5.314,
+            5.315,
+            5.316,
+            5.317,
+            5.318,
+            5.323,
+            12.164,
+            12.63,
+            12.685,
+            13.673,
+            13.674,
+            13.675,
+            13.677,
+            13.677,
+            13.679,
+            13.686,
+            14.474,
+            14.611,
+            14.621
+          ],
+          "kvm_arch_init_vm": [
+            0.754
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.888,
+            1.141,
+            5.153
+          ],
+          "kvm_arch_vcpu_create": [
+            1.114
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            14.548
+          ],
+          "kvm_entry": [
+            14.67
+          ]
+        },
+        "launch_to_entry_ms": 14.67,
+        "entry_to_init_ms": 84.069,
+        "console_bytes": 938,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "param_sysfs_init",
+            4000
+          ],
+          [
+            "iomap_init",
+            114
+          ],
+          [
+            "chr_dev_init",
+            1118
+          ],
+          [
+            "inet_init",
+            450
+          ],
+          [
+            "init_sunrpc",
+            291
+          ],
+          [
+            "kswapd_init",
+            1631
+          ],
+          [
+            "slab_sysfs_init",
+            1480
+          ],
+          [
+            "ext4_init_fs",
+            195
+          ],
+          [
+            "init_nfs_fs",
+            386
+          ],
+          [
+            "init_xfs_fs",
+            377
+          ],
+          [
+            "jent_mod_init",
+            13004
+          ],
+          [
+            "serial8250_init",
+            299
+          ],
+          [
+            "cacheinfo_sysfs_init",
+            352
+          ],
+          [
+            "loop_init",
+            6001
+          ],
+          [
+            "iscsi_transport_init",
+            558
+          ],
+          [
+            "i8042_init",
+            279
+          ],
+          [
+            "ptp_kvm_init",
+            361
+          ],
+          [
+            "inet6_init",
+            889
+          ],
+          [
+            "load_umh",
+            1016
+          ],
+          [
+            "load",
+            121
+          ],
+          [
+            "init_zswap",
+            118
+          ],
+          [
+            "crypto_algapi_init",
+            786
+          ]
+        ]
+      },
+      {
+        "at_marker": {
+          "VmHWM": 54864,
+          "Threads": 3,
+          "Rss": 54864,
+          "Pss": 54852,
+          "Pss_Anon": 52204,
+          "AnonHugePages": 0,
+          "guest_ticks": 5,
+          "host_ticks": 3
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.294,
+            0.571,
+            0.62,
+            0.622,
+            5.452,
+            5.457,
+            5.458,
+            5.459,
+            5.46,
+            5.46,
+            5.467,
+            12.645,
+            13.173,
+            13.228,
+            14.237,
+            14.239,
+            14.24,
+            14.241,
+            14.242,
+            14.243,
+            14.252,
+            15.066,
+            15.178,
+            15.188
+          ],
+          "kvm_arch_init_vm": [
+            0.74
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.88,
+            1.253,
+            5.246
+          ],
+          "kvm_arch_vcpu_create": [
+            1.237
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            15.12
+          ],
+          "kvm_entry": [
+            15.241
+          ]
+        },
+        "launch_to_entry_ms": 15.241,
+        "entry_to_init_ms": 83.51,
+        "console_bytes": 938,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "param_sysfs_init",
+            4000
+          ],
+          [
+            "iomap_init",
+            113
+          ],
+          [
+            "chr_dev_init",
+            1124
+          ],
+          [
+            "inet_init",
+            402
+          ],
+          [
+            "init_sunrpc",
+            252
+          ],
+          [
+            "kswapd_init",
+            1694
+          ],
+          [
+            "slab_sysfs_init",
+            1477
+          ],
+          [
+            "ext4_init_fs",
+            194
+          ],
+          [
+            "init_nfs_fs",
+            383
+          ],
+          [
+            "init_xfs_fs",
+            377
+          ],
+          [
+            "jent_mod_init",
+            12683
+          ],
+          [
+            "pty_init",
+            190
+          ],
+          [
+            "serial8250_init",
+            397
+          ],
+          [
+            "cacheinfo_sysfs_init",
+            353
+          ],
+          [
+            "loop_init",
+            5748
+          ],
+          [
+            "iscsi_transport_init",
+            499
+          ],
+          [
+            "i8042_init",
+            283
+          ],
+          [
+            "ptp_kvm_init",
+            330
+          ],
+          [
+            "inet6_init",
+            933
+          ],
+          [
+            "load_umh",
+            1019
+          ],
+          [
+            "load",
+            140
+          ],
+          [
+            "init_zswap",
+            195
+          ],
+          [
+            "fscrypt_init",
+            122
+          ],
+          [
+            "crypto_algapi_init",
+            736
+          ]
+        ]
+      },
+      {
+        "at_marker": {
+          "VmHWM": 55016,
+          "Threads": 3,
+          "Rss": 55016,
+          "Pss": 55004,
+          "Pss_Anon": 52496,
+          "AnonHugePages": 0,
+          "guest_ticks": 7,
+          "host_ticks": 1
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.271,
+            0.526,
+            0.556,
+            0.558,
+            8.086,
+            8.089,
+            8.09,
+            8.091,
+            8.091,
+            8.092,
+            8.095,
+            15.125,
+            15.59,
+            15.714,
+            16.637,
+            16.639,
+            16.64,
+            16.642,
+            16.642,
+            16.644,
+            16.651,
+            17.51,
+            17.636,
+            17.647
+          ],
+          "kvm_arch_init_vm": [
+            0.686
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.809,
+            1.234,
+            5.136
+          ],
+          "kvm_arch_vcpu_create": [
+            1.208
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            17.582
+          ],
+          "kvm_entry": [
+            17.695
+          ]
+        },
+        "launch_to_entry_ms": 17.695,
+        "entry_to_init_ms": 84.413,
+        "console_bytes": 938,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "param_sysfs_init",
+            4000
+          ],
+          [
+            "iomap_init",
+            114
+          ],
+          [
+            "chr_dev_init",
+            1103
+          ],
+          [
+            "inet_init",
+            468
+          ],
+          [
+            "init_sunrpc",
+            215
+          ],
+          [
+            "kswapd_init",
+            1636
+          ],
+          [
+            "slab_sysfs_init",
+            1508
+          ],
+          [
+            "ext4_init_fs",
+            195
+          ],
+          [
+            "init_nfs_fs",
+            383
+          ],
+          [
+            "init_xfs_fs",
+            386
+          ],
+          [
+            "jent_mod_init",
+            12783
+          ],
+          [
+            "serial8250_init",
+            293
+          ],
+          [
+            "cacheinfo_sysfs_init",
+            318
+          ],
+          [
+            "loop_init",
+            5985
+          ],
+          [
+            "sysgenid_init",
+            169
+          ],
+          [
+            "iscsi_transport_init",
+            551
+          ],
+          [
+            "i8042_init",
+            281
+          ],
+          [
+            "ptp_kvm_init",
+            323
+          ],
+          [
+            "inet6_init",
+            892
+          ],
+          [
+            "load_umh",
+            1053
+          ],
+          [
+            "load",
+            141
+          ],
+          [
+            "init_zswap",
+            170
+          ],
+          [
+            "crypto_algapi_init",
+            970
+          ]
+        ]
+      }
+    ],
+    "bloodboxer_thp": [
+      {
+        "at_marker": {
+          "VmHWM": 61300,
+          "Threads": 2,
+          "Rss": 61300,
+          "Pss": 59893,
+          "Pss_Anon": 59580,
+          "AnonHugePages": 59392,
+          "guest_ticks": 4,
+          "host_ticks": 1
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.293,
+            0.359
+          ],
+          "ksys_pread64": [
+            0.361,
+            0.363,
+            0.914,
+            0.916,
+            1.039,
+            1.195,
+            3.645,
+            3.834,
+            3.849
+          ],
+          "kvm_arch_init_vm": [
+            0.628
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.715,
+            4.195,
+            9.125
+          ],
+          "kvm_arch_vcpu_create": [
+            4.168
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            9.319
+          ],
+          "kvm_entry": [
+            9.392
+          ]
+        },
+        "launch_to_entry_ms": 9.392,
+        "entry_to_init_ms": 69.547,
+        "console_bytes": 98,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "init_hw_perf_events",
+            8000
+          ],
+          [
+            "ksm_init",
+            4000
+          ],
+          [
+            "chr_dev_init",
+            726
+          ],
+          [
+            "inet_init",
+            169
+          ],
+          [
+            "kswapd_init",
+            413
+          ],
+          [
+            "slab_sysfs_init",
+            1085
+          ],
+          [
+            "ext4_init_fs",
+            133
+          ],
+          [
+            "init_nfs_fs",
+            273
+          ],
+          [
+            "init_xfs_fs",
+            280
+          ],
+          [
+            "jent_mod_init",
+            12744
+          ],
+          [
+            "serial8250_init",
+            227
+          ],
+          [
+            "loop_init",
+            1207
+          ],
+          [
+            "iscsi_transport_init",
+            666
+          ],
+          [
+            "i8042_init",
+            213
+          ],
+          [
+            "inet6_init",
+            694
+          ],
+          [
+            "load_umh",
+            595
+          ],
+          [
+            "init_zswap",
+            111
+          ],
+          [
+            "crypto_algapi_init",
+            599
+          ]
+        ]
+      },
+      {
+        "at_marker": {
+          "VmHWM": 61404,
+          "Threads": 2,
+          "Rss": 61404,
+          "Pss": 59907,
+          "Pss_Anon": 59580,
+          "AnonHugePages": 59392,
+          "guest_ticks": 5,
+          "host_ticks": 1
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.292,
+            0.387
+          ],
+          "ksys_pread64": [
+            0.389,
+            0.391,
+            1.066,
+            1.068,
+            1.199,
+            1.354,
+            3.787,
+            4.028,
+            4.044
+          ],
+          "kvm_arch_init_vm": [
+            0.653
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.741,
+            4.384,
+            9.163
+          ],
+          "kvm_arch_vcpu_create": [
+            4.358
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            21.282
+          ],
+          "kvm_entry": [
+            21.355
+          ]
+        },
+        "launch_to_entry_ms": 21.355,
+        "entry_to_init_ms": 77.483,
+        "console_bytes": 98,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "init_hw_perf_events",
+            8000
+          ],
+          [
+            "watchdog_init",
+            4000
+          ],
+          [
+            "chr_dev_init",
+            707
+          ],
+          [
+            "inet_init",
+            162
+          ],
+          [
+            "kswapd_init",
+            386
+          ],
+          [
+            "slab_sysfs_init",
+            1037
+          ],
+          [
+            "ext4_init_fs",
+            129
+          ],
+          [
+            "init_nfs_fs",
+            264
+          ],
+          [
+            "init_xfs_fs",
+            347
+          ],
+          [
+            "jent_mod_init",
+            12867
+          ],
+          [
+            "serial8250_init",
+            228
+          ],
+          [
+            "loop_init",
+            1195
+          ],
+          [
+            "iscsi_transport_init",
+            667
+          ],
+          [
+            "i8042_init",
+            211
+          ],
+          [
+            "inet6_init",
+            736
+          ],
+          [
+            "load_umh",
+            462
+          ],
+          [
+            "load",
+            130
+          ],
+          [
+            "init_zswap",
+            108
+          ],
+          [
+            "crypto_algapi_init",
+            596
+          ]
+        ]
+      },
+      {
+        "at_marker": {
+          "VmHWM": 61304,
+          "Threads": 2,
+          "Rss": 61304,
+          "Pss": 59901,
+          "Pss_Anon": 59580,
+          "AnonHugePages": 59392,
+          "guest_ticks": 5,
+          "host_ticks": 0
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.292,
+            0.36
+          ],
+          "ksys_pread64": [
+            0.362,
+            0.365,
+            3.966,
+            3.968,
+            4.078,
+            4.232,
+            6.715,
+            6.957,
+            6.972
+          ],
+          "kvm_arch_init_vm": [
+            0.628
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.716,
+            7.317,
+            13.171
+          ],
+          "kvm_arch_vcpu_create": [
+            7.293
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            16.079
+          ],
+          "kvm_entry": [
+            16.172
+          ]
+        },
+        "launch_to_entry_ms": 16.172,
+        "entry_to_init_ms": 75.116,
+        "console_bytes": 98,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "init_hw_perf_events",
+            8000
+          ],
+          [
+            "chr_dev_init",
+            729
+          ],
+          [
+            "inet_init",
+            168
+          ],
+          [
+            "kswapd_init",
+            457
+          ],
+          [
+            "slab_sysfs_init",
+            1075
+          ],
+          [
+            "ext4_init_fs",
+            133
+          ],
+          [
+            "init_nfs_fs",
+            283
+          ],
+          [
+            "init_xfs_fs",
+            274
+          ],
+          [
+            "jent_mod_init",
+            12899
+          ],
+          [
+            "serial8250_init",
+            228
+          ],
+          [
+            "loop_init",
+            1218
+          ],
+          [
+            "iscsi_transport_init",
+            667
+          ],
+          [
+            "i8042_init",
+            211
+          ],
+          [
+            "inet6_init",
+            765
+          ],
+          [
+            "load_umh",
+            541
+          ],
+          [
+            "init_zswap",
+            110
+          ],
+          [
+            "crypto_algapi_init",
+            599
+          ]
+        ]
+      }
+    ],
+    "firecracker_thp": [
+      {
+        "at_marker": {
+          "VmHWM": 62260,
+          "Threads": 3,
+          "Rss": 62260,
+          "Pss": 62248,
+          "Pss_Anon": 59660,
+          "AnonHugePages": 59392,
+          "guest_ticks": 5,
+          "host_ticks": 0
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.282,
+            0.554,
+            0.612,
+            0.614,
+            7.942,
+            7.944,
+            7.945,
+            7.946,
+            7.947,
+            7.948,
+            7.953,
+            10.461,
+            10.652,
+            10.667,
+            10.988,
+            10.99,
+            10.991,
+            10.993,
+            10.993,
+            10.995,
+            11.003,
+            11.699,
+            11.743,
+            11.755
+          ],
+          "kvm_arch_init_vm": [
+            0.737
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.87,
+            1.054,
+            5.07
+          ],
+          "kvm_arch_vcpu_create": [
+            1.023
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            11.743
+          ],
+          "kvm_entry": [
+            11.85
+          ]
+        },
+        "launch_to_entry_ms": 11.85,
+        "entry_to_init_ms": 55.978,
+        "console_bytes": 938,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "chr_dev_init",
+            743
+          ],
+          [
+            "inet_init",
+            153
+          ],
+          [
+            "slab_sysfs_init",
+            933
+          ],
+          [
+            "ext4_init_fs",
+            126
+          ],
+          [
+            "init_nfs_fs",
+            501
+          ],
+          [
+            "init_xfs_fs",
+            403
+          ],
+          [
+            "jent_mod_init",
+            12865
+          ],
+          [
+            "serial8250_init",
+            284
+          ],
+          [
+            "loop_init",
+            1090
+          ],
+          [
+            "iscsi_transport_init",
+            626
+          ],
+          [
+            "i8042_init",
+            241
+          ],
+          [
+            "inet6_init",
+            692
+          ],
+          [
+            "load_umh",
+            512
+          ],
+          [
+            "init_zswap",
+            183
+          ],
+          [
+            "crypto_algapi_init",
+            562
+          ]
+        ]
+      },
+      {
+        "at_marker": {
+          "VmHWM": 62268,
+          "Threads": 3,
+          "Rss": 62268,
+          "Pss": 62256,
+          "Pss_Anon": 59656,
+          "AnonHugePages": 59392,
+          "guest_ticks": 5,
+          "host_ticks": 0
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.292,
+            0.563,
+            0.619,
+            0.621,
+            8.17,
+            8.174,
+            8.175,
+            8.176,
+            8.177,
+            8.177,
+            8.183,
+            10.698,
+            10.889,
+            10.905,
+            11.213,
+            11.214,
+            11.216,
+            11.217,
+            11.218,
+            11.219,
+            11.227,
+            11.903,
+            11.943,
+            12.015
+          ],
+          "kvm_arch_init_vm": [
+            0.736
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.874,
+            1.275,
+            5.224
+          ],
+          "kvm_arch_vcpu_create": [
+            1.259
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            11.938
+          ],
+          "kvm_entry": [
+            12.047
+          ]
+        },
+        "launch_to_entry_ms": 12.047,
+        "entry_to_init_ms": 56.156,
+        "console_bytes": 938,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "chr_dev_init",
+            686
+          ],
+          [
+            "inet_init",
+            156
+          ],
+          [
+            "slab_sysfs_init",
+            974
+          ],
+          [
+            "ext4_init_fs",
+            126
+          ],
+          [
+            "init_nfs_fs",
+            500
+          ],
+          [
+            "init_xfs_fs",
+            403
+          ],
+          [
+            "jent_mod_init",
+            12907
+          ],
+          [
+            "serial8250_init",
+            277
+          ],
+          [
+            "loop_init",
+            1126
+          ],
+          [
+            "iscsi_transport_init",
+            686
+          ],
+          [
+            "i8042_init",
+            241
+          ],
+          [
+            "inet6_init",
+            624
+          ],
+          [
+            "load_umh",
+            511
+          ],
+          [
+            "init_zswap",
+            181
+          ],
+          [
+            "crypto_algapi_init",
+            581
+          ]
+        ]
+      },
+      {
+        "at_marker": {
+          "VmHWM": 62328,
+          "Threads": 3,
+          "Rss": 62328,
+          "Pss": 62316,
+          "Pss_Anon": 59656,
+          "AnonHugePages": 59392,
+          "guest_ticks": 5,
+          "host_ticks": 0
+        },
+        "events_ms": {
+          "ksys_read": [
+            0.286,
+            0.539,
+            0.573,
+            0.575,
+            7.938,
+            7.941,
+            7.942,
+            7.942,
+            7.943,
+            7.944,
+            7.949,
+            10.447,
+            10.645,
+            10.661,
+            10.972,
+            10.974,
+            10.975,
+            10.977,
+            10.977,
+            10.979,
+            10.987,
+            11.653,
+            11.733
+          ],
+          "kvm_arch_init_vm": [
+            0.69
+          ],
+          "kvm_arch_prepare_memory_region": [
+            0.809,
+            1.15,
+            5.057
+          ],
+          "kvm_arch_vcpu_create": [
+            1.134
+          ],
+          "kvm_arch_vcpu_ioctl_run": [
+            11.692
+          ],
+          "kvm_entry": [
+            11.845
+          ]
+        },
+        "launch_to_entry_ms": 11.845,
+        "entry_to_init_ms": 55.927,
+        "console_bytes": 938,
+        "initcalls_seen": 562,
+        "initcalls_ge_100us": [
+          [
+            "chr_dev_init",
+            728
+          ],
+          [
+            "inet_init",
+            152
+          ],
+          [
+            "slab_sysfs_init",
+            937
+          ],
+          [
+            "ext4_init_fs",
+            126
+          ],
+          [
+            "init_nfs_fs",
+            504
+          ],
+          [
+            "init_xfs_fs",
+            404
+          ],
+          [
+            "jent_mod_init",
+            12865
+          ],
+          [
+            "serial8250_init",
+            285
+          ],
+          [
+            "loop_init",
+            1071
+          ],
+          [
+            "iscsi_transport_init",
+            628
+          ],
+          [
+            "i8042_init",
+            240
+          ],
+          [
+            "inet6_init",
+            665
+          ],
+          [
+            "load_umh",
+            546
+          ],
+          [
+            "load",
+            130
+          ],
+          [
+            "init_zswap",
+            106
+          ],
+          [
+            "crypto_algapi_init",
+            567
+          ]
+        ]
+      }
+    ]
+  },
+  "clock_ticks_per_sec": 100,
+  "median_ms": {
+    "bloodboxer": 112.6,
+    "firecracker": 98.751,
+    "bloodboxer_thp": 91.288,
+    "firecracker_thp": 67.828
+  }
+}

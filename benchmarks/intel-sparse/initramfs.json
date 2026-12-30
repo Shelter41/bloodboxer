@@ -1,0 +1,70 @@
+{
+  "supervisor": "native",
+  "settle_ms": 0,
+  "prewarm": false,
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "cpu_profile": "intel-no-pmu",
+  "sha256": {
+    "bloodboxer": "1d9571eb04f0f01c278547b1f656bb5e6c68ed9a74ce04bfe1e0b9838073f7c5",
+    "vmlinux": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "initramfs": "2fd81c834cb9f35e920cfaabcc1d5603f8db68564d5c1782ce2b38e1dec61cb8"
+  },
+  "disk": false,
+  "state_bytes": 16224,
+  "memory_bytes": 268439552,
+  "pause_ms": 0.362,
+  "snapshot_ms": 81.754,
+  "samples": [
+    {
+      "launch_to_ping_ms": 12.034,
+      "pss_kib": 3648,
+      "first_true_ms": 2.789,
+      "launch_to_true_ms": 16.24,
+      "api_launch_to_ping_ms": 13.767,
+      "load_resume_api_ms": 10.249,
+      "api_socket_ready_ms": 1.388,
+      "api_request_to_ping_ms": 12.378
+    },
+    {
+      "launch_to_ping_ms": 9.992,
+      "pss_kib": 3724,
+      "first_true_ms": 6.981,
+      "launch_to_true_ms": 16.57,
+      "api_launch_to_ping_ms": 13.723,
+      "load_resume_api_ms": 10.153,
+      "api_socket_ready_ms": 1.43,
+      "api_request_to_ping_ms": 12.293
+    },
+    {
+      "launch_to_ping_ms": 9.721,
+      "pss_kib": 3724,
+      "first_true_ms": 6.922,
+      "launch_to_true_ms": 14.665,
+      "api_launch_to_ping_ms": 14.074,
+      "load_resume_api_ms": 10.411,
+      "api_socket_ready_ms": 1.39,
+      "api_request_to_ping_ms": 12.683
+    },
+    {
+      "launch_to_ping_ms": 9.753,
+      "pss_kib": 3730,
+      "first_true_ms": 6.942,
+      "launch_to_true_ms": 19.162,
+      "api_launch_to_ping_ms": 13.96,
+      "load_resume_api_ms": 10.395,
+      "api_socket_ready_ms": 1.399,
+      "api_request_to_ping_ms": 12.56
+    }
+  ],
+  "median": {
+    "launch_to_ping_ms": 9.8725,
+    "pss_kib": 3724.0,
+    "first_true_ms": 6.932,
+    "launch_to_true_ms": 16.405,
+    "api_launch_to_ping_ms": 13.8635,
+    "load_resume_api_ms": 10.322,
+    "api_socket_ready_ms": 1.3944999999999999,
+    "api_request_to_ping_ms": 12.469000000000001
+  }
+}

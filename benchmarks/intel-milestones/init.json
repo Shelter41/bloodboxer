@@ -1,0 +1,96 @@
+{
+  "prewarm": false,
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "cpu_profile": "intel-no-pmu",
+  "sha256": {
+    "bloodboxer": "16906b83b464d49e523c5a153a2eec2cebc02d3dfb49d2bc334ef74cd2a5ad31",
+    "vmlinux": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "initramfs": "8987222207d2cd4648267587f3cbd2eaaf4c1775c8c96cfc7ab2bcee87d709f7"
+  },
+  "disk": false,
+  "state_bytes": 16224,
+  "memory_bytes": 268439552,
+  "pause_ms": 0.423,
+  "snapshot_ms": 140.308,
+  "samples": [
+    {
+      "launch_to_ping_ms": 9.492,
+      "pss_kib": 3901,
+      "first_true_ms": 7.345,
+      "launch_to_true_ms": 14.456
+    },
+    {
+      "launch_to_ping_ms": 9.873,
+      "pss_kib": 4096,
+      "first_true_ms": 7.689,
+      "launch_to_true_ms": 21.723
+    },
+    {
+      "launch_to_ping_ms": 9.707,
+      "pss_kib": 3842,
+      "first_true_ms": 7.461,
+      "launch_to_true_ms": 19.332
+    },
+    {
+      "launch_to_ping_ms": 10.246,
+      "pss_kib": 3787,
+      "first_true_ms": 7.829,
+      "launch_to_true_ms": 16.355
+    },
+    {
+      "launch_to_ping_ms": 11.426,
+      "pss_kib": 3846,
+      "first_true_ms": 3.359,
+      "launch_to_true_ms": 19.364
+    },
+    {
+      "launch_to_ping_ms": 9.891,
+      "pss_kib": 3981,
+      "first_true_ms": 7.764,
+      "launch_to_true_ms": 16.839
+    },
+    {
+      "launch_to_ping_ms": 9.565,
+      "pss_kib": 3719,
+      "first_true_ms": 7.34,
+      "launch_to_true_ms": 19.03
+    },
+    {
+      "launch_to_ping_ms": 9.627,
+      "pss_kib": 3905,
+      "first_true_ms": 5.628,
+      "launch_to_true_ms": 21.857
+    },
+    {
+      "launch_to_ping_ms": 14.215,
+      "pss_kib": 3969,
+      "first_true_ms": 8.147,
+      "launch_to_true_ms": 14.451
+    },
+    {
+      "launch_to_ping_ms": 9.469,
+      "pss_kib": 3967,
+      "first_true_ms": 7.238,
+      "launch_to_true_ms": 20.261
+    },
+    {
+      "launch_to_ping_ms": 13.295,
+      "pss_kib": 3969,
+      "first_true_ms": 7.161,
+      "launch_to_true_ms": 16.924
+    },
+    {
+      "launch_to_ping_ms": 10.003,
+      "pss_kib": 3774,
+      "first_true_ms": 7.475,
+      "launch_to_true_ms": 17.062
+    }
+  ],
+  "median": {
+    "launch_to_ping_ms": 9.882,
+    "pss_kib": 3903.0,
+    "first_true_ms": 7.4030000000000005,
+    "launch_to_true_ms": 18.046
+  }
+}

@@ -1,0 +1,77 @@
+namespace bloodboxer
+
+// Only successful acquisitions produce owners. Borrow the scalar ABI fields
+// while the owner is live. Each defer consumes its owner, even on early return.
+priv linear struct KvmDevice { fd: i32 }
+priv linear struct Vm { fd: i32 }
+priv linear struct Vcpu { fd: i32 }
+priv linear struct Mapping { address: u64, size: u64 }
+@derive(Copy)
+priv struct AcquireError { rc: i32 }
+
+priv fn open_kvm() -> KvmDevice needs { Kvm } fails { AcquireError } {
+    let fd = Kvm.open_device()
+    if fd < 0 { fail AcquireError { rc: fd } }
+    KvmDevice { fd }
+}
+
+priv fn close_kvm(move owner: KvmDevice) needs { Kvm } {
+    let KvmDevice { fd } = move owner
+    Kvm.close(fd)
+}
+
+priv fn create_machine(device: KvmDevice) -> Vm needs { Kvm } fails { AcquireError } {
+    let fd = Kvm.create_vm(device.fd)
+    if fd < 0 { fail AcquireError { rc: fd } }
+    Vm { fd }
+}
+
+priv fn close_machine(move owner: Vm) needs { Kvm } {
+    let Vm { fd } = move owner
+    Kvm.close(fd)
+}
+
+priv fn create_vcpu(vm: Vm) -> Vcpu needs { Kvm } fails { AcquireError } {
+    let fd = Kvm.create_cpu(vm.fd)
+    if fd < 0 { fail AcquireError { rc: fd } }
+    Vcpu { fd }
+}
+
+priv fn close_vcpu(move owner: Vcpu) needs { Kvm } {
+    let Vcpu { fd } = move owner
+    Kvm.close(fd)
+}
+
+priv fn map_guest(size: u64, thp: bool, args: Vec<str>, mut image: [u8]) -> Mapping needs { Kvm } fails { AcquireError } {
+    let address: u64 = 0
+    let rc = if args[0] == "restore" { restore_ram(args[1], args[2], size, mut image, mut address) }
+        else { Kvm.map_ram(size, if thp { 1 } else { 0 }, mut address) }
+    if rc < 0 { fail AcquireError { rc } }
+    Mapping { address, size }
+}
+
+priv fn map_run_page(cpu: Vcpu, size: u64) -> Mapping needs { Kvm } fails { AcquireError } {
+    let address: u64 = 0
+    let rc = Kvm.map_run(cpu.fd, size, mut address)
+    if rc < 0 { fail AcquireError { rc } }
+    Mapping { address, size }
+}
+
+priv fn release_mapping(move owner: Mapping) needs { Kvm } {
+    let Mapping { address, size } = move owner
+    Kvm.unmap(address, size)
+}
+
+// File-backed devices and snapshot files have the same close obligation.
+// A disabled optional device has no descriptor to release.
+priv linear struct FileHandle { fd: i32 }
+
+priv fn close_handle(move owner: FileHandle) needs { Kvm } {
+    let FileHandle { fd } = move owner
+    if fd >= 0 { Kvm.close(fd) }
+}
+
+priv fn own_file(fd: i32) -> FileHandle fails { AcquireError } {
+    if fd < 0 { fail AcquireError { rc: fd } }
+    FileHandle { fd }
+}

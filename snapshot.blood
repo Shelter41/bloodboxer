@@ -1,0 +1,169 @@
+namespace bloodboxer
+
+// Version 1 RAM files have one header page, followed by guest physical
+// memory at its original offsets. Holes must read as zero, including at EOF.
+priv const SNAP_PAGE: u64 = 4096
+
+// Version 1 starts both files with the same 40 bytes. The state file
+// follows them with its native size. Check both files on the descriptors
+// that will be used, before a mapping or any KVM state is installed.
+priv const SNAP_MAGIC: u64 = 0x3150414e53584242
+priv const SNAP_VERSION: u64 = 1
+
+priv fn encode_prefix(mut image: [u8], bytes: u64) {
+    std.bytes.store_u64_le_slice(mut image, 0, SNAP_MAGIC)
+    std.bytes.store_u64_le_slice(mut image, 8, SNAP_VERSION)
+    std.bytes.store_u64_le_slice(mut image, 16, bytes)
+    let size = image.len
+    std.bytes.store_u64_le_slice(mut image, 40, size)
+}
+
+priv fn matching_pair(image: [u8], header: [u8], bytes: u64) -> bool {
+    if image.len < 48 || header.len != 40
+        || std.bytes.load_u64_le(image, 0) != SNAP_MAGIC
+        || std.bytes.load_u64_le(image, 8) != SNAP_VERSION
+        || std.bytes.load_u64_le(image, 16) != bytes
+        || std.bytes.load_u64_le(image, 40) != image.len { return false }
+    for i in 0..header.len { if header[i] != image[i] { return false } }
+    true
+}
+
+priv fn restore_ram(state: [u8], memory: [u8], bytes: u64, mut image: [u8], mut address: u64) -> i32 needs { Kvm } {
+    let size: u64 = 0
+    let meta = own_file(Kvm.image_open(state, mut size)) catch { e => return e.rc }
+    defer close_handle(move meta)
+    if size != image.len { return -22 }
+    let rc = Kvm.image_read(meta.fd, 0, mut image)
+    if rc < 0 { return rc }
+    let backing = own_file(Kvm.image_open(memory, mut size)) catch { e => return e.rc }
+    defer close_handle(move backing)
+    if size != bytes + SNAP_PAGE { return -22 }
+    let header: [u8; 40] = [0; 40]
+    rc = Kvm.image_read(backing.fd, 0, mut header)
+    if rc < 0 { return rc }
+    if !matching_pair(image, header, bytes) { return -22 }
+    Kvm.map_file(backing.fd, bytes, SNAP_PAGE, mut address)
+}
+
+priv fn page_has_data(data: [u8]) -> bool {
+    let zero = std.simd.u8x32.splat(0)
+    let i: u64 = 0
+    while data.len - i >= 128 {
+        let a = std.simd.u8x32.load(data, i) | std.simd.u8x32.load(data, i + 32)
+        let b = std.simd.u8x32.load(data, i + 64) | std.simd.u8x32.load(data, i + 96)
+        if std.simd.boolx32.any((a | b) != zero) { return true }
+        i += 128
+    }
+    while i < data.len {
+        if data[i] != 0 { return true }
+        i += 1
+    }
+    false
+}
+
+@derive(Copy)
+priv struct Extent { start: u64, end: u64 }
+
+// Consume the zero page that terminates a run so each page is scanned once.
+priv fn next_extent(data: [u8], mut cursor: u64) -> Option<Extent> {
+    let start = data.len
+    while cursor < data.len {
+        let at = cursor
+        cursor += std.num.min<u64>(SNAP_PAGE, data.len - cursor)
+        if page_has_data(data[at..cursor]) {
+            if start == data.len { start = at }
+        } else if start != data.len {
+            return .Some(Extent { start, end: at })
+        }
+    }
+    if start == data.len { return .None }
+    .Some(Extent { start, end: data.len })
+}
+
+// Use one bounded copy per batch. Only write bytes we actually scanned.
+// Neither a guest pointer nor a reference to a live mapping escapes into Blood.
+priv fn sparse_ram(fd: i32) -> i32 needs { GuestMemory, Kvm } {
+    let batch: [u8; 65536] = [0; 65536]
+    let base: u64 = 0
+    while base < LINUX_RAM {
+        let n = std.num.min<u64>(batch.len, LINUX_RAM - base)
+        if !GuestMemory.read(base, mut batch[0..n]) { return -5 }
+        let cursor: u64 = 0
+        while cursor < n {
+            let .Some(run) = next_extent(batch[0..n], mut cursor) else { break }
+            let rc = Kvm.image_write(fd, SNAP_PAGE + base + run.start, batch[run.start..run.end])
+            if rc < 0 { return rc }
+        }
+        base += n
+    }
+    0
+}
+
+priv fn finish_file(move owner: FileHandle, status: i32) -> i32 needs { Kvm } {
+    let FileHandle { fd } = move owner
+    let rc = if status == 0 { Kvm.disk_sync(fd) } else { status }
+    let closed = Kvm.close_file(fd)
+    if rc < 0 { rc } else { closed }
+}
+
+priv fn save_snapshot(cpu: i32, ram: u64, serial: [u8], state: [u8], memory: [u8], dense: bool) -> i32 needs { Kvm, GuestMemory } {
+    if serial.len != DEVICE_BYTES { return -22 }
+    let image = Vec.filled<u8>(Kvm.machine_size(), 0)
+    let rc = Kvm.capture(cpu, mut image)
+    if rc < 0 { return rc }
+    encode_prefix(mut image, LINUX_RAM)
+    rc = Kvm.random(mut image[24..40])
+    if rc < 0 { return rc }
+    let start = Kvm.device_offset()
+    for i in 0..serial.len { image[start + i] = serial[i] }
+    // Never skip zeros over a reused file. Create exclusively and size it
+    // before publishing state, even when there are no populated pages.
+    let backing = own_file(Kvm.exclusive(memory)) catch { e => return e.rc }
+    let fd = backing.fd
+    rc = Kvm.resize_file(fd, SNAP_PAGE + LINUX_RAM)
+    if rc == 0 { rc = Kvm.image_write(fd, 0, image[0..40]) }
+    if rc == 0 {
+        rc = if dense { Kvm.disk_io(fd, ram, LINUX_RAM, 0, LINUX_RAM, SNAP_PAGE, 1) }
+            else { sparse_ram(fd) }
+    }
+    rc = finish_file(move backing, rc)
+    if rc == 0 {
+        let meta = own_file(Kvm.exclusive(state)) catch { e => {
+            let _ = Kvm.remove_file(memory)
+            return e.rc
+        } }
+        rc = Kvm.image_write(meta.fd, 0, image)
+        rc = finish_file(move meta, rc)
+        if rc < 0 { let _ = Kvm.remove_file(state) }
+    }
+    if rc < 0 { let _ = Kvm.remove_file(memory) }
+    rc
+}
+
+priv fn handle_save(cpu: i32, ram: u64, serial: [u8], msg: [u8], allowed: bool) -> i32 needs { Kvm, GuestMemory } {
+    if !allowed { return -95 }
+    if msg.len < 5 || (msg[0] != 'S' && msg[0] != 'D') || msg[msg.len - 1] != 0 { return -22 }
+    let sep: u64 = 0
+    for i in 1..msg.len - 1 {
+        if msg[i] == 0 {
+            if sep != 0 { return -22 }
+            sep = i
+        }
+    }
+    if sep < 2 || sep + 2 >= msg.len { return -22 }
+    save_snapshot(cpu, ram, serial, msg[1..sep], msg[sep + 1..msg.len - 1], msg[0] == 'D')
+}
+
+// The vCPU is the only serial reader. While paused, input stays in the
+// host pipe and cannot change the saved UART or its interrupt line.
+priv fn paused_vm(cpu: i32, ram: u64, serial: [u8], allowed: bool) -> i32 needs { Kvm, GuestMemory } {
+    if Kvm.ack(0) < 0 { return -32 }
+    let msg: [u8; 8193] = [0; 8193]
+    loop {
+        let n = Kvm.control_recv(mut msg)
+        if n < 0 { return n }
+        if n == 1 && msg[0] == 'R' { return Kvm.ack(0) }
+        let status = handle_save(cpu, ram, serial, msg[0..n.to_u64()], allowed)
+        if Kvm.ack(status) < 0 { return -32 }
+    }
+}

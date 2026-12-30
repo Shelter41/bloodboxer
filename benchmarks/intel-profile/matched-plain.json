@@ -1,0 +1,74 @@
+{
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0,115200 reboot=k panic=-1 pci=off acpi=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd loglevel=1",
+  "sha256": {
+    "bloodboxer": "2e44dc92a908608df20540d3b9696bcd34296a2b7a498803415f29d69c1b97d5",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "initramfs": "65b9a503a3bb16d3a85e3cea1edf95ed8c0378667ae44de12d9f9daf2d9f6479"
+  },
+  "process_to_init_ms": {
+    "bloodboxer": [
+      128.8,
+      106.844,
+      102.06,
+      102.521,
+      110.319,
+      121.744,
+      106.984,
+      110.517,
+      98.693,
+      102.227,
+      106.44,
+      102.417
+    ],
+    "firecracker": [
+      95.515,
+      91.601,
+      99.104,
+      94.701,
+      93.154,
+      96.955,
+      96.978,
+      95.305,
+      92.238,
+      91.846,
+      95.779,
+      94.583
+    ],
+    "bloodboxer_thp": [
+      102.152,
+      72.463,
+      87.038,
+      70.842,
+      87.663,
+      84.045,
+      70.407,
+      82.828,
+      86.595,
+      80.897,
+      76.027,
+      90.083
+    ],
+    "firecracker_thp": [
+      66.813,
+      66.414,
+      65.587,
+      66.283,
+      93.604,
+      67.753,
+      65.908,
+      70.791,
+      66.515,
+      67.089,
+      71.965,
+      63.26
+    ]
+  },
+  "median_ms": {
+    "bloodboxer": 106.642,
+    "firecracker": 95.003,
+    "bloodboxer_thp": 83.4365,
+    "firecracker_thp": 66.664
+  }
+}

@@ -4,7 +4,7 @@ test "disk boot has no initrd and ACPI can expose both devices" {
     let .Some(low) = low_memory("root=/dev/vda rw", 0, 0) else { fail std.NotFound {} }
     assert std.bytes.load_u64_le(low, PARAMS + 0x218) == 0
     assert low_memory("bad", 0, 1) is .None
-    let tables = device_tables(true, true)
+    let tables = device_tables(true, true, false)
     assert checksum(tables[640..851]) == 0
     assert std.bytes.load_u32_le(tables, 783) == DISK_MMIO.to_u32()
     assert std.bytes.load_u16_le(tables, 792) == 64
@@ -33,4 +33,68 @@ test "capacity changes are grow-only, idempotent and distinct from ring interrup
     d.bus.irq = true
     assert disk_config(d, 0x60) == 3
     assert write_mmio(mut d.bus, 0x64, 2) && disk_config(d, 0x60) == 1
+}
+
+priv fn restore_block(mut d: Disk, state: [u8]) -> bool {
+    let .Some(devices) = decode_devices(state) else { return false }
+    let .Some(image) = devices.block else { return false }
+    apply_block(mut d, image)
+}
+
+test "block snapshot preserves cursor and rejects size mismatch and malformed rings" {
+    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 8, sectors: 4096, generation: 3 }
+    d.bus.rings[0] = Ring { desc: 4096, avail: 8192, used: 12288, count: 128, cursor: 65535, ready: true }
+    d.bus.irq = true
+    let bytes = Vec.filled<u8>(80, 0)
+    let devices = reset_devices()
+    devices.controller.response = 42
+    save_devices(devices.uart, devices.controller, d, mut bytes)
+    let other = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 4096, generation: 0 }
+    assert restore_block(mut other, bytes)
+    assert other.fd == 7 && other.generation == 3 && other.bus.irq && other.bus.rings[0].cursor == 65535
+    other.sectors = 8192
+    assert !restore_block(mut other, bytes)
+    other.sectors = 4096
+    bytes.put_u64_le(48, LINUX_RAM)
+    assert !restore_block(mut other, bytes)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn block_roundtrip(d: Disk, mut bytes: Vec<u8>) -> bool {
+    let devices = reset_devices()
+    devices.controller.response = 42
+    save_devices(devices.uart, devices.controller, d, mut bytes)
+    decode_devices(bytes) is .Some(_)
+}
+
+test "block v1 matches legacy bytes and fails atomically on malformed or incomplete input" {
+    let d = Disk { bus: transport(1, BLOCK_FEATURES), fd: 7, sectors: 0x100000002, generation: 3 }
+    d.bus.selected = 4
+    d.bus.dev_sel = 5
+    d.bus.driver_sel = 6
+    d.bus.status = 7
+    d.bus.modern = true
+    d.bus.changed = true
+    d.bus.rings[0] = Ring { desc: 4096, avail: 8192, used: 12288, count: 128, cursor: 65535, ready: true }
+    let bytes = Vec.filled<u8>(80, 0)
+    assert block_roundtrip(d, mut bytes)
+    assert block_roundtrip(d, mut bytes)
+    let expected: [u8; 66] = [
+        42, 1, 2,0,0,0,1,0,0,0, 3,0,0,0, 4,0,0,0, 5,0,0,0, 6,0,0,0, 7,0,0,0,
+        1,0,1,1, 0,16,0,0,0,0,0,0, 0,32,0,0,0,0,0,0, 0,48,0,0,0,0,0,0,
+        128,0,0,0, 255,255,0,0,
+    ]
+    assert bytes.len() == 80
+    for i in 0..expected.len { assert bytes[14 + i] == expected[i] }
+    for n in 0..80 { assert decode_devices(bytes[0..n]) is .None }
+    for offset in [15u64, 44, 45, 46, 47, 78, 79] {
+        let old = bytes[offset]
+        bytes[offset] = 2
+        d.generation = 9
+        assert !restore_block(mut d, bytes)
+        assert d.generation == 9
+        bytes[offset] = old
+    }
+    bytes.push(0)
+    assert decode_devices(bytes) is .None
 }

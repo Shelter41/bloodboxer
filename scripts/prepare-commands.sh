@@ -11,7 +11,7 @@ patch -o "$tmp/linux.blood" linux.blood < tests/no-fifo.patch
 docker run --rm --platform linux/amd64 --network none -v "$tmp:/work" -w /work \
     bloodboxer-tests:local sh -ec '
     mkdir /tmp/baseline
-    cp -R /src/*.blood /src/scripts /src/kvm_linux.c /tmp/baseline/
+    cp -R /src/*.blood /src/snapshot.h /src/api_linux.h /src/scripts /src/kvm_linux.c /tmp/baseline/
     cp /work/linux.blood /tmp/baseline/
     /tmp/baseline/scripts/build.sh
     cp /tmp/baseline/build/bloodboxer /work/serial-baseline
@@ -24,4 +24,4 @@ docker run --rm --platform linux/amd64 --network none -v "$tmp:/work" -w /work \
 (cd "$tmp" && find init bin lib lib64 -print | cpio -o -H newc) > "$dest/commands.cpio"
 cp "$tmp/serial-baseline" "$dest/"
 cp tests/command-cmdline "$dest/tests/"
-cp scripts/benchmark-commands.py "$dest/scripts/"
+cp scripts/benchmark-commands.py scripts/benchmark-restore.py scripts/test-snapshot.py scripts/benchmark-snapshot.py scripts/test-wakeups.py "$dest/scripts/"

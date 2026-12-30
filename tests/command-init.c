@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -20,7 +21,40 @@ static uint64_t now(void) {
     return t.tv_sec * 1000000000ULL + t.tv_nsec;
 }
 
+// One shell process for the fixed builtin benchmark only. The pipes are
+// private to PID 1 and the input never comes from the host protocol.
+static int worker_echo(void) {
+    static int writer = -1, reader = -1;
+    if (writer < 0) {
+        int input[2], output[2];
+        if (pipe2(input, O_CLOEXEC) || pipe2(output, O_CLOEXEC)) return -1;
+        pid_t pid = fork();
+        if (pid < 0) return -1;
+        if (!pid) {
+            if (dup2(input[0], 0) < 0 || dup2(output[1], 1) < 0) _exit(126);
+            // PID 1 may have started without stdin, making input[0] already 0.
+            if (fcntl(0, F_SETFD, 0)) _exit(126);
+            execl("/bin/sh", "sh", "-s", NULL);
+            _exit(127);
+        }
+        close(input[0]);
+        close(output[1]);
+        writer = input[1];
+        reader = output[0];
+    }
+    char reply[6];
+    if (write(writer, "echo hello\n", 11) != 11) return -1;
+    size_t n = 0;
+    while (n < sizeof reply) {
+        ssize_t count = read(reader, reply + n, sizeof reply - n);
+        if (count <= 0) return -1;
+        n += count;
+    }
+    return memcmp(reply, "hello\n", 6) || write(1, reply, 6) != 6 ? -1 : 0;
+}
+
 static int command(char request) {
+    if (request == 'W') return worker_echo();
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (!pid) {
@@ -65,7 +99,43 @@ int main(int argc, char **argv) {
     if (channel < 0 || dup2(channel, 1) < 0 || dup2(channel, 2) < 0) return 1;
     if (write(1, "BB_READY\n", 9) != 9) return 1;
     char request;
+    unsigned counter = 0;
+    unsigned populated = 0;
+    unsigned char *area = NULL;
+    const unsigned mib = 1024 * 1024;
     while (read(channel, &request, 1) == 1) {
+        // Snapshot fixture. Touch real guest pages, then verify their contents
+        // in each restored process after timing the first serial response.
+        if (request == 'M' || request == 'H' || request == 'F' || request == 'V') {
+            if (request == 'V') {
+                for (unsigned i = 0; i < populated * mib; ++i)
+                    if (area[i] != 0x5a) return 7;
+            } else {
+                if (!area) area = mmap(NULL, 208 * mib, PROT_READ | PROT_WRITE,
+                                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                if (area == MAP_FAILED) return 7;
+                populated = request == 'M' ? 64 : request == 'H' ? 160 : 208;
+                memset(area, 0x5a, populated * mib);
+            }
+            if (dprintf(1, "%u\n", populated) < 0) return 7;
+            continue;
+        }
+        if (request == 'D') {
+            int fd = open("/snapshot-counter", O_CREAT | O_RDWR, 0600);
+            char value = '0';
+            if (fd < 0 || read(fd, &value, 1) < 0) return 6;
+            ++value;
+            if (pwrite(fd, &value, 1, 0) != 1 || fsync(fd) || close(fd)) return 6;
+            sync();
+            if (write(1, &value, 1) != 1) return 6;
+            continue;
+        }
+        if (request == 'C') {
+            char line[64];
+            int n = snprintf(line, sizeof line, "%u %llu\n", ++counter, (unsigned long long)now());
+            if (write(1, line, n) != n) return 5;
+            continue;
+        }
         if (request == 'Q') return reboot(RB_AUTOBOOT);
         if (request == 'u') {
             // Fixed full-text case exercises multi-byte reads, including short reads.

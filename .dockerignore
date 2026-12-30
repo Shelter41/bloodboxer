@@ -4,3 +4,5 @@
 !kvm_linux.c
 !scripts/
 !tests/
+!snapshot.h
+!api_linux.h

@@ -5,6 +5,9 @@
 #include <fcntl.h>
 #include <linux/kvm.h>
 #include <linux/fs.h>
+#include <linux/if.h>
+#include <linux/if_tun.h>
+#include <stdlib.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <limits.h>
@@ -52,17 +55,23 @@ int bb_set_tss(int vm, uint64_t address) {
 }
 int bb_cpu(int vm) { return result(ioctl(vm, KVM_CREATE_VCPU, 0UL)); }
 
-static int map(int fd, uint64_t size, int flags, uint64_t *address) {
-    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, flags, fd, 0);
+static int map(int fd, uint64_t size, int flags, uint64_t offset, uint64_t *address) {
+    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, flags, fd, offset);
     if (p == MAP_FAILED) return -errno;
     *address = (uintptr_t)p;
     return 0;
 }
-int bb_map_ram(uint64_t size, uint64_t *address) {
-    return map(-1, size, MAP_PRIVATE | MAP_ANONYMOUS, address);
+int bb_map_ram(uint64_t size, int thp, uint64_t *address) {
+    int rc = map(-1, size, MAP_PRIVATE | MAP_ANONYMOUS, 0, address);
+    // This is a hint. Hosts without THP still support ordinary anonymous RAM.
+    if (!rc && thp) (void)madvise((void *)*address, size, MADV_HUGEPAGE);
+    return rc;
+}
+int bb_map_file(int fd, uint64_t size, uint64_t offset, uint64_t *address) {
+    return map(fd, size, MAP_PRIVATE, offset, address);
 }
 int bb_map_run(int cpu, uint64_t size, uint64_t *address) {
-    return map(cpu, size, MAP_SHARED, address);
+    return map(cpu, size, MAP_SHARED, 0, address);
 }
 void bb_unmap(uint64_t address, uint64_t size) { munmap((void *)address, size); }
 void bb_close(int fd) { close(fd); }
@@ -91,22 +100,31 @@ int bb_set_regs(int cpu, uint64_t ip, uint64_t flags) {
     return result(ioctl(cpu, KVM_SET_REGS, &regs));
 }
 
-// SIGIO wakes the vsock receiver. SIGUSR1 requests a capacity recheck.
-// Only KVM_RUN unblocks these signals, avoiding a race with guest HLT.
-static int stream = -1;
-static int has_disk;
+// KVM_SET_SIGNAL_MASK unblocks these only while running the vCPU.
+// Outside KVM_RUN the vCPU thread can take the mask without racing a
+// handler. Other threads inherit the blocked set. See events.blood.
+static uint32_t cpu_model, cpu_mask;
+static int host_kvm, host_vm;
+_Static_assert(SIGIO > SIGUSR1 && SIGIO > SIGUSR2 && SIGIO > SIGWINCH,
+               "SIGIO must be last in the device signal set");
 static sigset_t input_signal;
-static volatile sig_atomic_t rescan;
-static void device_signal(int sig) { if (sig == SIGUSR1) rescan = 1; }
+static volatile sig_atomic_t pending;
+static void device_signal(int sig) {
+    if (sig == SIGIO) pending |= 1;
+    if (sig == SIGUSR1) pending |= 2;
+    if (sig == SIGWINCH) pending |= 4;
+    if (sig == SIGUSR2) pending |= 8;
+}
 
 static int wake_on(int cpu, int sig) {
     sigset_t old;
-    if (!has_disk && stream < 0) sigemptyset(&input_signal);
     sigaddset(&input_signal, sig);
     struct sigaction sa = { .sa_handler = device_signal };
+    sigfillset(&sa.sa_mask); // Serialize different device handlers during the OR.
     if (sigaction(sig, &sa, NULL) || sigprocmask(SIG_BLOCK, &input_signal, &old)) return -errno;
-    sigdelset(&old, sig);
-    if (has_disk) sigdelset(&old, SIGUSR1);
+    for (int i = 1; i < NSIG; i++) {
+        if (sigismember(&input_signal, i)) sigdelset(&old, i);
+    }
     struct { uint32_t len; uint8_t mask[8]; } mask = { .len = 8 };
     memcpy(mask.mask, &old, sizeof mask.mask);
     return result(ioctl(cpu, KVM_SET_SIGNAL_MASK, &mask));
@@ -137,7 +155,6 @@ int bb_disk_open(int cpu, const uint8_t *path, size_t len) {
     if (!rc && flock(fd, LOCK_EX | LOCK_NB)) rc = -errno;
     if (!rc) rc = wake_on(cpu, SIGUSR1);
     if (rc < 0) { close(fd); return rc; }
-    has_disk = 1;
     return fd;
 }
 
@@ -165,32 +182,100 @@ int bb_disk_io(int fd, uint64_t ram, uint64_t size, uint64_t addr, uint64_t len,
     return 0;
 }
 
+// Read a stable descriptor throughout validation and load. Reject special
+// files before treating their size as the bound for ELF offsets.
+int bb_image_open(const uint8_t *path, size_t len, uint64_t *bytes) {
+    char name[PATH_MAX];
+    if (!len || len >= sizeof name || memchr(path, 0, len)) return -EINVAL;
+    memcpy(name, path, len);
+    name[len] = 0;
+    int fd = open(name, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return -errno;
+    struct stat st;
+    int rc = fstat(fd, &st) ? -errno : 0;
+    if (!rc && (!S_ISREG(st.st_mode) || st.st_size <= 0)) rc = -EINVAL;
+    if (rc) { close(fd); return rc; }
+    *bytes = st.st_size;
+    return fd;
+}
+
+int bb_image_read(int fd, uint64_t offset, uint8_t *dst, size_t len) {
+    return bb_disk_io(fd, (uintptr_t)dst, len, 0, len, offset, 0);
+}
+
+int bb_tap_open(int cpu, const uint8_t *name, size_t len) {
+    if (!len || len >= IFNAMSIZ || memchr(name, 0, len)) return -EINVAL;
+    struct ifreq req = {.ifr_flags = IFF_TAP | IFF_NO_PI};
+    memcpy(req.ifr_name, name, len);
+    int rc = wake_on(cpu, SIGWINCH);
+    if (rc) return rc;
+    int fd = open("/dev/net/tun", O_RDWR | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return -errno;
+    if (ioctl(fd, TUNSETIFF, &req) || fcntl(fd, F_SETOWN, getpid()) ||
+        fcntl(fd, F_SETSIG, SIGWINCH) || fcntl(fd, F_SETFL, O_ASYNC | O_NONBLOCK)) {
+        rc = -errno;
+        close(fd);
+        return rc;
+    }
+    return fd;
+}
+
+int bb_read_ready(int fd, uint8_t *buf, size_t len) {
+    ssize_t n;
+    do { n = read(fd, buf, len); } while (n < 0 && errno == EINTR);
+    if (n < 0 && errno == EAGAIN) return 0;
+    return result(n);
+}
+
+int bb_tap_write(int tap_fd, const uint8_t *buf, size_t len) {
+    ssize_t n = write(tap_fd, buf, len);
+    // Drop frames on backpressure. TX completion never blocks the vCPU.
+    if (n < 0 && errno == EAGAIN) return 0;
+    return n == (ssize_t)len ? 0 : -EIO;
+}
+
+// Stdin and vsock are mutually exclusive. Both use the same SIGIO wake.
+// A separate open file description keeps O_ASYNC, O_NONBLOCK and F_SETOWN
+// off the supervisor's inherited pipe, including after abrupt VM teardown.
+static int async_input(int fd) {
+    if (fcntl(fd, F_SETOWN, getpid()) || fcntl(fd, F_SETFL, O_NONBLOCK | O_ASYNC)) {
+        int err = errno;
+        close(fd);
+        return -err;
+    }
+    return fd;
+}
+
+int bb_stdin_open(int cpu) {
+    int rc = wake_on(cpu, SIGIO);
+    if (rc < 0) return rc;
+    int fd = open("/proc/self/fd/0", O_RDONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+    return fd < 0 ? -errno : async_input(fd);
+}
+
 int bb_stream_open(int cpu, const uint8_t *path, size_t len) {
     struct sockaddr_un addr = { .sun_family = AF_UNIX };
     if (!len || len >= sizeof addr.sun_path || memchr(path, 0, len)) return -EINVAL;
     memcpy(addr.sun_path, path, len);
     int rc = wake_on(cpu, SIGIO);
     if (rc < 0) return rc;
-    stream = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    int stream = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (stream < 0) return -errno;
-    if (connect(stream, (struct sockaddr *)&addr, sizeof addr) ||
-        fcntl(stream, F_SETOWN, getpid()) ||
-        fcntl(stream, F_SETFL, O_NONBLOCK | O_ASYNC)) {
+    if (connect(stream, (struct sockaddr *)&addr, sizeof addr)) {
         int err = errno;
         close(stream);
-        stream = -1;
         return -err;
     }
-    return stream;
+    return async_input(stream);
 }
 
-int bb_stream_send(const uint8_t *data, size_t len) {
+int bb_stream_send(int stream, const uint8_t *data, size_t len) {
     ssize_t sent = send(stream, data, len, MSG_NOSIGNAL);
     if (sent < 0) return -errno;
     return sent == (ssize_t)len ? 0 : -EIO;
 }
 
-int bb_stream_recv(uint8_t *data, size_t len) {
+int bb_stream_recv(int stream, uint8_t *data, size_t len) {
     ssize_t n = recv(stream, data, len, 0);
     if (n < 0 && errno == EAGAIN) return 0;
     return n == 0 ? -EPIPE : result(n);
@@ -201,15 +286,22 @@ int bb_run(int cpu, uint64_t address, uint64_t size, struct bb_exit *event) {
     if (size < sizeof(*run)) return -EINVAL;
     while (ioctl(cpu, KVM_RUN, 0UL) < 0) {
         if (errno != EINTR) return -errno;
-        if (stream >= 0 || has_disk) {
-            // KVM restores the blocked mask on exit. Drain a pending SIGIO
-            // before re-entry, otherwise KVM_RUN can return EINTR forever.
-            struct timespec zero = {0};
-            if (sigtimedwait(&input_signal, NULL, &zero) == SIGUSR1) rescan = 1;
-            *event = (struct bb_exit){ .reason = KVM_EXIT_INTR, .value = rescan };
-            rescan = 0;
-            return 0;
+        // KVM may return EINTR with the signal still blocked and pending.
+        // Consume it before re-entry. Bound the drain under sustained input.
+        struct timespec zero = {0};
+        // Linux x86-64 dequeues the lowest pending standard signal first.
+        // SIGIO is last in this set. Once seen, skip the extra empty wait.
+        // Later arrivals remain blocked until the next KVM_RUN.
+        for (unsigned i = 0; i < 4; i++) {
+            int sig = sigtimedwait(&input_signal, NULL, &zero);
+            if (sig < 0) break;
+            device_signal(sig);
+            if (sig == SIGIO) break;
         }
+        if (!pending) continue;
+        *event = (struct bb_exit){ .reason = KVM_EXIT_INTR, .value = pending };
+        pending = 0;
+        return 0;
     }
     *event = (struct bb_exit){ .reason = run->exit_reason };
     if (run->exit_reason == KVM_EXIT_IO && run->io.count == 1) {
@@ -239,13 +331,28 @@ int bb_pit(int vm) {
     struct kvm_pit_config pit = { .flags = KVM_PIT_SPEAKER_DUMMY };
     return result(ioctl(vm, KVM_CREATE_PIT2, &pit));
 }
-int bb_cpuid(int fd, int cpu) {
+int bb_cpuid(int fd, int cpu, int mask_pmu) {
     // The kernel supplies both feature masks and indexed subleaves.
     _Alignas(struct kvm_cpuid2) uint8_t buf[sizeof(struct kvm_cpuid2) +
                                            256 * sizeof(struct kvm_cpuid_entry2)] = {0};
     struct kvm_cpuid2 *ids = (void *)buf;
     ids->nent = 256;
     if (ioctl(fd, KVM_GET_SUPPORTED_CPUID, ids) < 0) return -errno;
+    cpu_mask = mask_pmu;
+    for (unsigned i = 0; i < ids->nent; i++)
+        if (ids->entries[i].function == 1) cpu_model = ids->entries[i].eax;
+    if (mask_pmu) {
+        // CPUID.0 vendor order is EBX, EDX, ECX. AMD has separate PMU leaves.
+        int intel = 0;
+        for (unsigned i = 0; i < ids->nent; i++) {
+            struct kvm_cpuid_entry2 *leaf = &ids->entries[i];
+            if (!leaf->function)
+                intel = leaf->ebx == 0x756e6547 && leaf->edx == 0x49656e69 && leaf->ecx == 0x6c65746e;
+            if (leaf->function == 0xa)
+                leaf->eax = leaf->ebx = leaf->ecx = leaf->edx = 0;
+        }
+        if (!intel) return -ENOTSUP;
+    }
     return result(ioctl(cpu, KVM_SET_CPUID2, ids));
 }
 
@@ -289,100 +396,6 @@ int bb_irq(int vm, uint32_t irq, uint32_t level) {
     return result(ioctl(vm, KVM_IRQ_LINE, &line));
 }
 
-// Optional pipe input for a single VM. poll sleeps while the vCPU is in
-// KVM_RUN. Bound read-ahead and apply backpressure until the guest drains it.
-#include <poll.h>
-#include <pthread.h>
-#include <sys/eventfd.h>
-
-static struct {
-    pthread_mutex_t lock;
-    pthread_cond_t drained;
-    pthread_t thread;
-    int vm, wake, error, stopping, enabled, tx, level;
-    uint8_t data[64];
-    size_t next, end;
-} rx = { .lock = PTHREAD_MUTEX_INITIALIZER, .drained = PTHREAD_COND_INITIALIZER };
-
-// RX and TX share one line. Acknowledging one must not clear the other.
-static void update_irq(void) {
-    int level = rx.tx || (rx.enabled && rx.next < rx.end);
-    if (level != rx.level && !rx.error) {
-        rx.error = bb_irq(rx.vm, 4, level);
-        rx.level = level;
-    }
-}
-
-static void *receive(void *unused) {
-    (void)unused;
-    struct pollfd fds[] = {{STDIN_FILENO, POLLIN, 0}, {rx.wake, POLLIN, 0}};
-    for (;;) {
-        int rc = poll(fds, 2, -1);
-        if (rc < 0 && errno == EINTR) continue;
-        if (rc < 0 || fds[1].revents || !(fds[0].revents & POLLIN)) break;
-        uint8_t buf[sizeof rx.data];
-        ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
-        if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
-        if (n <= 0) break;
-        pthread_mutex_lock(&rx.lock);
-        memcpy(rx.data, buf, n);
-        rx.next = 0;
-        rx.end = n;
-        update_irq();
-        while (!rx.stopping && rx.next < rx.end)
-            pthread_cond_wait(&rx.drained, &rx.lock);
-        int done = rx.stopping;
-        pthread_mutex_unlock(&rx.lock);
-        if (done) break;
-    }
-    return NULL;
-}
-
-int bb_rx_start(int vm) {
-    rx.vm = vm;
-    rx.wake = eventfd(0, EFD_CLOEXEC);
-    if (rx.wake < 0) return -errno;
-    int rc = pthread_create(&rx.thread, NULL, receive, NULL);
-    if (rc) close(rx.wake);
-    return -rc;
-}
-
-void bb_rx_stop(void) {
-    pthread_mutex_lock(&rx.lock);
-    rx.stopping = 1;
-    pthread_cond_signal(&rx.drained);
-    pthread_mutex_unlock(&rx.lock);
-    while (eventfd_write(rx.wake, 1) < 0 && errno == EINTR) {}
-    pthread_join(rx.thread, NULL);
-    close(rx.wake);
-}
-
-// Return 0..255 or 256 for an empty receiver.
-int bb_rx_byte(int consume) {
-    pthread_mutex_lock(&rx.lock);
-    int value = 256;
-    if (rx.next < rx.end) {
-        value = rx.data[rx.next];
-        if (consume) {
-            if (++rx.next == rx.end) pthread_cond_signal(&rx.drained);
-            update_irq();
-        }
-    }
-    if (rx.error) value = rx.error;
-    pthread_mutex_unlock(&rx.lock);
-    return value;
-}
-
-int bb_serial_irq(int enabled, int tx) {
-    pthread_mutex_lock(&rx.lock);
-    rx.enabled = enabled;
-    rx.tx = tx;
-    update_irq();
-    int rc = rx.error;
-    pthread_mutex_unlock(&rx.lock);
-    return rc;
-}
-
 // The single vCPU owns the split rings. Only bounded copies cross the ABI.
 int bb_fetch(uint64_t ram, uint64_t size, uint64_t offset, uint8_t *dst, size_t len) {
     if (offset > size || len > size - offset) return -EOVERFLOW;
@@ -402,3 +415,6 @@ void bb_mmio_reply(uint64_t area, uint32_t value) {
     struct kvm_run *run = (void *)area;
     memcpy(run->mmio.data, &value, sizeof value);
 }
+
+#include "snapshot.h"
+#include "api_linux.h"

@@ -1,0 +1,275 @@
+{
+  "host_kernel": "7.1.6",
+  "config": {
+    "boot-source": {
+      "kernel_image_path": "vmlinux",
+      "boot_args": "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw random.trust_cpu=on memhp_default_state=online quiet i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd"
+    },
+    "drives": [
+      {
+        "drive_id": "rootfs",
+        "path_on_host": "rootfs",
+        "is_root_device": true,
+        "is_read_only": false,
+        "cache_type": "Writeback"
+      }
+    ],
+    "machine-config": {
+      "vcpu_count": 1,
+      "mem_size_mib": 256,
+      "smt": false
+    }
+  },
+  "sha256": {
+    "bloodboxer": "f5096ee0c0168039dfdc523d36b99f0a185ea4e200a65122a8a4a0033d928f5a",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "io-init": "7edc1d26fd5b63dc0bf873269ec64908413933bac61bc75e21d6c61bed05dc11",
+    "ubuntu.tar.gz": "b1dad33c788876eab71e43f10f8de6eccc89d2c1e557b476b030a6dab0ed7631",
+    "vmlinux": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "baseline": "b1606c3ee588ac1878ef4199ba7afd8428e48ca2471827f493b3704000ef8149"
+  },
+  "samples_mib_s": {
+    "bloodboxer": [
+      {
+        "4096_write_sync": 90.847,
+        "4096_read": 106.506,
+        "131072_write_sync": 1957.842,
+        "131072_read": 2294.841
+      },
+      {
+        "4096_write_sync": 89.344,
+        "4096_read": 105.505,
+        "131072_write_sync": 1909.58,
+        "131072_read": 2233.298
+      },
+      {
+        "4096_write_sync": 90.448,
+        "4096_read": 106.641,
+        "131072_write_sync": 1969.993,
+        "131072_read": 2299.494
+      },
+      {
+        "4096_write_sync": 90.544,
+        "4096_read": 106.998,
+        "131072_write_sync": 1965.766,
+        "131072_read": 2304.915
+      },
+      {
+        "4096_write_sync": 89.539,
+        "4096_read": 105.322,
+        "131072_write_sync": 1940.472,
+        "131072_read": 2283.59
+      },
+      {
+        "4096_write_sync": 90.308,
+        "4096_read": 105.527,
+        "131072_write_sync": 1948.768,
+        "131072_read": 2283.145
+      },
+      {
+        "4096_write_sync": 89.68,
+        "4096_read": 105.472,
+        "131072_write_sync": 1910.673,
+        "131072_read": 2335.655
+      },
+      {
+        "4096_write_sync": 88.6,
+        "4096_read": 105.539,
+        "131072_write_sync": 1948.448,
+        "131072_read": 2280.521
+      },
+      {
+        "4096_write_sync": 90.406,
+        "4096_read": 107.155,
+        "131072_write_sync": 1966.294,
+        "131072_read": 2296.947
+      },
+      {
+        "4096_write_sync": 90.443,
+        "4096_read": 106.422,
+        "131072_write_sync": 1930.244,
+        "131072_read": 2232.297
+      },
+      {
+        "4096_write_sync": 89.634,
+        "4096_read": 105.766,
+        "131072_write_sync": 1938.344,
+        "131072_read": 2300.675
+      },
+      {
+        "4096_write_sync": 90.281,
+        "4096_read": 106.833,
+        "131072_write_sync": 1972.238,
+        "131072_read": 2282.027
+      }
+    ],
+    "firecracker": [
+      {
+        "4096_write_sync": 80.288,
+        "4096_read": 91.657,
+        "131072_write_sync": 1850.161,
+        "131072_read": 2169.012
+      },
+      {
+        "4096_write_sync": 70.987,
+        "4096_read": 74.203,
+        "131072_write_sync": 1454.879,
+        "131072_read": 1621.623
+      },
+      {
+        "4096_write_sync": 80.112,
+        "4096_read": 91.952,
+        "131072_write_sync": 1837.495,
+        "131072_read": 2090.24
+      },
+      {
+        "4096_write_sync": 81.402,
+        "4096_read": 91.829,
+        "131072_write_sync": 1824.186,
+        "131072_read": 2107.654
+      },
+      {
+        "4096_write_sync": 80.959,
+        "4096_read": 92.219,
+        "131072_write_sync": 1669.42,
+        "131072_read": 1930.522
+      },
+      {
+        "4096_write_sync": 80.802,
+        "4096_read": 92.3,
+        "131072_write_sync": 1887.691,
+        "131072_read": 2109.441
+      },
+      {
+        "4096_write_sync": 79.856,
+        "4096_read": 91.71,
+        "131072_write_sync": 1890.596,
+        "131072_read": 2141.297
+      },
+      {
+        "4096_write_sync": 79.659,
+        "4096_read": 91.141,
+        "131072_write_sync": 1885.12,
+        "131072_read": 2136.128
+      },
+      {
+        "4096_write_sync": 80.313,
+        "4096_read": 91.798,
+        "131072_write_sync": 1847.938,
+        "131072_read": 2156.115
+      },
+      {
+        "4096_write_sync": 80.543,
+        "4096_read": 91.714,
+        "131072_write_sync": 1890.211,
+        "131072_read": 2080.502
+      },
+      {
+        "4096_write_sync": 78.418,
+        "4096_read": 74.67,
+        "131072_write_sync": 1583.072,
+        "131072_read": 1769.772
+      },
+      {
+        "4096_write_sync": 79.767,
+        "4096_read": 91.341,
+        "131072_write_sync": 1862.347,
+        "131072_read": 2138.579
+      }
+    ],
+    "baseline": [
+      {
+        "4096_write_sync": 89.588,
+        "4096_read": 105.407,
+        "131072_write_sync": 1944.577,
+        "131072_read": 2249.034
+      },
+      {
+        "4096_write_sync": 90.298,
+        "4096_read": 106.096,
+        "131072_write_sync": 2009.518,
+        "131072_read": 2295.893
+      },
+      {
+        "4096_write_sync": 89.914,
+        "4096_read": 106.249,
+        "131072_write_sync": 1953.302,
+        "131072_read": 2320.506
+      },
+      {
+        "4096_write_sync": 90.029,
+        "4096_read": 104.075,
+        "131072_write_sync": 1939.599,
+        "131072_read": 2246.047
+      },
+      {
+        "4096_write_sync": 89.175,
+        "4096_read": 105.056,
+        "131072_write_sync": 1944.026,
+        "131072_read": 2257.946
+      },
+      {
+        "4096_write_sync": 89.405,
+        "4096_read": 105.205,
+        "131072_write_sync": 1944.135,
+        "131072_read": 2285.18
+      },
+      {
+        "4096_write_sync": 90.232,
+        "4096_read": 106.233,
+        "131072_write_sync": 1963.636,
+        "131072_read": 2294.03
+      },
+      {
+        "4096_write_sync": 89.885,
+        "4096_read": 102.098,
+        "131072_write_sync": 1930.128,
+        "131072_read": 2242.304
+      },
+      {
+        "4096_write_sync": 88.678,
+        "4096_read": 104.656,
+        "131072_write_sync": 1940.204,
+        "131072_read": 2243.053
+      },
+      {
+        "4096_write_sync": 90.087,
+        "4096_read": 105.988,
+        "131072_write_sync": 1968.143,
+        "131072_read": 2285.632
+      },
+      {
+        "4096_write_sync": 89.78,
+        "4096_read": 105.892,
+        "131072_write_sync": 1954.985,
+        "131072_read": 2289.829
+      },
+      {
+        "4096_write_sync": 89.329,
+        "4096_read": 104.963,
+        "131072_write_sync": 1960.439,
+        "131072_read": 2298.436
+      }
+    ]
+  },
+  "median_mib_s": {
+    "bloodboxer": {
+      "4096_write_sync": 90.2945,
+      "4096_read": 106.094,
+      "131072_write_sync": 1948.6080000000002,
+      "131072_read": 2289.2155000000002
+    },
+    "firecracker": {
+      "4096_write_sync": 80.19999999999999,
+      "4096_read": 91.71199999999999,
+      "131072_write_sync": 1849.0495,
+      "131072_read": 2108.5474999999997
+    },
+    "baseline": {
+      "4096_write_sync": 89.83250000000001,
+      "4096_read": 105.306,
+      "131072_write_sync": 1948.9395,
+      "131072_read": 2285.406
+    }
+  }
+}

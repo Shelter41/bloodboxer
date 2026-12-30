@@ -1,11 +1,11 @@
 FROM ubuntu:24.04 AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates clang curl libc6-dev linux-libc-dev && rm -rf /var/lib/apt/lists/*
+    ca-certificates clang curl python3 libc6-dev linux-libc-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY package.blood ./
 COPY scripts/setup.sh scripts/toolchains.sha256 scripts/
 RUN ./scripts/setup.sh
-COPY *.blood kvm_linux.c ./
+COPY *.blood kvm_linux.c snapshot.h api_linux.h ./
 COPY scripts/ scripts/
 COPY tests/ tests/
 RUN ./scripts/test.sh && clang -static -Os tests/init.c -o build/init

@@ -1,0 +1,23 @@
+--- kvm_linux.c
++++ kvm_linux.c
+@@ -331,2 +331,4 @@
+     if (ioctl(fd, KVM_GET_SUPPORTED_CPUID, ids) < 0) return -errno;
++    const char *mode = getenv("BB_TEST_CPU");
++    if (mode && strstr(mode, "pmu-off")) mask_pmu = 1;
+     cpu_mask = mask_pmu;
+@@ -346,3 +348,14 @@
+     }
+-    return result(ioctl(cpu, KVM_SET_CPUID2, ids));
++    if (ioctl(cpu, KVM_SET_CPUID2, ids) < 0) return -errno;
++    if (mode && strstr(mode, "fast-string")) {
++        _Alignas(struct kvm_msrs) uint8_t buf2[sizeof(struct kvm_msrs) +
++                                             sizeof(struct kvm_msr_entry)] = {0};
++        struct kvm_msrs *m = (void *)buf2;
++        m->nmsrs = 1;
++        m->entries[0].index = 0x1a0; // IA32_MISC_ENABLE, fast strings bit 0
++        if (ioctl(cpu, KVM_GET_MSRS, m) != 1) return -EIO;
++        m->entries[0].data |= 1;
++        if (ioctl(cpu, KVM_SET_MSRS, m) != 1) return -EIO;
++    }
++    return 0;
+ }

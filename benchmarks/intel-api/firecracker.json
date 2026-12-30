@@ -1,0 +1,413 @@
+{
+  "host_kernel": "7.1.6",
+  "config": {
+    "boot-source": {
+      "kernel_image_path": "vmlinux",
+      "initrd_path": "init.cpio",
+      "boot_args": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0"
+    },
+    "drives": [],
+    "machine-config": {
+      "vcpu_count": 1,
+      "mem_size_mib": 256,
+      "smt": false
+    }
+  },
+  "prewarm": false,
+  "sha256": {
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "vmlinux": "271aadf061b83fa070866701fbd80fc0a7fbd569a0e97a52830b7424f0ecf244",
+    "init.cpio": "8987222207d2cd4648267587f3cbd2eaaf4c1775c8c96cfc7ab2bcee87d709f7"
+  },
+  "pause_ms": 0.614,
+  "full_snapshot_ms": 141.633,
+  "memory_bytes": 268435456,
+  "inspection_kib": {
+    "paused": {
+      "Rss": 3364,
+      "Pss": 3356,
+      "Pss_File": 4,
+      "Private_Dirty": 3352
+    },
+    "after_ping": {
+      "Rss": 7816,
+      "Pss": 7804,
+      "Pss_File": 12,
+      "Private_Dirty": 7796
+    },
+    "after_true": {
+      "Rss": 12496,
+      "Pss": 12484,
+      "Pss_File": 12,
+      "Private_Dirty": 12476
+    }
+  },
+  "samples": [
+    {
+      "launch_to_ping_ms": 16.994,
+      "load_resume_api_ms": 12.491,
+      "api_request_to_ping_ms": 15.663,
+      "first_true_ms": 7.432,
+      "after_ping_kib": {
+        "Rss": 7796,
+        "Pss": 7784,
+        "Pss_File": 12,
+        "Private_Dirty": 7776
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.116,
+      "load_resume_api_ms": 10.537,
+      "api_request_to_ping_ms": 13.8,
+      "first_true_ms": 7.391,
+      "after_ping_kib": {
+        "Rss": 7764,
+        "Pss": 7752,
+        "Pss_File": 12,
+        "Private_Dirty": 7744
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.19,
+      "load_resume_api_ms": 10.686,
+      "api_request_to_ping_ms": 13.866,
+      "first_true_ms": 7.577,
+      "after_ping_kib": {
+        "Rss": 7760,
+        "Pss": 7748,
+        "Pss_File": 12,
+        "Private_Dirty": 7740
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.083,
+      "load_resume_api_ms": 10.544,
+      "api_request_to_ping_ms": 13.763,
+      "first_true_ms": 7.654,
+      "after_ping_kib": {
+        "Rss": 7672,
+        "Pss": 7660,
+        "Pss_File": 12,
+        "Private_Dirty": 7652
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.896,
+      "load_resume_api_ms": 13.412,
+      "api_request_to_ping_ms": 16.579,
+      "first_true_ms": 7.38,
+      "after_ping_kib": {
+        "Rss": 7652,
+        "Pss": 7640,
+        "Pss_File": 12,
+        "Private_Dirty": 7632
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.333,
+      "load_resume_api_ms": 10.71,
+      "api_request_to_ping_ms": 14.014,
+      "first_true_ms": 7.628,
+      "after_ping_kib": {
+        "Rss": 7648,
+        "Pss": 7636,
+        "Pss_File": 12,
+        "Private_Dirty": 7628
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.984,
+      "load_resume_api_ms": 13.371,
+      "api_request_to_ping_ms": 16.652,
+      "first_true_ms": 7.63,
+      "after_ping_kib": {
+        "Rss": 7820,
+        "Pss": 7808,
+        "Pss_File": 12,
+        "Private_Dirty": 7800
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.778,
+      "load_resume_api_ms": 12.93,
+      "api_request_to_ping_ms": 16.235,
+      "first_true_ms": 7.428,
+      "after_ping_kib": {
+        "Rss": 7808,
+        "Pss": 7796,
+        "Pss_File": 12,
+        "Private_Dirty": 7788
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.215,
+      "load_resume_api_ms": 10.526,
+      "api_request_to_ping_ms": 13.709,
+      "first_true_ms": 7.525,
+      "after_ping_kib": {
+        "Rss": 7824,
+        "Pss": 7812,
+        "Pss_File": 12,
+        "Private_Dirty": 7804
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.81,
+      "load_resume_api_ms": 13.295,
+      "api_request_to_ping_ms": 16.464,
+      "first_true_ms": 7.42,
+      "after_ping_kib": {
+        "Rss": 7652,
+        "Pss": 7640,
+        "Pss_File": 12,
+        "Private_Dirty": 7632
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.207,
+      "load_resume_api_ms": 10.673,
+      "api_request_to_ping_ms": 13.886,
+      "first_true_ms": 7.563,
+      "after_ping_kib": {
+        "Rss": 7812,
+        "Pss": 7800,
+        "Pss_File": 12,
+        "Private_Dirty": 7792
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.332,
+      "load_resume_api_ms": 10.412,
+      "api_request_to_ping_ms": 13.713,
+      "first_true_ms": 7.528,
+      "after_ping_kib": {
+        "Rss": 7708,
+        "Pss": 7696,
+        "Pss_File": 12,
+        "Private_Dirty": 7688
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.98,
+      "load_resume_api_ms": 13.453,
+      "api_request_to_ping_ms": 16.665,
+      "first_true_ms": 3.414,
+      "after_ping_kib": {
+        "Rss": 7808,
+        "Pss": 7796,
+        "Pss_File": 12,
+        "Private_Dirty": 7788
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.732,
+      "load_resume_api_ms": 13.252,
+      "api_request_to_ping_ms": 16.418,
+      "first_true_ms": 7.419,
+      "after_ping_kib": {
+        "Rss": 7812,
+        "Pss": 7800,
+        "Pss_File": 12,
+        "Private_Dirty": 7792
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.636,
+      "load_resume_api_ms": 12.854,
+      "api_request_to_ping_ms": 16.102,
+      "first_true_ms": 7.602,
+      "after_ping_kib": {
+        "Rss": 7656,
+        "Pss": 7644,
+        "Pss_File": 12,
+        "Private_Dirty": 7636
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.548,
+      "load_resume_api_ms": 12.717,
+      "api_request_to_ping_ms": 15.909,
+      "first_true_ms": 7.397,
+      "after_ping_kib": {
+        "Rss": 7648,
+        "Pss": 7636,
+        "Pss_File": 12,
+        "Private_Dirty": 7628
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.448,
+      "load_resume_api_ms": 10.257,
+      "api_request_to_ping_ms": 13.856,
+      "first_true_ms": 3.005,
+      "after_ping_kib": {
+        "Rss": 7816,
+        "Pss": 7804,
+        "Pss_File": 12,
+        "Private_Dirty": 7796
+      }
+    },
+    {
+      "launch_to_ping_ms": 11.278,
+      "load_resume_api_ms": 7.294,
+      "api_request_to_ping_ms": 10.313,
+      "first_true_ms": 7.347,
+      "after_ping_kib": {
+        "Rss": 7712,
+        "Pss": 7700,
+        "Pss_File": 12,
+        "Private_Dirty": 7692
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.634,
+      "load_resume_api_ms": 12.711,
+      "api_request_to_ping_ms": 15.981,
+      "first_true_ms": 7.545,
+      "after_ping_kib": {
+        "Rss": 7652,
+        "Pss": 7640,
+        "Pss_File": 12,
+        "Private_Dirty": 7632
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.122,
+      "load_resume_api_ms": 10.264,
+      "api_request_to_ping_ms": 13.495,
+      "first_true_ms": 7.536,
+      "after_ping_kib": {
+        "Rss": 7816,
+        "Pss": 7804,
+        "Pss_File": 12,
+        "Private_Dirty": 7796
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.115,
+      "load_resume_api_ms": 10.593,
+      "api_request_to_ping_ms": 13.798,
+      "first_true_ms": 7.41,
+      "after_ping_kib": {
+        "Rss": 7820,
+        "Pss": 7808,
+        "Pss_File": 12,
+        "Private_Dirty": 7800
+      }
+    },
+    {
+      "launch_to_ping_ms": 14.871,
+      "load_resume_api_ms": 10.129,
+      "api_request_to_ping_ms": 13.33,
+      "first_true_ms": 7.612,
+      "after_ping_kib": {
+        "Rss": 7648,
+        "Pss": 7636,
+        "Pss_File": 12,
+        "Private_Dirty": 7628
+      }
+    },
+    {
+      "launch_to_ping_ms": 14.992,
+      "load_resume_api_ms": 10.066,
+      "api_request_to_ping_ms": 13.398,
+      "first_true_ms": 7.629,
+      "after_ping_kib": {
+        "Rss": 7808,
+        "Pss": 7796,
+        "Pss_File": 12,
+        "Private_Dirty": 7788
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.903,
+      "load_resume_api_ms": 13.375,
+      "api_request_to_ping_ms": 16.588,
+      "first_true_ms": 7.39,
+      "after_ping_kib": {
+        "Rss": 7804,
+        "Pss": 7792,
+        "Pss_File": 12,
+        "Private_Dirty": 7784
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.658,
+      "load_resume_api_ms": 13.163,
+      "api_request_to_ping_ms": 16.333,
+      "first_true_ms": 7.394,
+      "after_ping_kib": {
+        "Rss": 7804,
+        "Pss": 7792,
+        "Pss_File": 12,
+        "Private_Dirty": 7784
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.156,
+      "load_resume_api_ms": 10.634,
+      "api_request_to_ping_ms": 13.833,
+      "first_true_ms": 7.483,
+      "after_ping_kib": {
+        "Rss": 7708,
+        "Pss": 7696,
+        "Pss_File": 12,
+        "Private_Dirty": 7688
+      }
+    },
+    {
+      "launch_to_ping_ms": 17.632,
+      "load_resume_api_ms": 13.107,
+      "api_request_to_ping_ms": 16.315,
+      "first_true_ms": 7.41,
+      "after_ping_kib": {
+        "Rss": 7732,
+        "Pss": 7720,
+        "Pss_File": 12,
+        "Private_Dirty": 7712
+      }
+    },
+    {
+      "launch_to_ping_ms": 14.937,
+      "load_resume_api_ms": 10.351,
+      "api_request_to_ping_ms": 13.578,
+      "first_true_ms": 7.579,
+      "after_ping_kib": {
+        "Rss": 7812,
+        "Pss": 7800,
+        "Pss_File": 12,
+        "Private_Dirty": 7792
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.246,
+      "load_resume_api_ms": 10.52,
+      "api_request_to_ping_ms": 13.719,
+      "first_true_ms": 3.369,
+      "after_ping_kib": {
+        "Rss": 7804,
+        "Pss": 7792,
+        "Pss_File": 12,
+        "Private_Dirty": 7784
+      }
+    },
+    {
+      "launch_to_ping_ms": 15.009,
+      "load_resume_api_ms": 10.184,
+      "api_request_to_ping_ms": 13.4,
+      "first_true_ms": 7.571,
+      "after_ping_kib": {
+        "Rss": 7808,
+        "Pss": 7796,
+        "Pss_File": 12,
+        "Private_Dirty": 7788
+      }
+    }
+  ],
+  "median_ms": {
+    "launch_to_ping_ms": 15.3325,
+    "load_resume_api_ms": 10.6795,
+    "api_request_to_ping_ms": 13.876,
+    "first_true_ms": 7.4575
+  }
+}

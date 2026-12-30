@@ -38,8 +38,8 @@ if [ "$mode" = --prepare ]; then
     run_guest bloodboxer-tests:local cp /src/build/bloodboxer /work/bloodboxer
     cp "$tmp/bloodboxer" "$tmp/init.cpio" "$dest/"
     cp "build/$kernel" "$dest/vmlinux"
-    cp scripts/benchmark-boot.py "$dest/scripts/"
-    cp tests/reference-boot.json tests/cmdline "$dest/tests/"
+    cp scripts/benchmark-boot.py scripts/test-api.py "$dest/scripts/"
+    cp tests/reference-boot.json tests/cmdline tests/quiet-cmdline tests/minimal-cmdline tests/initcalls-cmdline "$dest/tests/"
     echo "Prepared $dest"
     exit 0
 fi
@@ -51,7 +51,7 @@ if [ "$mode" = --tcg ]; then
     output=$(run_guest -e BB_TEST_EXPORT=1 bloodboxer-tests:local \
         timeout 30 /src/build/simulated linux /kernel init.cpio "$cmdline")
     test "$output" = X
-    output=$(printf AB | run_guest -i -e BB_TEST_STDIN=1 bloodboxer-tests:local \
+    output=$(printf AB | run_guest -i -e BLOODBOXER_CPU=intel-no-pmu -e BB_TEST_STDIN=1 bloodboxer-tests:local \
         timeout 30 /src/build/simulated linux-stdio /kernel init.cpio "$cmdline")
     test "$output" = X
     run_guest bloodboxer-tests:local timeout 30 /src/build/simulated \

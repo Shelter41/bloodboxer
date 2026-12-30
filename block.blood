@@ -39,9 +39,9 @@ priv fn block_range(sectors: u64, sector: u64, length: u64) -> bool {
 
 // Validate all guest-provided lengths and directions before the first write.
 // Return VIRTIO_BLK_S_OK, IOERR or UNSUPP for a request with a valid status byte.
-priv fn block_status(d: Disk, ram: u64, op: u32, sector: u64, buffers: Vec<Buffer>) -> u8 needs { Kvm } {
+priv fn block_status(d: Disk, op: u32, sector: u64, buffers: [Buffer]) -> u8 needs { DeviceIo } {
     if op == 4 {
-        if buffers.len() != 0 || Kvm.disk_sync(d.fd) < 0 { return 1 }
+        if buffers.len != 0 || DeviceIo.disk_sync(d.fd) < 0 { return 1 }
         return 0
     }
     if op > 1 { return 2 }
@@ -53,81 +53,152 @@ priv fn block_status(d: Disk, ram: u64, op: u32, sector: u64, buffers: Vec<Buffe
     if !block_range(d.sectors, sector, bytes) { return 1 }
     let offset = sector * 512
     for buf in buffers {
-        if Kvm.disk_io(d.fd, ram, LINUX_RAM, buf.addr, buf.length, offset, op.to_i32()) < 0 { return 1 }
+        if DeviceIo.disk_io(d.fd, buf.addr, buf.length, offset, op.to_i32()) < 0 { return 1 }
         offset += buf.length
     }
     0
 }
 
-priv fn block_request(d: Disk, ram: u64, mut q: Ring, first: u32) -> bool needs { Kvm } {
-    let desc = Vec.filled<u8>(16, 0)
-    let header = Vec.filled<u8>(16, 0)
-    let buffers: Vec<Buffer> = []
+priv fn block_request(d: Disk, mut q: Ring, first: u32) -> bool needs { GuestMemory, DeviceIo } {
+    let header: [u8; 16] = [0; 16]
+    // The header and final status each occupy one of the ring entries.
+    let buffers: [Buffer; 126] = [Buffer { addr: 0, length: 0, writable: false }; 126]
+    let used: u64 = 0
     let index = first
     let written: u32 = 1
     for i in 0..q.count.to_u64() {
-        if index >= q.count || Kvm.fetch(ram, LINUX_RAM, q.desc + 16 * index.to_u64(), mut desc) < 0 { return false }
-        let addr = std.bytes.load_u64_le(desc, 0)
-        let length = std.bytes.load_u32_le(desc, 8).to_u64()
-        let flags = std.bytes.load_u16_le(desc, 12)
-        if !in_ram(addr, length) || flags > 3 { return false }
+        let .Some(dsc) = descriptor(q, index) else { return false }
+        let addr = dsc.addr
+        let length = dsc.length
+        let flags = dsc.flags
         if i == 0 {
-            if flags != 1 || length != 16 || Kvm.fetch(ram, LINUX_RAM, addr, mut header) < 0 { return false }
+            if flags != 1 || length != 16 || !GuestMemory.read(addr, mut header) { return false }
         } else if (flags & 1) == 0 {
             if flags != 2 || length != 1 { return false }
             let op = std.bytes.load_u32_le(header, 0)
             let sector = std.bytes.load_u64_le(header, 8)
-            let status = block_status(d, ram, op, sector, buffers)
-            if Kvm.load(ram, LINUX_RAM, addr, [status]) < 0 { return false }
-            return complete(ram, mut q, first, if status == 0 { written } else { 1 })
+            let status = block_status(d, op, sector, buffers[0..used])
+            if !GuestMemory.write(addr, [status]) { return false }
+            return complete(mut q, first, if status == 0 { written } else { 1 })
         } else {
             if flags == 3 {
                 if length >= LINUX_RAM || written.to_u64() + length > LINUX_RAM { return false }
                 written += length.to_u32()
             }
-            buffers.push(Buffer { addr, length, writable: flags == 3 })
+            if used >= buffers.len { return false }
+            buffers[used] = Buffer { addr, length, writable: flags == 3 }
+            used += 1
         }
-        index = std.bytes.load_u16_le(desc, 14).to_u32()
+        index = dsc.next
     }
     false
 }
 
-priv fn service_disk(mut d: Disk, ram: u64) -> bool needs { Kvm } {
+priv fn service_disk(mut d: Disk) -> bool needs { GuestMemory, DeviceIo } {
     if (d.bus.status & 4) == 0 { return false }
     let q = d.bus.rings[0]
     for _ in 0..q.count.to_u64() {
-        let index = head(ram, q)
-        if index == -1 { break }
-        if index < 0 || !block_request(d, ram, mut q, index.to_u32()) { return false }
+        let slot = head(q)
+        if slot is .Empty { break }
+        let .Next(index) = slot else { return false }
+        if !block_request(d, mut q, index) { return false }
         d.bus.irq = true
     }
     d.bus.rings[0] = q
     true
 }
 
-priv fn disk_exit(mut d: Disk, vm: i32, ram: u64, area: u64, rescan: bool) -> bool needs { Kvm, std.sys.Stdio } {
+priv fn disk_exit(mut d: Disk, vm: i32, area: u64, request: Option<Mmio>) -> bool needs { Kvm, GuestMemory, DeviceIo, std.sys.Stdio } {
     let asserted = d.bus.irq || d.bus.changed
-    if rescan {
-        let bytes: u64 = 0
-        if Kvm.disk_size(d.fd, mut bytes) < 0 || !grow(mut d, bytes) { return false }
-    } else {
-        let addr: u64 = 0
-        let value: u32 = 0
-        let write = Kvm.mmio(area, mut addr, mut value)
-        if write < 0 || addr < DISK_MMIO || addr >= DISK_MMIO + 4096 || addr % 4 != 0 { return false }
-        let reg = addr - DISK_MMIO
-        if write == 0 {
+    if request is .Some(io) {
+        let reg = io.reg
+        let value = io.value
+        if !io.write {
             Kvm.mmio_reply(area, disk_config(d, reg))
             return true
         }
-        if !write_mmio(mut d.bus, reg, value) || (reg == 0x50 && !service_disk(mut d, ram)) {
+        if !write_mmio(mut d.bus, reg, value) || (reg == 0x50 && !service_disk(mut d)) {
             std.sys.Stdio.eprintln("bloodboxer: rejected block register $reg value $value")
             return false
         }
+    } else {
+        let bytes: u64 = 0
+        if Kvm.disk_size(d.fd, mut bytes) < 0 || !grow(mut d, bytes) { return false }
     }
     let active = d.bus.irq || d.bus.changed
     if asserted != active {
         return Kvm.irq(vm, DISK_IRQ, if active { 1 } else { 0 }) >= 0
     }
+    true
+}
+
+// The outer SNAP_VERSION selects this codec. V1 stores fixed-width little
+// endian integers (bind.Pack uses varints). The fd belongs to the new VM.
+@derive(Copy)
+priv struct BlockV1 {
+    sectors: u64, generation: u32, selected: u32, dev_sel: u32, driver_sel: u32,
+    status: u32, modern: bool, irq: bool, changed: bool, ring: Ring,
+}
+
+priv fn append_block_v1(d: Disk, mut state: Vec<u8>) {
+    let bus = d.bus
+    let image = BlockV1 {
+        sectors: d.sectors, generation: d.generation, selected: bus.selected,
+        dev_sel: bus.dev_sel, driver_sel: bus.driver_sel, status: bus.status,
+        modern: bus.modern, irq: bus.irq, changed: bus.changed, ring: bus.rings[0],
+    }
+    state.push(1)
+    state.push_u64_le(image.sectors)
+    state.push_u32_le(image.generation)
+    state.push_u32_le(image.selected)
+    state.push_u32_le(image.dev_sel)
+    state.push_u32_le(image.driver_sel)
+    state.push_u32_le(image.status)
+    state.push(if image.modern { 1 } else { 0 })
+    state.push(if image.irq { 1 } else { 0 })
+    state.push(if image.changed { 1 } else { 0 })
+    state.push(if image.ring.ready { 1 } else { 0 })
+    state.push_u64_le(image.ring.desc)
+    state.push_u64_le(image.ring.avail)
+    state.push_u64_le(image.ring.used)
+    state.push_u32_le(image.ring.count)
+    state.push_u16_le(image.ring.cursor)
+    state.push_u16_le(0)
+}
+
+priv fn decode_block_v1(mut r: std.bytes.Reader) -> Option<BlockV1> {
+    let sectors = r.u64_le() ?? return .None
+    let generation = r.u32_le() ?? return .None
+    let selected = r.u32_le() ?? return .None
+    let dev_sel = r.u32_le() ?? return .None
+    let driver_sel = r.u32_le() ?? return .None
+    let status = r.u32_le() ?? return .None
+    let modern = r.bool() ?? return .None
+    let irq = r.bool() ?? return .None
+    let changed = r.bool() ?? return .None
+    let ready = r.bool() ?? return .None
+    let desc = r.u64_le() ?? return .None
+    let avail = r.u64_le() ?? return .None
+    let used = r.u64_le() ?? return .None
+    let count = r.u32_le() ?? return .None
+    let cursor = r.u16_le() ?? return .None
+    let reserved = r.u16_le() ?? return .None
+    if reserved != 0 || !r.is_empty() { return .None }
+    let ring = Ring { desc, avail, used, count, cursor, ready }
+    if ready && !valid_ring(ring) { return .None }
+    .Some(BlockV1 { sectors, generation, selected, dev_sel, driver_sel, status, modern, irq, changed, ring })
+}
+
+priv fn apply_block(mut d: Disk, image: BlockV1) -> bool {
+    if image.sectors != d.sectors { return false }
+    d.generation = image.generation
+    d.bus.selected = image.selected
+    d.bus.dev_sel = image.dev_sel
+    d.bus.driver_sel = image.driver_sel
+    d.bus.status = image.status
+    d.bus.modern = image.modern
+    d.bus.irq = image.irq
+    d.bus.changed = image.changed
+    d.bus.rings[0] = image.ring
     true
 }
