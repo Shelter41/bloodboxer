@@ -16,3 +16,6 @@ gzip -f "$dest/ubuntu.tar"
 cp scripts/test-snapshot.py scripts/benchmark-commands.py scripts/benchmark-block.py "$dest/scripts/"
 cp tests/reference-disk.json tests/disk-cmdline "$dest/tests/"
 cp scripts/test-disk.sh "$dest/scripts/"
+docker run --rm --network none --platform linux/amd64 -v "$PWD/$dest:/out" \
+    bloodboxer-tests:local clang -Wall -Wextra -Werror -Os -static -DDISK_CLONE /src/tests/clone-init.c -o /out/clone-disk-init
+cp scripts/benchmark-clones.py scripts/clone_disk.py scripts/test-cow.py scripts/run-on-xfs.sh "$dest/scripts/"

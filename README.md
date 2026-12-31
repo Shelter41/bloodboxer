@@ -23,7 +23,7 @@ For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 | Live memory resize | [Grow and shrink](docs/guide.md#resize-guest-memory-live) Linux guests with virtio-mem. Tested [growth to 16 GiB](benchmarks/intel-hotplug/README.md) and [8 → 4 → 2 → 8 GiB](benchmarks/intel-memory-resize/README.md) without a reboot. |
 | Memory autoscaling | [Opt in](docs/guide.md#optional-memory-autoscaling) to grow under pressure and release RAM after a quiet period. Requires a guest reporter. [Test results](benchmarks/intel-autoscale/README.md). |
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
-| Storage | One virtio-block drive with read, write, flush and online capacity growth. |
+| Storage | One virtio-block drive with read, write, flush and online capacity growth. [Copy-on-write disk clones](docs/guide.md#copy-on-write-disks) on reflink-capable filesystems. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
 | Networking | One [virtio-net interface](docs/guide.md#guest-networking) with a host TAP, optional fixed MAC and [V2 guest metadata](docs/guide.md#networked-clones). |
 | Snapshots | [Portable Intel ↔ AMD snapshots](docs/portable.md) (experimental), sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. [Resized VMs](benchmarks/intel-hotplug-snapshots/README.md) support synchronous saves. Networked guests support synchronous Full saves with a replacement TAP on restore. Vsock saves remain unsupported. |
@@ -82,6 +82,13 @@ See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.
 
 ## Benchmarks
+
+[Copy-on-write Ubuntu disks](benchmarks/intel-cow/README.md) took **3.91 ms**
+to create individually, compared with 90.13 ms for a regular copy on the
+same RAM-backed XFS test volume. With 50 networked guests restoring together,
+the median time from disk creation through the first command and synced
+write was **197.29 ms** on Bloodboxer and **232.23 ms** on Firecracker.
+Both used reflinks. Each clone used 84 KiB of private file data after shutdown.
 
 ![Time from VMM launch to the first network command reply for 1, 10 and 25 simultaneous restores](.github/assets/intel-clones.png)
 
@@ -243,7 +250,8 @@ VM that can move between Intel and AMD, pass the target's
 [`probe-portable` report](docs/portable.md) as `BLOODBOXER_PEER` before
 boot. A fresh VM without a peer uses the native CPU unless overridden.
 Writable ext4 guests resumed in both directions at 1, 2 and 8 vCPUs.
-Copy the disk while paused and give every clone a private writable copy.
+Capture the disk while paused and give every clone its own writable
+[reflink or private copy](docs/guide.md#copy-on-write-disks).
 
 For vector workloads, opt in with [`BLOODBOXER_CPU=portable-avx2`](docs/portable.md#opt-in-to-avx2)
 when both hosts report AVX2 support. See the

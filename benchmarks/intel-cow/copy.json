@@ -1,0 +1,1545 @@
+{
+  "host_kernel": "7.1.6",
+  "vcpus": 1,
+  "memory_mib": 256,
+  "cpu_profile": "intel-no-pmu",
+  "rounds": 6,
+  "sha256": {
+    "bloodboxer": "ab8fbdc3a57dede9fcc7bcbf8e4ea8fa87b03bbacacf3076cd52bba7ad46f761",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "846581de98831c7666d86db63ed19df751d2c68ab875464692d916bec67e36c8",
+    "ubuntu": "e52d7220ad88daf4b7aaa45ac1280cefdf71eb64e495d674cf5f21cec77de3cf",
+    "cmdline": "a126b8a92b161213fc5cdece208432eb08db6ed47ac842f54bfbbd0773c74219"
+  },
+  "save_ms": {
+    "bloodboxer": 88.946,
+    "firecracker": 118.105
+  },
+  "samples": {
+    "1": {
+      "bloodboxer": [
+        [
+          {
+            "startup_ms": 117.174,
+            "load_ms": 10.487,
+            "network_ms": 133.501,
+            "exec_ms": 7.988,
+            "first_command_ms": 141.513,
+            "pss_kib": 28256,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 115.251
+          }
+        ],
+        [
+          {
+            "startup_ms": 66.418,
+            "load_ms": 10.574,
+            "network_ms": 81.043,
+            "exec_ms": 8.461,
+            "first_command_ms": 89.522,
+            "pss_kib": 28261,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 64.973
+          }
+        ],
+        [
+          {
+            "startup_ms": 118.764,
+            "load_ms": 15.612,
+            "network_ms": 144.99,
+            "exec_ms": 19.709,
+            "first_command_ms": 164.738,
+            "pss_kib": 28256,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 115.472
+          }
+        ],
+        [
+          {
+            "startup_ms": 66.681,
+            "load_ms": 11.068,
+            "network_ms": 81.495,
+            "exec_ms": 7.75,
+            "first_command_ms": 89.262,
+            "pss_kib": 28243,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 65.01
+          }
+        ],
+        [
+          {
+            "startup_ms": 118.119,
+            "load_ms": 9.156,
+            "network_ms": 138.719,
+            "exec_ms": 19.375,
+            "first_command_ms": 158.133,
+            "pss_kib": 28323,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 115.324
+          }
+        ],
+        [
+          {
+            "startup_ms": 66.598,
+            "load_ms": 8.149,
+            "network_ms": 78.825,
+            "exec_ms": 8.025,
+            "first_command_ms": 86.882,
+            "pss_kib": 28249,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 64.857
+          }
+        ]
+      ],
+      "firecracker": [
+        [
+          {
+            "startup_ms": 66.551,
+            "load_ms": 6.623,
+            "network_ms": 78.333,
+            "exec_ms": 8.21,
+            "first_command_ms": 86.56,
+            "pss_kib": 53668,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 64.941
+          }
+        ],
+        [
+          {
+            "startup_ms": 118.305,
+            "load_ms": 10.609,
+            "network_ms": 142.35,
+            "exec_ms": 20.297,
+            "first_command_ms": 162.713,
+            "pss_kib": 53632,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 115.28
+          }
+        ],
+        [
+          {
+            "startup_ms": 118.142,
+            "load_ms": 13.068,
+            "network_ms": 144.279,
+            "exec_ms": 20.319,
+            "first_command_ms": 164.638,
+            "pss_kib": 53668,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 115.247
+          }
+        ],
+        [
+          {
+            "startup_ms": 66.509,
+            "load_ms": 10.25,
+            "network_ms": 81.869,
+            "exec_ms": 8.309,
+            "first_command_ms": 90.199,
+            "pss_kib": 53640,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 64.946
+          }
+        ],
+        [
+          {
+            "startup_ms": 117.302,
+            "load_ms": 8.675,
+            "network_ms": 137.354,
+            "exec_ms": 18.913,
+            "first_command_ms": 156.303,
+            "pss_kib": 53536,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 115.094
+          }
+        ],
+        [
+          {
+            "startup_ms": 118.043,
+            "load_ms": 16.131,
+            "network_ms": 147.5,
+            "exec_ms": 21.326,
+            "first_command_ms": 168.908,
+            "pss_kib": 53600,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 115.351
+          }
+        ]
+      ]
+    },
+    "10": {
+      "bloodboxer": [
+        [
+          {
+            "startup_ms": 432.146,
+            "load_ms": 6.891,
+            "network_ms": 444.025,
+            "exec_ms": 11.706,
+            "first_command_ms": 455.785,
+            "pss_kib": 6468,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 430.499
+          },
+          {
+            "startup_ms": 440.546,
+            "load_ms": 9.406,
+            "network_ms": 455.347,
+            "exec_ms": 11.548,
+            "first_command_ms": 466.925,
+            "pss_kib": 6464,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 437.507
+          },
+          {
+            "startup_ms": 440.416,
+            "load_ms": 10.597,
+            "network_ms": 456.733,
+            "exec_ms": 10.963,
+            "first_command_ms": 467.727,
+            "pss_kib": 6471,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 438.452
+          },
+          {
+            "startup_ms": 440.585,
+            "load_ms": 10.351,
+            "network_ms": 455.05,
+            "exec_ms": 8.075,
+            "first_command_ms": 463.17,
+            "pss_kib": 6476,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 438.806
+          },
+          {
+            "startup_ms": 466.967,
+            "load_ms": 11.71,
+            "network_ms": 482.77,
+            "exec_ms": 8.447,
+            "first_command_ms": 491.246,
+            "pss_kib": 6469,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 465.373
+          },
+          {
+            "startup_ms": 468.796,
+            "load_ms": 14.389,
+            "network_ms": 487.19,
+            "exec_ms": 8.024,
+            "first_command_ms": 495.247,
+            "pss_kib": 6471,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 467.307
+          },
+          {
+            "startup_ms": 469.376,
+            "load_ms": 8.32,
+            "network_ms": 481.825,
+            "exec_ms": 8.412,
+            "first_command_ms": 490.265,
+            "pss_kib": 6460,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 467.767
+          },
+          {
+            "startup_ms": 440.426,
+            "load_ms": 10.171,
+            "network_ms": 455.885,
+            "exec_ms": 11.186,
+            "first_command_ms": 467.104,
+            "pss_kib": 6479,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 438.355
+          },
+          {
+            "startup_ms": 440.47,
+            "load_ms": 10.098,
+            "network_ms": 455.115,
+            "exec_ms": 8.178,
+            "first_command_ms": 463.329,
+            "pss_kib": 6295,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 438.329
+          },
+          {
+            "startup_ms": 440.597,
+            "load_ms": 10.237,
+            "network_ms": 456.317,
+            "exec_ms": 11.473,
+            "first_command_ms": 467.824,
+            "pss_kib": 6496,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 438.53
+          }
+        ],
+        [
+          {
+            "startup_ms": 374.463,
+            "load_ms": 8.899,
+            "network_ms": 388.469,
+            "exec_ms": 11.037,
+            "first_command_ms": 399.545,
+            "pss_kib": 6449,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 372.658
+          },
+          {
+            "startup_ms": 374.313,
+            "load_ms": 12.826,
+            "network_ms": 391.654,
+            "exec_ms": 8.462,
+            "first_command_ms": 400.144,
+            "pss_kib": 6453,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 372.446
+          },
+          {
+            "startup_ms": 374.633,
+            "load_ms": 15.942,
+            "network_ms": 396.622,
+            "exec_ms": 8.803,
+            "first_command_ms": 405.478,
+            "pss_kib": 6479,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 372.685
+          },
+          {
+            "startup_ms": 367.13,
+            "load_ms": 8.185,
+            "network_ms": 379.851,
+            "exec_ms": 8.464,
+            "first_command_ms": 388.357,
+            "pss_kib": 6460,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 365.545
+          },
+          {
+            "startup_ms": 374.741,
+            "load_ms": 9.196,
+            "network_ms": 388.336,
+            "exec_ms": 11.488,
+            "first_command_ms": 399.858,
+            "pss_kib": 6453,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 372.846
+          },
+          {
+            "startup_ms": 418.175,
+            "load_ms": 8.904,
+            "network_ms": 431.045,
+            "exec_ms": 8.202,
+            "first_command_ms": 439.271,
+            "pss_kib": 6428,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 416.599
+          },
+          {
+            "startup_ms": 373.078,
+            "load_ms": 8.741,
+            "network_ms": 388.298,
+            "exec_ms": 11.042,
+            "first_command_ms": 399.374,
+            "pss_kib": 6451,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 371.293
+          },
+          {
+            "startup_ms": 418.61,
+            "load_ms": 7.454,
+            "network_ms": 430.021,
+            "exec_ms": 8.162,
+            "first_command_ms": 438.211,
+            "pss_kib": 6434,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 417.179
+          },
+          {
+            "startup_ms": 374.587,
+            "load_ms": 8.942,
+            "network_ms": 389.125,
+            "exec_ms": 11.613,
+            "first_command_ms": 400.766,
+            "pss_kib": 6451,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 372.802
+          },
+          {
+            "startup_ms": 374.379,
+            "load_ms": 8.964,
+            "network_ms": 388.829,
+            "exec_ms": 11.877,
+            "first_command_ms": 400.738,
+            "pss_kib": 6442,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 372.621
+          }
+        ],
+        [
+          {
+            "startup_ms": 326.432,
+            "load_ms": 7.139,
+            "network_ms": 337.939,
+            "exec_ms": 8.248,
+            "first_command_ms": 346.212,
+            "pss_kib": 6453,
+            "shared_kib": 0,
+            "private_kib": 134848,
+            "disk_ms": 324.685
+          },
+          {
+            "startup_ms": 369.81,
+            "load_ms": 11.416,
+            "network_ms": 395.126,
+            "exec_ms": 16.22,
+            "first_command_ms": 411.405,
+            "pss_kib": 6446,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 368.285
+          },
+          {
+            "startup_ms": 326.194,
+            "load_ms": 15.151,
+            "network_ms": 345.311,
+            "exec_ms": 8.327,
+            "first_command_ms": 353.68,
+            "pss_kib": 6464,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 324.412
+          },
+          {
+            "startup_ms": 326.34,
+            "load_ms": 6.905,
+            "network_ms": 337.552,
+            "exec_ms": 11.125,
+            "first_command_ms": 348.712,
+            "pss_kib": 6447,
+            "shared_kib": 0,
+            "private_kib": 134848,
+            "disk_ms": 324.6
+          },
+          {
+            "startup_ms": 367.747,
+            "load_ms": 10.67,
+            "network_ms": 391.278,
+            "exec_ms": 19.213,
+            "first_command_ms": 410.575,
+            "pss_kib": 6441,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 365.946
+          },
+          {
+            "startup_ms": 326.324,
+            "load_ms": 7.281,
+            "network_ms": 337.836,
+            "exec_ms": 11.234,
+            "first_command_ms": 349.105,
+            "pss_kib": 6455,
+            "shared_kib": 0,
+            "private_kib": 134848,
+            "disk_ms": 324.685
+          },
+          {
+            "startup_ms": 370.348,
+            "load_ms": 11.534,
+            "network_ms": 392.462,
+            "exec_ms": 14.056,
+            "first_command_ms": 406.58,
+            "pss_kib": 6447,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 368.928
+          },
+          {
+            "startup_ms": 326.055,
+            "load_ms": 11.288,
+            "network_ms": 342.724,
+            "exec_ms": 9.852,
+            "first_command_ms": 352.62,
+            "pss_kib": 6498,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 324.172
+          },
+          {
+            "startup_ms": 368.274,
+            "load_ms": 13.882,
+            "network_ms": 393.822,
+            "exec_ms": 13.727,
+            "first_command_ms": 407.607,
+            "pss_kib": 6446,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 366.898
+          },
+          {
+            "startup_ms": 326.542,
+            "load_ms": 11.516,
+            "network_ms": 343.9,
+            "exec_ms": 9.638,
+            "first_command_ms": 353.576,
+            "pss_kib": 6451,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 324.471
+          }
+        ],
+        [
+          {
+            "startup_ms": 321.417,
+            "load_ms": 10.668,
+            "network_ms": 340.502,
+            "exec_ms": 11.836,
+            "first_command_ms": 352.382,
+            "pss_kib": 6465,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 320.042
+          },
+          {
+            "startup_ms": 313.308,
+            "load_ms": 10.831,
+            "network_ms": 328.131,
+            "exec_ms": 10.175,
+            "first_command_ms": 338.337,
+            "pss_kib": 6433,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 311.751
+          },
+          {
+            "startup_ms": 318.407,
+            "load_ms": 11.022,
+            "network_ms": 340.255,
+            "exec_ms": 11.472,
+            "first_command_ms": 351.754,
+            "pss_kib": 6425,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 316.627
+          },
+          {
+            "startup_ms": 316.596,
+            "load_ms": 13.223,
+            "network_ms": 333.867,
+            "exec_ms": 15.787,
+            "first_command_ms": 349.692,
+            "pss_kib": 6433,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 315.038
+          },
+          {
+            "startup_ms": 319.313,
+            "load_ms": 9.744,
+            "network_ms": 337.48,
+            "exec_ms": 11.392,
+            "first_command_ms": 348.907,
+            "pss_kib": 6470,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 317.804
+          },
+          {
+            "startup_ms": 316.729,
+            "load_ms": 6.783,
+            "network_ms": 329.714,
+            "exec_ms": 20.071,
+            "first_command_ms": 349.818,
+            "pss_kib": 6435,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 315.13
+          },
+          {
+            "startup_ms": 313.231,
+            "load_ms": 16.039,
+            "network_ms": 335.096,
+            "exec_ms": 11.314,
+            "first_command_ms": 346.458,
+            "pss_kib": 6425,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 311.677
+          },
+          {
+            "startup_ms": 317.681,
+            "load_ms": 11.871,
+            "network_ms": 335.315,
+            "exec_ms": 11.114,
+            "first_command_ms": 346.475,
+            "pss_kib": 6440,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 316.343
+          },
+          {
+            "startup_ms": 252.366,
+            "load_ms": 34.68,
+            "network_ms": 292.634,
+            "exec_ms": 19.566,
+            "first_command_ms": 312.247,
+            "pss_kib": 6450,
+            "shared_kib": 0,
+            "private_kib": 134848,
+            "disk_ms": 250.694
+          },
+          {
+            "startup_ms": 323.323,
+            "load_ms": 24.28,
+            "network_ms": 351.888,
+            "exec_ms": 8.183,
+            "first_command_ms": 360.105,
+            "pss_kib": 6465,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 321.855
+          }
+        ],
+        [
+          {
+            "startup_ms": 319.759,
+            "load_ms": 22.858,
+            "network_ms": 348.091,
+            "exec_ms": 9.405,
+            "first_command_ms": 357.54,
+            "pss_kib": 6426,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 317.923
+          },
+          {
+            "startup_ms": 319.204,
+            "load_ms": 23.869,
+            "network_ms": 347.011,
+            "exec_ms": 8.376,
+            "first_command_ms": 355.422,
+            "pss_kib": 6431,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 317.375
+          },
+          {
+            "startup_ms": 303.91,
+            "load_ms": 11.259,
+            "network_ms": 319.968,
+            "exec_ms": 9.129,
+            "first_command_ms": 329.129,
+            "pss_kib": 6430,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 302.333
+          },
+          {
+            "startup_ms": 306.239,
+            "load_ms": 20.985,
+            "network_ms": 331.728,
+            "exec_ms": 8.207,
+            "first_command_ms": 339.965,
+            "pss_kib": 6442,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 304.64
+          },
+          {
+            "startup_ms": 317.729,
+            "load_ms": 11.417,
+            "network_ms": 334.357,
+            "exec_ms": 12.477,
+            "first_command_ms": 346.865,
+            "pss_kib": 6431,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 316.308
+          },
+          {
+            "startup_ms": 306.407,
+            "load_ms": 10.833,
+            "network_ms": 322.373,
+            "exec_ms": 9.463,
+            "first_command_ms": 331.866,
+            "pss_kib": 6435,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 304.772
+          },
+          {
+            "startup_ms": 322.163,
+            "load_ms": 17.118,
+            "network_ms": 344.907,
+            "exec_ms": 9.125,
+            "first_command_ms": 354.079,
+            "pss_kib": 6434,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 320.344
+          },
+          {
+            "startup_ms": 320.81,
+            "load_ms": 12.08,
+            "network_ms": 339.353,
+            "exec_ms": 11.416,
+            "first_command_ms": 350.84,
+            "pss_kib": 6556,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 318.811
+          },
+          {
+            "startup_ms": 317.575,
+            "load_ms": 11.867,
+            "network_ms": 333.83,
+            "exec_ms": 9.211,
+            "first_command_ms": 343.075,
+            "pss_kib": 6432,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 316.063
+          },
+          {
+            "startup_ms": 323.521,
+            "load_ms": 18.961,
+            "network_ms": 347.105,
+            "exec_ms": 8.108,
+            "first_command_ms": 355.244,
+            "pss_kib": 6446,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 321.797
+          }
+        ],
+        [
+          {
+            "startup_ms": 322.239,
+            "load_ms": 19.526,
+            "network_ms": 347.207,
+            "exec_ms": 8.059,
+            "first_command_ms": 355.295,
+            "pss_kib": 6441,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 319.673
+          },
+          {
+            "startup_ms": 319.816,
+            "load_ms": 9.443,
+            "network_ms": 333.922,
+            "exec_ms": 10.055,
+            "first_command_ms": 344.011,
+            "pss_kib": 6440,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 317.999
+          },
+          {
+            "startup_ms": 320.597,
+            "load_ms": 16.621,
+            "network_ms": 341.493,
+            "exec_ms": 9.412,
+            "first_command_ms": 350.944,
+            "pss_kib": 6437,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 318.436
+          },
+          {
+            "startup_ms": 305.225,
+            "load_ms": 11.312,
+            "network_ms": 321.662,
+            "exec_ms": 13.845,
+            "first_command_ms": 335.538,
+            "pss_kib": 6443,
+            "shared_kib": 0,
+            "private_kib": 134336,
+            "disk_ms": 303.571
+          },
+          {
+            "startup_ms": 317.208,
+            "load_ms": 7.684,
+            "network_ms": 329.276,
+            "exec_ms": 11.792,
+            "first_command_ms": 341.107,
+            "pss_kib": 6441,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 315.723
+          },
+          {
+            "startup_ms": 320.73,
+            "load_ms": 17.757,
+            "network_ms": 345.622,
+            "exec_ms": 8.272,
+            "first_command_ms": 353.927,
+            "pss_kib": 6433,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 318.651
+          },
+          {
+            "startup_ms": 319.625,
+            "load_ms": 9.784,
+            "network_ms": 333.803,
+            "exec_ms": 11.988,
+            "first_command_ms": 345.841,
+            "pss_kib": 6438,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 317.885
+          },
+          {
+            "startup_ms": 321.128,
+            "load_ms": 7.757,
+            "network_ms": 334.876,
+            "exec_ms": 11.1,
+            "first_command_ms": 346.018,
+            "pss_kib": 6444,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 319.267
+          },
+          {
+            "startup_ms": 304.966,
+            "load_ms": 13.235,
+            "network_ms": 324.241,
+            "exec_ms": 11.234,
+            "first_command_ms": 335.507,
+            "pss_kib": 6447,
+            "shared_kib": 0,
+            "private_kib": 133824,
+            "disk_ms": 303.354
+          },
+          {
+            "startup_ms": 330.164,
+            "load_ms": 21.556,
+            "network_ms": 355.975,
+            "exec_ms": 7.728,
+            "first_command_ms": 363.743,
+            "pss_kib": 6436,
+            "shared_kib": 0,
+            "private_kib": 133468,
+            "disk_ms": 327.665
+          }
+        ]
+      ],
+      "firecracker": [
+        [
+          {
+            "startup_ms": 421.142,
+            "load_ms": 8.873,
+            "network_ms": 441.27,
+            "exec_ms": 16.478,
+            "first_command_ms": 457.786,
+            "pss_kib": 9312,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 419.121
+          },
+          {
+            "startup_ms": 421.681,
+            "load_ms": 25.278,
+            "network_ms": 458.165,
+            "exec_ms": 8.024,
+            "first_command_ms": 466.216,
+            "pss_kib": 9303,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 419.346
+          },
+          {
+            "startup_ms": 421.821,
+            "load_ms": 11.708,
+            "network_ms": 441.471,
+            "exec_ms": 13.824,
+            "first_command_ms": 455.33,
+            "pss_kib": 9305,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 419.944
+          },
+          {
+            "startup_ms": 420.951,
+            "load_ms": 13.39,
+            "network_ms": 442.6,
+            "exec_ms": 10.801,
+            "first_command_ms": 453.439,
+            "pss_kib": 9293,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 419.036
+          },
+          {
+            "startup_ms": 322.72,
+            "load_ms": 6.7,
+            "network_ms": 335.544,
+            "exec_ms": 8.903,
+            "first_command_ms": 344.488,
+            "pss_kib": 9331,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 321.046
+          },
+          {
+            "startup_ms": 419.402,
+            "load_ms": 9.092,
+            "network_ms": 435.887,
+            "exec_ms": 12.934,
+            "first_command_ms": 448.865,
+            "pss_kib": 9304,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 417.173
+          },
+          {
+            "startup_ms": 421.759,
+            "load_ms": 8.77,
+            "network_ms": 438.572,
+            "exec_ms": 13.191,
+            "first_command_ms": 451.797,
+            "pss_kib": 9336,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 419.651
+          },
+          {
+            "startup_ms": 421.938,
+            "load_ms": 7.106,
+            "network_ms": 435.872,
+            "exec_ms": 11.166,
+            "first_command_ms": 447.075,
+            "pss_kib": 9303,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 418.926
+          },
+          {
+            "startup_ms": 421.935,
+            "load_ms": 17.732,
+            "network_ms": 449.62,
+            "exec_ms": 10.051,
+            "first_command_ms": 459.714,
+            "pss_kib": 9309,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 419.166
+          },
+          {
+            "startup_ms": 422.774,
+            "load_ms": 8.087,
+            "network_ms": 442.522,
+            "exec_ms": 10.5,
+            "first_command_ms": 453.078,
+            "pss_kib": 9311,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 420.27
+          }
+        ],
+        [
+          {
+            "startup_ms": 335.908,
+            "load_ms": 9.767,
+            "network_ms": 351.094,
+            "exec_ms": 8.863,
+            "first_command_ms": 359.993,
+            "pss_kib": 9335,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 334.251
+          },
+          {
+            "startup_ms": 367.334,
+            "load_ms": 10.647,
+            "network_ms": 385.393,
+            "exec_ms": 11.738,
+            "first_command_ms": 397.169,
+            "pss_kib": 9329,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 365.873
+          },
+          {
+            "startup_ms": 370.614,
+            "load_ms": 8.304,
+            "network_ms": 386.051,
+            "exec_ms": 11.468,
+            "first_command_ms": 397.553,
+            "pss_kib": 9314,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 369.179
+          },
+          {
+            "startup_ms": 370.565,
+            "load_ms": 7.081,
+            "network_ms": 384.325,
+            "exec_ms": 10.313,
+            "first_command_ms": 394.673,
+            "pss_kib": 9116,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 369.127
+          },
+          {
+            "startup_ms": 333.827,
+            "load_ms": 9.724,
+            "network_ms": 349.12,
+            "exec_ms": 9.193,
+            "first_command_ms": 358.346,
+            "pss_kib": 9326,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 332.31
+          },
+          {
+            "startup_ms": 367.558,
+            "load_ms": 10.147,
+            "network_ms": 383.276,
+            "exec_ms": 10.258,
+            "first_command_ms": 393.569,
+            "pss_kib": 9328,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 366.06
+          },
+          {
+            "startup_ms": 370.233,
+            "load_ms": 8.854,
+            "network_ms": 387.765,
+            "exec_ms": 13.464,
+            "first_command_ms": 401.266,
+            "pss_kib": 9339,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 368.485
+          },
+          {
+            "startup_ms": 333.746,
+            "load_ms": 10.301,
+            "network_ms": 349.291,
+            "exec_ms": 9.208,
+            "first_command_ms": 358.521,
+            "pss_kib": 9346,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 332.169
+          },
+          {
+            "startup_ms": 367.16,
+            "load_ms": 10.566,
+            "network_ms": 385.613,
+            "exec_ms": 11.633,
+            "first_command_ms": 397.275,
+            "pss_kib": 9327,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 365.671
+          },
+          {
+            "startup_ms": 374.849,
+            "load_ms": 15.501,
+            "network_ms": 397.388,
+            "exec_ms": 8.144,
+            "first_command_ms": 405.554,
+            "pss_kib": 9312,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 373.476
+          }
+        ],
+        [
+          {
+            "startup_ms": 323.022,
+            "load_ms": 11.56,
+            "network_ms": 341.94,
+            "exec_ms": 11.061,
+            "first_command_ms": 353.035,
+            "pss_kib": 9327,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 320.689
+          },
+          {
+            "startup_ms": 322.336,
+            "load_ms": 12.236,
+            "network_ms": 344.232,
+            "exec_ms": 11.702,
+            "first_command_ms": 355.97,
+            "pss_kib": 9326,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 320.36
+          },
+          {
+            "startup_ms": 320.102,
+            "load_ms": 10.099,
+            "network_ms": 338.847,
+            "exec_ms": 10.295,
+            "first_command_ms": 349.183,
+            "pss_kib": 9309,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 317.777
+          },
+          {
+            "startup_ms": 323.406,
+            "load_ms": 11.029,
+            "network_ms": 342.624,
+            "exec_ms": 11.454,
+            "first_command_ms": 354.13,
+            "pss_kib": 9320,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 321.083
+          },
+          {
+            "startup_ms": 370.784,
+            "load_ms": 19.198,
+            "network_ms": 401.821,
+            "exec_ms": 11.92,
+            "first_command_ms": 413.786,
+            "pss_kib": 9365,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 368.263
+          },
+          {
+            "startup_ms": 322.618,
+            "load_ms": 11.888,
+            "network_ms": 342.278,
+            "exec_ms": 11.613,
+            "first_command_ms": 353.923,
+            "pss_kib": 9323,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 320.446
+          },
+          {
+            "startup_ms": 322.487,
+            "load_ms": 11.65,
+            "network_ms": 341.04,
+            "exec_ms": 11.843,
+            "first_command_ms": 352.927,
+            "pss_kib": 9323,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 320.917
+          },
+          {
+            "startup_ms": 321.621,
+            "load_ms": 12.12,
+            "network_ms": 340.877,
+            "exec_ms": 11.863,
+            "first_command_ms": 352.773,
+            "pss_kib": 9300,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 319.258
+          },
+          {
+            "startup_ms": 370.181,
+            "load_ms": 9.561,
+            "network_ms": 393.154,
+            "exec_ms": 15.366,
+            "first_command_ms": 408.578,
+            "pss_kib": 9344,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 367.534
+          },
+          {
+            "startup_ms": 257.604,
+            "load_ms": 8.446,
+            "network_ms": 271.698,
+            "exec_ms": 9.204,
+            "first_command_ms": 280.946,
+            "pss_kib": 9321,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 255.702
+          }
+        ],
+        [
+          {
+            "startup_ms": 324.742,
+            "load_ms": 12.089,
+            "network_ms": 344.458,
+            "exec_ms": 11.607,
+            "first_command_ms": 356.098,
+            "pss_kib": 9316,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 321.102
+          },
+          {
+            "startup_ms": 301.7,
+            "load_ms": 8.943,
+            "network_ms": 317.415,
+            "exec_ms": 15.496,
+            "first_command_ms": 332.948,
+            "pss_kib": 9357,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 299.845
+          },
+          {
+            "startup_ms": 322.089,
+            "load_ms": 16.162,
+            "network_ms": 346.076,
+            "exec_ms": 11.871,
+            "first_command_ms": 357.986,
+            "pss_kib": 9304,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 319.46
+          },
+          {
+            "startup_ms": 301.666,
+            "load_ms": 9.399,
+            "network_ms": 316.691,
+            "exec_ms": 12.123,
+            "first_command_ms": 328.856,
+            "pss_kib": 9321,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 299.965
+          },
+          {
+            "startup_ms": 319.052,
+            "load_ms": 15.38,
+            "network_ms": 341.887,
+            "exec_ms": 9.774,
+            "first_command_ms": 351.703,
+            "pss_kib": 9331,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 317.087
+          },
+          {
+            "startup_ms": 324.752,
+            "load_ms": 13.612,
+            "network_ms": 345.951,
+            "exec_ms": 8.764,
+            "first_command_ms": 354.764,
+            "pss_kib": 9300,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 322.486
+          },
+          {
+            "startup_ms": 297.939,
+            "load_ms": 14.776,
+            "network_ms": 320.235,
+            "exec_ms": 12.362,
+            "first_command_ms": 332.635,
+            "pss_kib": 9320,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 296.048
+          },
+          {
+            "startup_ms": 301.871,
+            "load_ms": 10.112,
+            "network_ms": 318.299,
+            "exec_ms": 14.349,
+            "first_command_ms": 332.681,
+            "pss_kib": 9336,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 300.302
+          },
+          {
+            "startup_ms": 318.941,
+            "load_ms": 12.113,
+            "network_ms": 338.125,
+            "exec_ms": 9.237,
+            "first_command_ms": 347.403,
+            "pss_kib": 9310,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 316.811
+          },
+          {
+            "startup_ms": 300.25,
+            "load_ms": 8.495,
+            "network_ms": 314.615,
+            "exec_ms": 12.249,
+            "first_command_ms": 326.947,
+            "pss_kib": 9308,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 297.807
+          }
+        ],
+        [
+          {
+            "startup_ms": 326.048,
+            "load_ms": 10.553,
+            "network_ms": 344.147,
+            "exec_ms": 13.429,
+            "first_command_ms": 357.606,
+            "pss_kib": 9325,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 322.21
+          },
+          {
+            "startup_ms": 324.933,
+            "load_ms": 11.609,
+            "network_ms": 347.993,
+            "exec_ms": 11.551,
+            "first_command_ms": 359.587,
+            "pss_kib": 9321,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 322.385
+          },
+          {
+            "startup_ms": 301.156,
+            "load_ms": 13.679,
+            "network_ms": 321.6,
+            "exec_ms": 9.572,
+            "first_command_ms": 331.206,
+            "pss_kib": 9298,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 299.382
+          },
+          {
+            "startup_ms": 318.632,
+            "load_ms": 18.01,
+            "network_ms": 344.069,
+            "exec_ms": 12.141,
+            "first_command_ms": 356.244,
+            "pss_kib": 9300,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 316.477
+          },
+          {
+            "startup_ms": 324.127,
+            "load_ms": 12.364,
+            "network_ms": 344.685,
+            "exec_ms": 10.758,
+            "first_command_ms": 355.484,
+            "pss_kib": 9320,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 321.991
+          },
+          {
+            "startup_ms": 304.715,
+            "load_ms": 8.812,
+            "network_ms": 319.487,
+            "exec_ms": 13.589,
+            "first_command_ms": 333.111,
+            "pss_kib": 9323,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 302.838
+          },
+          {
+            "startup_ms": 319.696,
+            "load_ms": 13.914,
+            "network_ms": 341.596,
+            "exec_ms": 13.121,
+            "first_command_ms": 354.771,
+            "pss_kib": 9323,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 317.688
+          },
+          {
+            "startup_ms": 304.557,
+            "load_ms": 7.088,
+            "network_ms": 317.722,
+            "exec_ms": 15.159,
+            "first_command_ms": 332.918,
+            "pss_kib": 9325,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 302.713
+          },
+          {
+            "startup_ms": 319.334,
+            "load_ms": 10.894,
+            "network_ms": 339.319,
+            "exec_ms": 12.123,
+            "first_command_ms": 351.47,
+            "pss_kib": 9308,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 317.394
+          },
+          {
+            "startup_ms": 318.919,
+            "load_ms": 10.797,
+            "network_ms": 338.363,
+            "exec_ms": 12.542,
+            "first_command_ms": 350.944,
+            "pss_kib": 9380,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 316.607
+          }
+        ],
+        [
+          {
+            "startup_ms": 302.957,
+            "load_ms": 10.391,
+            "network_ms": 321.595,
+            "exec_ms": 11.231,
+            "first_command_ms": 332.859,
+            "pss_kib": 9299,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 301.237
+          },
+          {
+            "startup_ms": 326.146,
+            "load_ms": 11.275,
+            "network_ms": 344.15,
+            "exec_ms": 10.686,
+            "first_command_ms": 354.876,
+            "pss_kib": 9321,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 324.385
+          },
+          {
+            "startup_ms": 302.773,
+            "load_ms": 9.568,
+            "network_ms": 318.493,
+            "exec_ms": 12.016,
+            "first_command_ms": 330.553,
+            "pss_kib": 9329,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 300.964
+          },
+          {
+            "startup_ms": 321.615,
+            "load_ms": 23.676,
+            "network_ms": 352.509,
+            "exec_ms": 8.895,
+            "first_command_ms": 361.434,
+            "pss_kib": 9316,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 319.557
+          },
+          {
+            "startup_ms": 318.053,
+            "load_ms": 14.358,
+            "network_ms": 338.498,
+            "exec_ms": 11.217,
+            "first_command_ms": 349.752,
+            "pss_kib": 9318,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 316.329
+          },
+          {
+            "startup_ms": 302.514,
+            "load_ms": 16.137,
+            "network_ms": 326.627,
+            "exec_ms": 12.698,
+            "first_command_ms": 339.361,
+            "pss_kib": 9342,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 300.829
+          },
+          {
+            "startup_ms": 317.871,
+            "load_ms": 14.019,
+            "network_ms": 339.807,
+            "exec_ms": 8.965,
+            "first_command_ms": 348.806,
+            "pss_kib": 9286,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 315.815
+          },
+          {
+            "startup_ms": 325.665,
+            "load_ms": 14.787,
+            "network_ms": 346.511,
+            "exec_ms": 8.801,
+            "first_command_ms": 355.347,
+            "pss_kib": 9308,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 319.442
+          },
+          {
+            "startup_ms": 303.086,
+            "load_ms": 9.36,
+            "network_ms": 320.835,
+            "exec_ms": 11.965,
+            "first_command_ms": 332.833,
+            "pss_kib": 9303,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 301.026
+          },
+          {
+            "startup_ms": 300.318,
+            "load_ms": 10.671,
+            "network_ms": 319.807,
+            "exec_ms": 11.699,
+            "first_command_ms": 331.542,
+            "pss_kib": 9296,
+            "shared_kib": 0,
+            "private_kib": 133464,
+            "disk_ms": 298.706
+          }
+        ]
+      ]
+    }
+  },
+  "disk_mode": "copy",
+  "disk_mib": 256,
+  "before_boot": {
+    "bloodboxer": {
+      "shared_kib": 0,
+      "private_kib": 133464
+    },
+    "firecracker": {
+      "shared_kib": 0,
+      "private_kib": 133464
+    }
+  }
+}

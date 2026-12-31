@@ -5,6 +5,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 | Experiment | Measurements |
 | --- | --- |
+| [Copy-on-write Ubuntu disks](intel-cow/README.md) | Reflinks and regular copies, networked restore through a synced guest write, private file data at up to 50 clones |
 | [Networked clones](intel-clones/README.md) | Concurrent restore, fresh guest metadata, first command, p95 and per-clone memory |
 | [Snapshots after live growth](intel-hotplug-snapshots/README.md) | Full saves, storage, paused load, first reply and further growth after restore |
 | [Optional memory autoscaling](intel-autoscale/README.md) | Staged allocation, guest capacity, host RSS, idle release and fixed-size controls |

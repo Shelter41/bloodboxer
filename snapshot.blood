@@ -298,6 +298,11 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
             if rc == -5 || Kvm.ack(rc) < 0 { return -5 }
             continue
         }
+        if n > 1 && msg[0] == 'C' {
+            let rc = clone_disk(disk.fd, disk.sectors * 512, msg[1..n.to_u64()])
+            if Kvm.ack(rc) < 0 { return -32 }
+            continue
+        }
         if n > 1 && msg[0] == 'G' {
             let rc = refresh_capacity(vm, mut disk, msg[1..n.to_u64()])
             if Kvm.ack(rc) < 0 { return -32 }

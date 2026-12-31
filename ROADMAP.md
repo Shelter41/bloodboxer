@@ -130,8 +130,12 @@ should run independently against the same test fixtures.
    Test power loss and writeback errors on persistent media, then measure
    peak memory during heavy writes. TAP supports synchronous Full saves. Vsock remains open.
 9. Private file-backed restore passed [clock, counter and independent disk
-   tests](benchmarks/intel-milestones/README.md) on one Intel host. Refresh
-   identity before resume through [V2 metadata](docs/guide.md#networked-clones). Test disk, network and memory growth together. Direct Firecracker state interchange remains an open question.
+   tests](benchmarks/intel-milestones/README.md) on one Intel host.
+   [Copy-on-write Ubuntu disks](benchmarks/intel-cow/README.md) passed
+   with 50 networked clones, per-guest V2 metadata and verified writes on
+   RAM-backed XFS. Test physical storage, full guest identity refresh and
+   live memory growth together. Direct Firecracker state interchange remains
+   an open question.
 
 ## 5. Release criteria
 

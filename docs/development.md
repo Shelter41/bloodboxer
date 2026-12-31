@@ -28,6 +28,16 @@ offsets and fixed scratch space. [kvm_linux.c](../kvm_linux.c) translates
 Linux ioctl definitions, mapped memory and register structures into a small C ABI.
 The kernel headers define the layouts.
 
+[Disk cloning](../cow.blood) uses linear file handles for the source,
+destination directory and unnamed output. The paused path borrows the
+already locked and synchronized disk descriptor from the device loop.
+The offline path takes a shared lock. After FICLONE, Blood checks capacity
+and syncs the inode. The Linux adapter links the unnamed file into the
+pinned directory and syncs that directory. The virtio-block request path
+is unchanged. [Offline tests](../scripts/test-cow.py) cover sparse writes,
+growth, contention and publication. The [live fixture](../scripts/clone_disk.py)
+also swaps the source pathname during a paused capture.
+
 [Network snapshots](../network_snapshot.blood) use bit 8 of the version
 word in both headers. The 156-byte tail follows any memory extensions and
 holds selectors, device flags, interface ID, both split rings and the MAC.

@@ -13,4 +13,4 @@ cp scripts/test-net.sh "$dest/scripts/"
 docker run --rm --network none --platform linux/amd64 -v "$tmp:/out" \
     bloodboxer-tests:local clang -Wall -Wextra -Werror -Os -static /src/tests/clone-init.c -o /out/init
 (cd "$tmp" && printf 'init\n' | cpio -o -H newc) > "$dest/clone.cpio"
-cp scripts/benchmark-clones.py scripts/test-snapshot.py "$dest/scripts/"
+cp scripts/benchmark-clones.py scripts/clone_disk.py scripts/test-snapshot.py "$dest/scripts/"

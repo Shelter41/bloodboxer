@@ -352,8 +352,8 @@ initramfs. The guest must provide its own init.
 
 [block.blood](../block.blood) implements a single synchronous queue with
 read, write and flush. It validates descriptor chains and sector bounds
-before transferring data between guest RAM and the opened disk. Storage
-provisioning and copy-on-write snapshots belong to the host. After growing
+before transferring data between guest RAM and the opened disk. Bloodboxer can [clone a raw file](#copy-on-write-disks).
+The host manages volumes for block devices. After growing
 the backing store, send `PATCH /drives/system` with the original ID and path,
 for example `{"drive_id":"system","path_on_host":"/path/to/root.img"}`.
 Use the ID configured during boot. The supervisor briefly pauses a running
@@ -364,6 +364,63 @@ Never shrink the backing file. The API cannot undo host writes.
 A configuration interrupt announces growth to Linux. The guest can then
 expand ext4 with `resize2fs /dev/vda`. For a directly launched CLI guest,
 `SIGUSR1` still requests a rescan. A failed signal-driven rescan stops the VM.
+
+### Copy-on-write disks
+
+A reflink creates a writable raw file with its own inode. The filesystem
+shares the original data blocks until either file changes them. There is
+no backing-file chain. Removing a source file does not invalidate its
+clones. Budget space for writes as the copies diverge.
+
+**Use a trusted private directory on a single Linux filesystem supporting
+FICLONE and O_TMPFILE.** Tested on XFS with reflinks enabled. The source
+must be a nonempty regular file with a multiple of 512 bytes. Keep it
+quiescent while cloning. The destination must be a new name. The command
+needs no KVM access, VM process or external copy program.
+
+```sh
+./build/bloodboxer clone-disk ./template.ext4 ./worker-1.ext4
+./build/bloodboxer clone-disk ./template.ext4 ./worker-2.ext4
+```
+
+For cold boots, pass the worker file as the root disk. For memory restores,
+use the **matching** disk, VM state and RAM from one pause interval.
+
+1. Pause the source with `PATCH /vm`. While it remains paused, save the
+   state and RAM with `PUT /snapshot/create`. Capture the open root disk
+   with the Bloodboxer extension `PUT /snapshot/disk`, for example
+   `{"drive_id":"rootfs","path_on_host":"template.ext4"}`. Use the
+   configured drive ID. The source keeps its original writable disk.
+2. Check both responses before resuming the source. These are separate
+   operations. If either fails, discard the incomplete set or retry the
+   failed operation with fresh paths while the VM is still paused.
+   Keep the completed template files immutable and together. Bloodboxer
+   checks disk capacity on restore but cannot identify a wrong same-size disk.
+3. Run `clone-disk` on the saved template for each guest. Supply that
+   private disk to `PUT /snapshot/load` in the same API process that will
+   manage the new VM. Include [network overrides](#networked-clones) for
+   networked templates. A disk-only load can use this body.
+
+```json
+{
+  "snapshot_path": "template.state",
+  "mem_backend": {"backend_type": "File", "backend_path": "template.ram"},
+  "drive_overrides": [{"drive_id": "rootfs", "path_on_host": "worker-1.ext4"}],
+  "resume_vm": false
+}
+```
+
+The CLI takes a shared nonblocking lock. It refuses a source held by
+a cooperating writable VMM, including a paused Bloodboxer instance.
+Other programs can ignore advisory locks. Use the paused API to capture
+an attached disk. The new file is created with mode 0600 subject to umask.
+Publication never replaces an existing name. A directory sync failure
+after linking can leave a complete file with uncertain durability. Inspect
+it before retrying. No error triggers an automatic full copy.
+
+For a filesystem without reflinks, supply a separate private copy made
+while paused. For block devices, keep using storage-layer snapshots such
+as LVM thin volumes. See the [Ubuntu comparison and checks](../benchmarks/intel-cow/README.md).
 
 ### Reproduce the disk checks
 
@@ -493,7 +550,7 @@ Bloodboxer attaches the TAP you name. The caller provides network isolation.
    its identity. Avoid secrets in the template. Guest RAM and disk retain
    anything the guest already received, including cached metadata.
 3. Quiesce applications, pause and create a synchronous Full snapshot.
-   Use private disk copies for writable guests. The snapshot captures the
+   Use [private disk clones](#copy-on-write-disks) for writable guests. The snapshot captures the
    virtqueues and device interrupt state. Frames pending on the host TAP
    and MMDS connections are discarded. Reconnect external sessions.
 4. Start a fresh API process per clone. PUT a request like this one to
@@ -567,7 +624,7 @@ ends the instance because the supervisor cannot establish its state.
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
 | Save | Pause, then PUT /snapshot/create with Full or [Diff](#incremental-snapshots), snapshot_path and mem_file_path. Choose two unused paths. |
-| Load | On a fresh instance, PUT /snapshot/load with snapshot_path, a File mem_backend and optional resume_vm. Pass a private rootfs copy in drive_overrides for disk guests. |
+| Load | On a fresh instance, PUT /snapshot/load with snapshot_path, a File mem_backend and optional resume_vm. Pass a [private rootfs](#copy-on-write-disks) in drive_overrides for disk guests. |
 | Metadata | Before boot or with MMDS enabled, PUT /mmds replaces host metadata, PATCH applies a JSON merge patch and GET reads it. The serialized store is limited to 51200 bytes. |
 
 The [compatibility matrix](api-compatibility.md) lists the restrictions for each

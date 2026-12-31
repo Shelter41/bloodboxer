@@ -409,6 +409,14 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         return done()
     }
     if method != "PUT" { return invalid_route(method, route) }
+    if route == "/snapshot/disk" {
+        if vm.phase != "Paused" || vm.disk == "" { return bad("Pause a VM with a root disk first") }
+        if !fields(doc, ["drive_id", "path_on_host"]) || (string_field(doc, "drive_id") ?? "") != vm.drive_id { return bad(INVALID) }
+        let path = path_field(doc, "path_on_host") ?? return bad(INVALID)
+        let rc = control_request(mut vm, "C$path")
+        if rc < 0 { return bad("${clone_failure(rc)} ($rc)") }
+        return done()
+    }
     if route == "/snapshot/status" {
         if !fields(doc, ["directory"]) { return bad(INVALID) }
         return job_status(path_field(doc, "directory") ?? return bad(INVALID))

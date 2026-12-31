@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -97,9 +98,25 @@ int main(int argc, char **argv) {
     CHECK(read(fd, buf, sizeof buf) == 4 && !memcmp(buf, "exec", 4));
     pid_t pid = fork();
     CHECK(pid >= 0);
-    if (!pid) { execl("/init", "init", "probe", NULL); _exit(127); }
+    if (!pid) {
+#ifdef DISK_CLONE
+        execl("/bin/true", "true", NULL);
+#else
+        execl("/init", "init", "probe", NULL);
+#endif
+        _exit(127);
+    }
     int status;
     CHECK(waitpid(pid, &status, 0) == pid && status == 0);
+#ifdef DISK_CLONE
+    // Persist the clone-specific identity before acknowledging the command.
+    // The host reads it back independently after the VMM exits.
+    int id = open("/clone-id", O_WRONLY | O_CREAT | O_EXCL, 0600);
+    CHECK(id >= 0 && write(id, body, strlen(body)) == (ssize_t)strlen(body));
+    CHECK(!fsync(id) && !close(id));
+    int root = open("/", O_DIRECTORY | O_RDONLY);
+    CHECK(root >= 0 && !fsync(root) && !close(root));
+#endif
     CHECK(write(fd, body, strlen(body)) == (ssize_t)strlen(body));
     CHECK(read(tty, &action, 1) == 1);
     if (action == 'V') {
@@ -108,5 +125,11 @@ int main(int argc, char **argv) {
         CHECK(read(tty, &action, 1) == 1);
     }
     CHECK(action == 'Q');
+#ifdef DISK_CLONE
+    // debugfs reads the main filesystem without replaying the ext4 journal.
+    // Checkpoint it after the timed command, before the hardware reset.
+    sync();
+    CHECK(!mount(NULL, "/", NULL, MS_REMOUNT | MS_RDONLY, NULL));
+#endif
     return reboot(RB_AUTOBOOT);
 }

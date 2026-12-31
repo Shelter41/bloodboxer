@@ -103,6 +103,7 @@ def main():
                 call("/mmds", {"nested": {"remove": None, "keep": [1, False]}}, method="PATCH")
                 check(call("/mmds", expected=200)["nested"] == {"keep": [1, False]}, "object replaces array")
                 call("/boot-source", dict(kernel_image_path="bad\0name", boot_args=""), 400)
+                call("/snapshot/disk", dict(drive_id="rootfs", path_on_host="copy"), 400)
                 load = dict(snapshot_path="no-state", mem_backend={
                     "backend_type": "File", "backend_path": "no-ram"})
                 for change in ({"mem_file_path": "also-ram"}, {"mem_backend": None},

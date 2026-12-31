@@ -1,0 +1,67 @@
+namespace bloodboxer
+
+// A reflink is an independent raw disk. There is no overlay lookup on
+// guest I/O, and the source can be closed as soon as the clone is linked.
+priv fn clone_leaf(path: [u8]) -> Option<u64> {
+    if path.len == 0 || path.len >= 4096 { return .None }
+    let leaf = 0u64
+    for i in 0..path.len {
+        if path[i] == 0 { return .None }
+        if path[i] == '/' { leaf = i + 1 }
+    }
+    let n = path.len - leaf
+    if n == 0 || n > 255 || (path[leaf] == '.' && (n == 1 || (n == 2 && path[leaf+1] == '.'))) { return .None }
+    .Some(leaf)
+}
+
+// A paused VM already owns an exclusive lock. Clone the open descriptor
+// so a replaced rootfs symlink cannot redirect a paused capture.
+priv fn clone_disk(source: i32, bytes: u64, path: [u8]) -> i32 needs { Kvm, HostIo } {
+    if source < 0 || bytes == 0 || bytes % 512 != 0 { return -22 }
+    let leaf = clone_leaf(path) ?? return -22
+    let directory = own_file(Kvm.clone_dir(path[0..leaf])) catch { e => return e.rc }
+    defer close_handle(move directory)
+    let target = own_file(Kvm.clone_tmp(directory.fd)) catch { e => return e.rc }
+    defer close_handle(move target)
+    let rc = Kvm.reflink(source, target.fd)
+    if rc < 0 { return rc }
+    let size = 0u64
+    rc = Kvm.disk_size(target.fd, mut size)
+    if rc < 0 { return rc }
+    if bytes != size { return -116 }
+    rc = HostIo.disk_sync(target.fd)
+    if rc < 0 { return rc }
+    // Before publication every error just closes the unnamed inode. The
+    // link never replaces an existing name, including a dangling symlink.
+    Kvm.clone_link(directory.fd, target.fd, path[leaf..path.len])
+}
+
+priv fn clone_offline(source: str, path: str) -> i32 needs { Kvm, HostIo } {
+    let bytes = 0u64
+    let origin = own_file(Kvm.image_open(source, mut bytes)) catch { e => return e.rc }
+    defer close_handle(move origin)
+    let rc = Kvm.shared_lock(origin.fd)
+    if rc < 0 { return rc }
+    clone_disk(origin.fd, bytes, path)
+}
+
+priv fn clone_failure(rc: i32) -> str {
+    match rc {
+        -11 => "source disk is busy",
+        -17 => "destination already exists",
+        -18 => "source and destination must share a filesystem",
+        -22 => "invalid disk, path or reflink operation",
+        -95 => "filesystem does not support reflinks or unnamed files",
+        -116 => "source disk capacity changed",
+        _ => "disk clone failed",
+    }
+}
+
+test "disk clone leaves the parent path intact and requires a new file name" {
+    assert clone_leaf("copy") is .Some(0)
+    assert clone_leaf("/copy") is .Some(1)
+    assert clone_leaf("disks/nested/copy") is .Some(13)
+    for path in ["", "/", "a/", "a/.", "a/..", "dir/x\x00y"] {
+        assert clone_leaf(path) is .None
+    }
+}

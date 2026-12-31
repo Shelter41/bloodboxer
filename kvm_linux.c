@@ -8,6 +8,7 @@
 #include <linux/if.h>
 #include <linux/if_tun.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <sys/eventfd.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -266,6 +267,42 @@ int bb_disk_open(int cpu, const uint8_t *path, size_t len) {
     if (!rc) rc = wake_on(cpu, SIGUSR1);
     if (rc < 0) { close(fd); return rc; }
     return fd;
+}
+
+int bb_shared_lock(int fd) { return result(flock(fd, LOCK_SH | LOCK_NB)); }
+
+int bb_clone_dir(const uint8_t *path, size_t len) {
+    char dir[PATH_MAX];
+    if (len >= sizeof dir || (len && memchr(path, 0, len))) return -EINVAL;
+    if (len) memcpy(dir, path, len);
+    dir[len] = 0;
+    return result(open(len ? dir : ".", O_DIRECTORY | O_RDONLY | O_CLOEXEC));
+}
+
+int bb_clone_tmp(int dir) {
+    return result(openat(dir, ".", O_RDWR | O_TMPFILE | O_CLOEXEC, 0600));
+}
+
+int bb_reflink(int source, int target) {
+    struct stat st;
+    if (fstat(source, &st)) return -errno;
+    if (!S_ISREG(st.st_mode)) return -EINVAL;
+    return result(ioctl(target, FICLONE, source));
+}
+
+int bb_clone_link(int dir, int target, const uint8_t *leaf, size_t len) {
+    char name[NAME_MAX + 1];
+    if (!len || len > NAME_MAX || memchr(leaf, '/', len) || memchr(leaf, 0, len)) return -EINVAL;
+    memcpy(name, leaf, len);
+    name[len] = 0;
+    if (linkat(target, "", dir, name, AT_EMPTY_PATH)) {
+        // Unprivileged callers on older kernels need the procfs spelling.
+        if (errno != ENOENT && errno != EPERM) return -errno;
+        char path[64];
+        snprintf(path, sizeof path, "/proc/self/fd/%d", target);
+        if (linkat(AT_FDCWD, path, dir, name, AT_SYMLINK_FOLLOW)) return -errno;
+    }
+    return result(fsync(dir));
 }
 
 int bb_disk_sync(int fd) {

@@ -74,5 +74,6 @@ absent devices. A response match on an error path never counts as support.
 The supervisor closes each connection after one request. Request limits and
 some validation errors differ. Bloodboxer-specific
 [GET and PUT /memory-autoscaling](guide.md#optional-memory-autoscaling),
+[paused disk capture via PUT /snapshot/disk](guide.md#copy-on-write-disks),
 asynchronous snapshots,
 working set profiles and incremental restore options are outside this inventory.
