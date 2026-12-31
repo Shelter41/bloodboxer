@@ -108,6 +108,18 @@ flushes the disk and takes the vsock lock before acknowledging pause.
 On shutdown, it wakes parked workers, kicks running CPUs and joins all
 threads before releasing the run pages and closing the shared descriptors.
 
+With [clock freezing](guide.md#guest-time-while-paused), [Blood](../pause_clock.blood)
+samples the VM clock, TSC values and offsets after the last vCPU parks.
+Each snapshot substitutes the saved clock and TSCs in the existing records.
+Failed or repeated saves leave the live clock untouched. Just before
+resume, Blood restores the VM clock and subtracts the guest ticks elapsed
+on CPU 0 from every [vCPU TSC offset](https://docs.kernel.org/virt/kvm/devices/vcpu.html).
+A common delta preserves relative offsets and includes KVM frequency scaling.
+KVM may synchronize nearby writes to IA32_TSC, so the resume path sets
+offsets directly. Any failure aborts before workers receive run tokens.
+The [KVM clock test](../scripts/test-pause-clock.py) checks both modes with
+one and eight vCPUs, including repeated saves, retries and running clock rate.
+
 Versions 2 and 3 keep one fixed-size record per CPU, ordered by APIC ID.
 The upper 32 bits of the version word carry the count. Only record zero
 stores the shared clock, PIT, IRQ chips and devices. The reader checks the

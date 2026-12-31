@@ -78,6 +78,9 @@ They give little evidence for host CPU starvation as the sole cause.
 
 ## Where the time went
 
+The [follow-up clock traces](../intel-resume/README.md) measured the CPU
+time Linux charged to the guest agent and tested freezing the clock.
+
 A [separate, instrumented run](ports-8.json) timed the host's read of the
 ping, the reply to the guest's COM1 input instruction and the guest's
 output instruction for `+`. The two slow responses reached the UART input

@@ -41,6 +41,30 @@ int bb_xsave_supported(int fd) {
 uint64_t bb_machine_size(void) { return sizeof(struct machine); }
 uint64_t bb_device_offset(void) { return offsetof(struct machine, console); }
 
+int bb_read_clock(int vm, uint64_t *ns) {
+    struct kvm_clock_data clock;
+    if (ioctl(vm, KVM_GET_CLOCK, &clock) < 0) return -errno;
+    *ns = clock.clock;
+    return 0;
+}
+int bb_set_clock(int vm, uint64_t ns) {
+    struct kvm_clock_data clock = {.clock = ns};
+    return result(ioctl(vm, KVM_SET_CLOCK, &clock));
+}
+
+static int tsc_offset(int cpu, unsigned long op, uint64_t *offset) {
+    struct kvm_device_attr attr = {
+        .group = KVM_VCPU_TSC_CTRL, .attr = KVM_VCPU_TSC_OFFSET, .addr = (uintptr_t)offset
+    };
+    return result(ioctl(cpu, op, &attr));
+}
+int bb_read_offset(int cpu, uint64_t *offset) {
+    return tsc_offset(cpu, KVM_GET_DEVICE_ATTR, offset);
+}
+int bb_set_offset(int cpu, uint64_t offset) {
+    return tsc_offset(cpu, KVM_SET_DEVICE_ATTR, &offset);
+}
+
 int bb_random(uint8_t *out, size_t n) {
     return getrandom(out, n, 0) == (ssize_t)n ? 0 : -EIO;
 }
@@ -53,6 +77,13 @@ static int msr_io(int cpu, struct kvm_msr_entry *entry, int write_msr) {
     if (n != 1) return n < 0 ? -errno : -EIO;
     *entry = op.reg;
     return 0;
+}
+
+int bb_read_tsc(int cpu, uint64_t *ticks) {
+    struct kvm_msr_entry reg = {.index = 0x10};
+    int rc = msr_io(cpu, &reg, 0);
+    if (!rc) *ticks = reg.data;
+    return rc;
 }
 
 // All vCPUs in this process use the same Blood-supplied register order.
@@ -162,11 +193,21 @@ static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load, uin
 
 // Use aligned stack storage for the native ioctl structures. Blood slices
 // are byte-aligned and valid only for the duration of the call.
-int bb_capture(int cpu, uint32_t id, uint8_t *data, size_t len) {
+int bb_capture(int cpu, uint32_t id, uint8_t *data, size_t len,
+               int frozen, uint64_t ns, uint64_t ticks) {
     struct machine image;
     if (len != sizeof image) return -EINVAL;
     memset(&image, 0, sizeof image);
     int rc = machine_io(host_kvm, host_vm, cpu, &image, 0, id);
+    if (!rc && frozen) {
+        // Serialize the pause boundary without changing the source VM
+        // during repeated saves, including failed file transactions.
+        if (!id) image.clock = (struct kvm_clock_data){.clock = ns};
+        unsigned i = 0;
+        while (i < image.nmsrs && image.msrs[i].index != 0x10) ++i;
+        if (i == image.nmsrs) return -ENOTSUP;
+        image.msrs[i].data = ticks;
+    }
     if (!rc) memcpy(data, &image, len);
     return rc;
 }

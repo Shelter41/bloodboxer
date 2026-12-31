@@ -3,7 +3,10 @@
 Bloodboxer can start a trusted Linux guest with a virtual CPU that two
 x86-64 KVM hosts can reproduce. The source needs to know about the
 destination **before the first boot**. Restore automatically reads
-the CPU profile and clock from the snapshot.
+the CPU profile and TSC rate from the snapshot. The
+[pause clock policy](guide.md#guest-time-while-paused) is local to each
+host. The probe checks TSC scaling, which is separate from the vCPU
+offset support required for the default pause behavior.
 
 ## Choose a compatible guest
 

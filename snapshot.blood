@@ -159,7 +159,7 @@ priv fn finish_file(move owner: FileHandle, status: i32) -> i32 needs { HostIo, 
     if rc < 0 { rc } else { closed }
 }
 
-priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: [u8], state: [u8], memory: [u8], kind: u8) -> i32 needs { HostIo, Kvm, GuestMemory } {
+priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock, serial: [u8], state: [u8], memory: [u8], kind: u8) -> i32 needs { HostIo, Kvm, GuestMemory } {
     if serial.len != DEVICE_BYTES { return -22 }
     let ready = settle_save(mut log)
     if ready < 0 { return ready }
@@ -168,7 +168,8 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: 
     let image = Vec.filled<u8>(stride * cpus.total, 0)
     let rc: i32 = 0
     for i in 0..cpus.total {
-        rc = Kvm.capture(cpus.fds[i], i.to_u32(), mut image[i * stride..(i + 1) * stride])
+        rc = Kvm.capture(cpus.fds[i], i.to_u32(), mut image[i * stride..(i + 1) * stride],
+                         if cpus.freeze { 1 } else { 0 }, stamp.ns, stamp.ticks[i])
         if rc < 0 { return rc }
         let record = image[i * stride..(i + 1) * stride]
         if std.bytes.load_u32_le(record, 60) == PORTABLE_AVX2 && !valid_avx_state(record, Kvm.xsave_offset()) { return -95 }
@@ -219,14 +220,14 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: 
     rc
 }
 
-priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: [u8], msg: [u8], allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
+priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock, serial: [u8], msg: [u8], allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
     if !allowed { return -95 }
     if msg.len > 1 && msg[0] == 'W' {
         if !log.can_profile { return -22 }
         return record_work(ram, log.parent, msg[1..msg.len])
     }
     if msg.len > 1 && (msg[0] == 'd' || msg[0] == 'i') {
-        return save_snapshot(vm, mut log, cpus, ram, serial, msg[1..msg.len], "", msg[0])
+        return save_snapshot(vm, mut log, cpus, ram, stamp, serial, msg[1..msg.len], "", msg[0])
     }
     if msg.len < 5 || (msg[0] != 'S' && msg[0] != 'D' && msg[0] != 'I') || msg[msg.len - 1] != 0 { return -22 }
     let sep: u64 = 0
@@ -237,19 +238,30 @@ priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: [u
         }
     }
     if sep < 2 || sep + 2 >= msg.len { return -22 }
-    save_snapshot(vm, mut log, cpus, ram, serial, msg[1..sep], msg[sep + 1..msg.len - 1], msg[0])
+    save_snapshot(vm, mut log, cpus, ram, stamp, serial, msg[1..sep], msg[sep + 1..msg.len - 1], msg[0])
 }
 
 // The vCPU is the only serial reader. While paused, input stays in the
 // host pipe and cannot change the saved UART or its interrupt line.
 priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: [u8], initial: bool, allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
+    let stamp = PauseClock { ns: 0, ticks: [0; 8], offsets: [0; 8] }
+    if cpus.freeze {
+        let rc = pause_time(vm, cpus, mut stamp)
+        if rc < 0 { return rc }
+    }
     if Kvm.ack(if initial { launch_status(ram.bytes, cpus.total) } else { 0 }) < 0 { return -32 }
     let msg: [u8; 8193] = [0; 8193]
     loop {
         let n = Kvm.control_recv(mut msg)
         if n < 0 { return n }
-        if n == 1 && msg[0] == 'R' { return Kvm.ack(0) }
-        let status = handle_save(vm, mut log, cpus, ram, serial, msg[0..n.to_u64()], allowed)
+        if n == 1 && msg[0] == 'R' {
+            if cpus.freeze {
+                let rc = resume_time(vm, cpus, stamp)
+                if rc < 0 { return rc }
+            }
+            return Kvm.ack(0)
+        }
+        let status = handle_save(vm, mut log, cpus, ram, stamp, serial, msg[0..n.to_u64()], allowed)
         if Kvm.ack(status) < 0 { return -32 }
     }
 }

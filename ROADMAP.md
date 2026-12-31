@@ -71,9 +71,12 @@ should run independently against the same test fixtures.
    snapshot restore share the same address layout.
 2. [Intel SMP](benchmarks/intel-smp/README.md) boots 1–8 vCPUs, pauses
    and restores pinned workers under load and reboots. The dispatcher
-   now [batches exits](benchmarks/intel-scheduling/README.md). Trace the
-   guest scheduler between the UART read and reply on slow restores.
-   Verify clock synchronization under repeated restore, interruption and halt.
+   now [batches exits](benchmarks/intel-scheduling/README.md). [Guest clock traces](benchmarks/intel-resume/README.md)
+   linked slow replies to paused time charged to a runnable thread.
+   Clock freezing passed repeated pause and restore tests on Intel and is
+   now the default. The elapsed-time mode remains available.
+   Check cross-vCPU skew and timer delivery under interruption, halt and
+   scaled-clock restores on AMD before widening support.
    [AMD Zen topology](docs/development.md#multiple-vcpus) is implemented in
    Blood. [Native AMD validation](docs/amd-kvm.md) passed for 1–8 vCPUs on
    both VMMs, including same-host restore. [Portable full snapshots](docs/portable.md)

@@ -12,6 +12,7 @@ priv fn cpu_count(value: str) -> Option<u64> {
 // Borrowed from the linear owners in boot and with_cpus. Only the device
 // loop may read a run page while its vCPU is waiting for a reply.
 priv struct Cpus {
+    freeze: bool,
     total: u64,
     fds: [i32; 8],
     pages: [u64; 8],

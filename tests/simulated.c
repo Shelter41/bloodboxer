@@ -335,6 +335,15 @@ static int fake_ioctl(int fd, unsigned long op, ...) {
         page = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, cpu, 0);
         assert(page != MAP_FAILED);
         break;
+    case KVM_GET_DEVICE_ATTR: {
+        const struct kvm_device_attr *attr = va_arg(args, struct kvm_device_attr *);
+        assert(fd == cpu && attr->group == KVM_VCPU_TSC_CTRL && attr->attr == KVM_VCPU_TSC_OFFSET);
+        // Model a host without offset support. Explicit elapsed mode must
+        // still launch a controlled guest on the same simulated host.
+        errno = ENXIO;
+        rc = -1;
+        break;
+    }
     case KVM_SET_SIGNAL_MASK: assert(fd == cpu); break;
     case KVM_GET_LAPIC:
         memset(va_arg(args, struct kvm_lapic_state *), 0, sizeof(struct kvm_lapic_state));

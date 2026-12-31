@@ -1,0 +1,1025 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_vendor": "GenuineIntel",
+  "cpu_profile": "portable-avx2",
+  "pause_clock": "freeze",
+  "guest_time": true,
+  "baseline_cpu": "portable-avx2",
+  "compare_cpu": null,
+  "vcpus": 8,
+  "hold_ms": 160,
+  "worker_nice": 0,
+  "settle_ms": 0,
+  "memory_mib": 256,
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "sha256": {
+    "bloodboxer": "3bdda72e25c407f89ebca31a8795215649929a1c9fff31f94f4806131b5896b2",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "init": "413b031ae4cfc9b8d9c8298238a35b5ea9397dcb8fde0af854d654a6c3a57835",
+    "baseline": "c36035122d51d5d111fd4e250a0d68ac700ce573290ca4e9e566010b309999b0"
+  },
+  "median": {
+    "bloodboxer": {
+      "start_to_ready_ms": 216.407,
+      "pause_ms": 1.185,
+      "create_ms": 122.762,
+      "resume_api_ms": 1.182,
+      "resume_to_ping_ms": 10.202
+    },
+    "firecracker": {
+      "start_to_ready_ms": 179.951,
+      "pause_ms": 1.551,
+      "create_ms": 155.529,
+      "resume_api_ms": 4.491,
+      "resume_to_ping_ms": 13.768
+    },
+    "baseline": {
+      "start_to_ready_ms": 191.182,
+      "pause_ms": 0.417,
+      "create_ms": 118.822,
+      "resume_api_ms": 1.101,
+      "resume_to_ping_ms": 11.862
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "start_to_ready_ms": 221.337,
+        "pause_ms": 1.225,
+        "create_ms": 119.099,
+        "resume_api_ms": 1.398,
+        "resume_to_ping_ms": 12.354,
+        "scheduling": {},
+        "ticks_before": [
+          6961231,
+          6813084,
+          6047401,
+          6651719,
+          6644379,
+          6553619,
+          6574251,
+          6481977
+        ],
+        "ticks_restored": [
+          16020753,
+          17563914,
+          15299869,
+          17135478,
+          16915604,
+          18391459,
+          17144479,
+          18112030
+        ],
+        "guest_ns": {
+          "report_wall": 186307944,
+          "report_cpu": 52553913,
+          "written_wall": 189501068,
+          "written_cpu": 55746733,
+          "ping_wall": 198727037,
+          "ping_cpu": 57202245
+        }
+      },
+      {
+        "start_to_ready_ms": 219.381,
+        "pause_ms": 0.58,
+        "create_ms": 123.199,
+        "resume_api_ms": 1.196,
+        "resume_to_ping_ms": 9.867,
+        "scheduling": {},
+        "ticks_before": [
+          6409509,
+          6254989,
+          6215196,
+          6366837,
+          7202471,
+          6617320,
+          7075104,
+          7076501
+        ],
+        "ticks_restored": [
+          15348223,
+          16749470,
+          16719965,
+          12359086,
+          19030377,
+          17361641,
+          29257440,
+          14372422
+        ],
+        "guest_ns": {
+          "report_wall": 183138355,
+          "report_cpu": 49415595,
+          "written_wall": 195090059,
+          "written_cpu": 60562432,
+          "ping_wall": 195711156,
+          "ping_cpu": 61017141
+        }
+      },
+      {
+        "start_to_ready_ms": 190.202,
+        "pause_ms": 1.185,
+        "create_ms": 126.062,
+        "resume_api_ms": 1.179,
+        "resume_to_ping_ms": 8.622,
+        "scheduling": {},
+        "ticks_before": [
+          7176795,
+          6661801,
+          5957167,
+          6633027,
+          8793000,
+          8761037,
+          6935439,
+          7423257
+        ],
+        "ticks_restored": [
+          14592307,
+          15631915,
+          17855019,
+          15934462,
+          19798012,
+          19846508,
+          17302839,
+          16499415
+        ],
+        "guest_ns": {
+          "report_wall": 174814835,
+          "report_cpu": 53674465,
+          "written_wall": 181016872,
+          "written_cpu": 59876204,
+          "ping_wall": 189836741,
+          "ping_cpu": 60969815
+        }
+      },
+      {
+        "start_to_ready_ms": 220.77,
+        "pause_ms": 0.874,
+        "create_ms": 126.147,
+        "resume_api_ms": 1.155,
+        "resume_to_ping_ms": 13.957,
+        "scheduling": {},
+        "ticks_before": [
+          8541768,
+          8185085,
+          8686202,
+          8676247,
+          8507972,
+          8932528,
+          9251179,
+          8756408
+        ],
+        "ticks_restored": [
+          16503570,
+          16273300,
+          19981771,
+          20465150,
+          18191080,
+          20866174,
+          19144840,
+          20057017
+        ],
+        "guest_ns": {
+          "report_wall": 185172690,
+          "report_cpu": 50241258,
+          "written_wall": 188612213,
+          "written_cpu": 53680893,
+          "ping_wall": 200294022,
+          "ping_cpu": 55358734
+        }
+      },
+      {
+        "start_to_ready_ms": 218.335,
+        "pause_ms": 1.899,
+        "create_ms": 122.13,
+        "resume_api_ms": 1.15,
+        "resume_to_ping_ms": 12.515,
+        "scheduling": {},
+        "ticks_before": [
+          6904145,
+          7145976,
+          8614818,
+          8458624,
+          7416079,
+          7752655,
+          7870274,
+          6889795
+        ],
+        "ticks_restored": [
+          14915653,
+          16086823,
+          18235126,
+          16428897,
+          17858143,
+          16939611,
+          17934156,
+          16041369
+        ],
+        "guest_ns": {
+          "report_wall": 177756046,
+          "report_cpu": 47484505,
+          "written_wall": 180318817,
+          "written_cpu": 50046906,
+          "ping_wall": 194209658,
+          "ping_cpu": 51944388
+        }
+      },
+      {
+        "start_to_ready_ms": 196.272,
+        "pause_ms": 0.859,
+        "create_ms": 121.079,
+        "resume_api_ms": 1.334,
+        "resume_to_ping_ms": 15.577,
+        "scheduling": {},
+        "ticks_before": [
+          8765246,
+          8893570,
+          6576047,
+          6558604,
+          6776430,
+          5844637,
+          6934361,
+          6732716
+        ],
+        "ticks_restored": [
+          19546682,
+          21998053,
+          19432142,
+          18691953,
+          18688522,
+          17052144,
+          19382976,
+          18706046
+        ],
+        "guest_ns": {
+          "report_wall": 178526070,
+          "report_cpu": 52413205,
+          "written_wall": 182024378,
+          "written_cpu": 55911514,
+          "ping_wall": 194120078,
+          "ping_cpu": 60550635
+        }
+      },
+      {
+        "start_to_ready_ms": 214.509,
+        "pause_ms": 1.69,
+        "create_ms": 122.762,
+        "resume_api_ms": 1.023,
+        "resume_to_ping_ms": 8.311,
+        "scheduling": {},
+        "ticks_before": [
+          6744617,
+          6943499,
+          7045343,
+          7644687,
+          6881482,
+          7090575,
+          6819873,
+          7137421
+        ],
+        "ticks_restored": [
+          14121348,
+          16244711,
+          15027682,
+          15774793,
+          14463758,
+          17576952,
+          14692545,
+          15072203
+        ],
+        "guest_ns": {
+          "report_wall": 182968426,
+          "report_cpu": 50515051,
+          "written_wall": 186511546,
+          "written_cpu": 54057965,
+          "ping_wall": 195388248,
+          "ping_cpu": 55240411
+        }
+      },
+      {
+        "start_to_ready_ms": 216.407,
+        "pause_ms": 2.131,
+        "create_ms": 127.204,
+        "resume_api_ms": 1.251,
+        "resume_to_ping_ms": 10.202,
+        "scheduling": {},
+        "ticks_before": [
+          8942025,
+          8524984,
+          8815499,
+          8974093,
+          8955163,
+          9200744,
+          9314721,
+          7626771
+        ],
+        "ticks_restored": [
+          13968545,
+          19932046,
+          29682271,
+          19738275,
+          21764375,
+          21693982,
+          22674851,
+          14918854
+        ],
+        "guest_ns": {
+          "report_wall": 181946641,
+          "report_cpu": 51486842,
+          "written_wall": 195311932,
+          "written_cpu": 64851777,
+          "ping_wall": 206327561,
+          "ping_cpu": 66246845
+        }
+      },
+      {
+        "start_to_ready_ms": 194.794,
+        "pause_ms": 0.548,
+        "create_ms": 107.209,
+        "resume_api_ms": 1.182,
+        "resume_to_ping_ms": 9.209,
+        "scheduling": {},
+        "ticks_before": [
+          8353824,
+          9160276,
+          5999846,
+          7009544,
+          6048254,
+          5774758,
+          6273843,
+          5166643
+        ],
+        "ticks_restored": [
+          26930912,
+          14993293,
+          16028385,
+          17197473,
+          16665907,
+          15054799,
+          16738701,
+          11538207
+        ],
+        "guest_ns": {
+          "report_wall": 171058665,
+          "report_cpu": 50496662,
+          "written_wall": 174412665,
+          "written_cpu": 53850439,
+          "ping_wall": 182750369,
+          "ping_cpu": 55382790
+        }
+      }
+    ],
+    "firecracker": [
+      {
+        "start_to_ready_ms": 201.366,
+        "pause_ms": 1.787,
+        "create_ms": 153.307,
+        "resume_api_ms": 3.631,
+        "resume_to_ping_ms": 11.547,
+        "scheduling": {},
+        "ticks_before": [
+          8127958,
+          7830656,
+          7983790,
+          8162090,
+          7993289,
+          8294478,
+          8222595,
+          8057836
+        ],
+        "ticks_restored": [
+          11602590,
+          11137645,
+          15990015,
+          17491064,
+          11667969,
+          11965821,
+          11781836,
+          11653057
+        ],
+        "guest_ns": {
+          "report_wall": 165689859,
+          "report_cpu": 39108070,
+          "written_wall": 168377222,
+          "written_cpu": 40556876,
+          "ping_wall": 340821116,
+          "ping_cpu": 41748338
+        }
+      },
+      {
+        "start_to_ready_ms": 144.007,
+        "pause_ms": 0.435,
+        "create_ms": 156.56,
+        "resume_api_ms": 5.454,
+        "resume_to_ping_ms": 175.386,
+        "scheduling": {},
+        "ticks_before": [
+          7809416,
+          7777752,
+          8538456,
+          8682942,
+          7821628,
+          7772005,
+          7726641,
+          7751646
+        ],
+        "ticks_restored": [
+          16190796,
+          17036594,
+          15934415,
+          17532678,
+          13414635,
+          13406097,
+          13383827,
+          13289848
+        ],
+        "guest_ns": {
+          "report_wall": 160542429,
+          "report_cpu": 40361689,
+          "written_wall": 496215454,
+          "written_cpu": 211066537,
+          "ping_wall": 496479166,
+          "ping_cpu": 211211620
+        }
+      },
+      {
+        "start_to_ready_ms": 188.967,
+        "pause_ms": 3.012,
+        "create_ms": 170.83,
+        "resume_api_ms": 4.094,
+        "resume_to_ping_ms": 10.452,
+        "scheduling": {},
+        "ticks_before": [
+          8104704,
+          7989685,
+          8021409,
+          8078703,
+          8579779,
+          8516364,
+          8202919,
+          8184607
+        ],
+        "ticks_restored": [
+          13504164,
+          12199652,
+          12139047,
+          13378527,
+          11403621,
+          11290741,
+          10901774,
+          10862760
+        ],
+        "guest_ns": {
+          "report_wall": 160605818,
+          "report_cpu": 35203869,
+          "written_wall": 161868241,
+          "written_cpu": 36427157,
+          "ping_wall": 334342826,
+          "ping_cpu": 37366616
+        }
+      },
+      {
+        "start_to_ready_ms": 167.29,
+        "pause_ms": 2.657,
+        "create_ms": 162.042,
+        "resume_api_ms": 4.491,
+        "resume_to_ping_ms": 14.697,
+        "scheduling": {},
+        "ticks_before": [
+          8230038,
+          8255155,
+          8051333,
+          8156234,
+          8309239,
+          8306163,
+          8230546,
+          8130632
+        ],
+        "ticks_restored": [
+          18321178,
+          18804897,
+          11839213,
+          12731558,
+          12785472,
+          13480772,
+          12757928,
+          12790631
+        ],
+        "guest_ns": {
+          "report_wall": 163137734,
+          "report_cpu": 39410660,
+          "written_wall": 164795551,
+          "written_cpu": 41015443,
+          "ping_wall": 341496465,
+          "ping_cpu": 42363990
+        }
+      },
+      {
+        "start_to_ready_ms": 190.107,
+        "pause_ms": 0.516,
+        "create_ms": 154.054,
+        "resume_api_ms": 5.05,
+        "resume_to_ping_ms": 13.274,
+        "scheduling": {},
+        "ticks_before": [
+          5993932,
+          5848501,
+          5644542,
+          5712490,
+          6118129,
+          6035556,
+          5613698,
+          5815532
+        ],
+        "ticks_restored": [
+          11891250,
+          11020505,
+          10798139,
+          11916020,
+          12937174,
+          12938149,
+          14710518,
+          15010983
+        ],
+        "guest_ns": {
+          "report_wall": 160742995,
+          "report_cpu": 35390091,
+          "written_wall": 162235328,
+          "written_cpu": 36844958,
+          "ping_wall": 335208786,
+          "ping_cpu": 38105531
+        }
+      },
+      {
+        "start_to_ready_ms": 179.951,
+        "pause_ms": 0.482,
+        "create_ms": 155.525,
+        "resume_api_ms": 5.845,
+        "resume_to_ping_ms": 14.256,
+        "scheduling": {},
+        "ticks_before": [
+          6857088,
+          8354411,
+          8254759,
+          8674738,
+          6934482,
+          7020845,
+          5598932,
+          6768436
+        ],
+        "ticks_restored": [
+          15602802,
+          17324282,
+          16282555,
+          18087121,
+          15558158,
+          15969961,
+          14227400,
+          15503916
+        ],
+        "guest_ns": {
+          "report_wall": 159564263,
+          "report_cpu": 35466419,
+          "written_wall": 160586586,
+          "written_cpu": 36483573,
+          "ping_wall": 335809459,
+          "ping_cpu": 38190171
+        }
+      },
+      {
+        "start_to_ready_ms": 177.0,
+        "pause_ms": 0.911,
+        "create_ms": 155.529,
+        "resume_api_ms": 3.985,
+        "resume_to_ping_ms": 10.315,
+        "scheduling": {},
+        "ticks_before": [
+          4623447,
+          4666838,
+          7861883,
+          8096005,
+          4559181,
+          4677553,
+          7688882,
+          7889654
+        ],
+        "ticks_restored": [
+          8986482,
+          9335758,
+          10844583,
+          12336216,
+          7787054,
+          8895905,
+          16222935,
+          16630706
+        ],
+        "guest_ns": {
+          "report_wall": 163037879,
+          "report_cpu": 34055883,
+          "written_wall": 164382156,
+          "written_cpu": 35359670,
+          "ping_wall": 335072087,
+          "ping_cpu": 36491049
+        }
+      },
+      {
+        "start_to_ready_ms": 174.794,
+        "pause_ms": 2.108,
+        "create_ms": 158.048,
+        "resume_api_ms": 6.999,
+        "resume_to_ping_ms": 13.768,
+        "scheduling": {},
+        "ticks_before": [
+          7952656,
+          7955074,
+          8596813,
+          8509381,
+          7771195,
+          8020651,
+          7692410,
+          8020146
+        ],
+        "ticks_restored": [
+          16666606,
+          16631969,
+          26219888,
+          16936342,
+          16816791,
+          12998653,
+          12381743,
+          16969082
+        ],
+        "guest_ns": {
+          "report_wall": 162097131,
+          "report_cpu": 36668547,
+          "written_wall": 163156317,
+          "written_cpu": 37681048,
+          "ping_wall": 338254236,
+          "ping_cpu": 39054106
+        }
+      },
+      {
+        "start_to_ready_ms": 189.997,
+        "pause_ms": 1.551,
+        "create_ms": 154.809,
+        "resume_api_ms": 3.855,
+        "resume_to_ping_ms": 13.821,
+        "scheduling": {},
+        "ticks_before": [
+          7509426,
+          7444299,
+          7306328,
+          7368755,
+          7168775,
+          7383814,
+          7249381,
+          7255956
+        ],
+        "ticks_restored": [
+          12359568,
+          12386237,
+          11170879,
+          12499968,
+          12289260,
+          13091189,
+          15976445,
+          16054674
+        ],
+        "guest_ns": {
+          "report_wall": 163161454,
+          "report_cpu": 36888187,
+          "written_wall": 166045435,
+          "written_cpu": 38620399,
+          "ping_wall": 337601052,
+          "ping_cpu": 39729424
+        }
+      }
+    ],
+    "baseline": [
+      {
+        "start_to_ready_ms": 199.233,
+        "pause_ms": 0.416,
+        "create_ms": 122.896,
+        "resume_api_ms": 1.034,
+        "resume_to_ping_ms": 14.579,
+        "scheduling": {},
+        "ticks_before": [
+          6871439,
+          6946100,
+          6624857,
+          7167535,
+          8437540,
+          8351350,
+          7257195,
+          7425428
+        ],
+        "ticks_restored": [
+          18110854,
+          18414457,
+          11136043,
+          11911859,
+          12990157,
+          13694476,
+          12217225,
+          12420108
+        ],
+        "guest_ns": {
+          "report_wall": 180232381,
+          "report_cpu": 49959701,
+          "written_wall": 183342715,
+          "written_cpu": 53069805,
+          "ping_wall": 528755755,
+          "ping_cpu": 55870484
+        }
+      },
+      {
+        "start_to_ready_ms": 225.484,
+        "pause_ms": 0.441,
+        "create_ms": 122.245,
+        "resume_api_ms": 1.101,
+        "resume_to_ping_ms": 11.993,
+        "scheduling": {},
+        "ticks_before": [
+          9690635,
+          7894038,
+          6536314,
+          6668204,
+          8092368,
+          6386710,
+          6800489,
+          6931328
+        ],
+        "ticks_restored": [
+          15934409,
+          16010970,
+          14201249,
+          14478928,
+          17466080,
+          12910552,
+          15089359,
+          16710249
+        ],
+        "guest_ns": {
+          "report_wall": 182076820,
+          "report_cpu": 44747456,
+          "written_wall": 191906384,
+          "written_cpu": 54577341,
+          "ping_wall": 545038088,
+          "ping_cpu": 55623068
+        }
+      },
+      {
+        "start_to_ready_ms": 167.958,
+        "pause_ms": 0.399,
+        "create_ms": 127.015,
+        "resume_api_ms": 1.092,
+        "resume_to_ping_ms": 11.497,
+        "scheduling": {},
+        "ticks_before": [
+          8379677,
+          9374467,
+          9470205,
+          10508163,
+          9517914,
+          9648553,
+          9247061,
+          9390235
+        ],
+        "ticks_restored": [
+          19816004,
+          23538499,
+          16352415,
+          17861243,
+          16662872,
+          14931189,
+          18336767,
+          16697723
+        ],
+        "guest_ns": {
+          "report_wall": 177119475,
+          "report_cpu": 46439901,
+          "written_wall": 180620403,
+          "written_cpu": 49944180,
+          "ping_wall": 533697496,
+          "ping_cpu": 54841736
+        }
+      },
+      {
+        "start_to_ready_ms": 198.265,
+        "pause_ms": 0.417,
+        "create_ms": 118.822,
+        "resume_api_ms": 1.979,
+        "resume_to_ping_ms": 10.866,
+        "scheduling": {},
+        "ticks_before": [
+          4956770,
+          5716872,
+          2796128,
+          2718123,
+          2784849,
+          2791695,
+          5074383,
+          5887728
+        ],
+        "ticks_restored": [
+          8285323,
+          10760993,
+          8026276,
+          6913503,
+          5801800,
+          5563568,
+          7627714,
+          8777689
+        ],
+        "guest_ns": {
+          "report_wall": 167308677,
+          "report_cpu": 46512284,
+          "written_wall": 173310778,
+          "written_cpu": 52514540,
+          "ping_wall": 519277350,
+          "ping_cpu": 53760359
+        }
+      },
+      {
+        "start_to_ready_ms": 218.025,
+        "pause_ms": 0.466,
+        "create_ms": 113.432,
+        "resume_api_ms": 1.153,
+        "resume_to_ping_ms": 9.087,
+        "scheduling": {},
+        "ticks_before": [
+          8542556,
+          8673165,
+          8579633,
+          8573646,
+          8345786,
+          8542817,
+          8742802,
+          8542384
+        ],
+        "ticks_restored": [
+          17522935,
+          19111423,
+          19738603,
+          19359446,
+          17684734,
+          18804622,
+          20431260,
+          18850093
+        ],
+        "guest_ns": {
+          "report_wall": 184289495,
+          "report_cpu": 51023426,
+          "written_wall": 186743708,
+          "written_cpu": 53477672,
+          "ping_wall": 528707683,
+          "ping_cpu": 54922319
+        }
+      },
+      {
+        "start_to_ready_ms": 163.704,
+        "pause_ms": 0.451,
+        "create_ms": 113.866,
+        "resume_api_ms": 1.159,
+        "resume_to_ping_ms": 15.276,
+        "scheduling": {},
+        "ticks_before": [
+          6781937,
+          6916834,
+          6085356,
+          5894543,
+          6841272,
+          6824981,
+          5983977,
+          5899093
+        ],
+        "ticks_restored": [
+          16656454,
+          18478244,
+          17756596,
+          16727235,
+          19134291,
+          18896324,
+          19031206,
+          17416240
+        ],
+        "guest_ns": {
+          "report_wall": 169953574,
+          "report_cpu": 49342082,
+          "written_wall": 170746499,
+          "written_cpu": 50134944,
+          "ping_wall": 523416525,
+          "ping_cpu": 51529912
+        }
+      },
+      {
+        "start_to_ready_ms": 161.161,
+        "pause_ms": 0.362,
+        "create_ms": 116.061,
+        "resume_api_ms": 0.945,
+        "resume_to_ping_ms": 9.482,
+        "scheduling": {},
+        "ticks_before": [
+          8760296,
+          8860182,
+          7194601,
+          7480805,
+          7137898,
+          6772907,
+          7010386,
+          7133487
+        ],
+        "ticks_restored": [
+          16241516,
+          17552860,
+          15648816,
+          16513080,
+          16764018,
+          16056570,
+          15288909,
+          15525031
+        ],
+        "guest_ns": {
+          "report_wall": 171556009,
+          "report_cpu": 46119744,
+          "written_wall": 172303545,
+          "written_cpu": 46867116,
+          "ping_wall": 522290797,
+          "ping_cpu": 49302786
+        }
+      },
+      {
+        "start_to_ready_ms": 191.182,
+        "pause_ms": 1.807,
+        "create_ms": 132.96,
+        "resume_api_ms": 1.083,
+        "resume_to_ping_ms": 11.862,
+        "scheduling": {},
+        "ticks_before": [
+          8193880,
+          8919821,
+          6924822,
+          6405263,
+          5894162,
+          5877203,
+          6522338,
+          7273825
+        ],
+        "ticks_restored": [
+          15637419,
+          18407474,
+          14767084,
+          15197351,
+          14738653,
+          16206457,
+          13330719,
+          15644911
+        ],
+        "guest_ns": {
+          "report_wall": 183915277,
+          "report_cpu": 50954818,
+          "written_wall": 191950096,
+          "written_cpu": 58989653,
+          "ping_wall": 539887161,
+          "ping_cpu": 60506436
+        }
+      },
+      {
+        "start_to_ready_ms": 183.682,
+        "pause_ms": 0.406,
+        "create_ms": 113.009,
+        "resume_api_ms": 1.131,
+        "resume_to_ping_ms": 16.13,
+        "scheduling": {},
+        "ticks_before": [
+          6403785,
+          6361749,
+          6166096,
+          6393506,
+          8083463,
+          8052415,
+          6289227,
+          6296027
+        ],
+        "ticks_restored": [
+          10842779,
+          15551905,
+          14658295,
+          23547521,
+          16877397,
+          13079911,
+          15559461,
+          15994065
+        ],
+        "guest_ns": {
+          "report_wall": 168428276,
+          "report_cpu": 46855018,
+          "written_wall": 168495669,
+          "written_cpu": 46920861,
+          "ping_wall": 525460088,
+          "ping_cpu": 48461922
+        }
+      }
+    ]
+  }
+}

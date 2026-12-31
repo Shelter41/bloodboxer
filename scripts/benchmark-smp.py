@@ -27,9 +27,9 @@ def request(proc, command):
     return read(proc, b"\n").strip()
 
 
-def progress(proc, previous):
+def progress(proc, previous, command=b"R"):
     time.sleep(.08)
-    current = list(map(int, request(proc, b"R").split()))
+    current = list(map(int, request(proc, command).split()))
     check(len(previous) == len(current) and all(a < b for a, b in zip(previous, current)),
           ("pinned CPU stalled", previous, current))
     return current
@@ -78,7 +78,7 @@ def scheduling(pid, start):
                 created=len(end.keys() - start.keys()), exited=len(start.keys() - end.keys()))
 
 
-def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, settle_ms, throughput):
+def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, settle_ms, throughput, guest_time):
     with tempfile.TemporaryDirectory() as tmp:
         sock = Path(tmp) / "api"
         state, ram = Path(tmp) / "state", Path(tmp) / "ram"
@@ -104,7 +104,7 @@ def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, s
                     check(reply.startswith(b"@") and len(reply) == 9, reply)
                     workload[field] = int(reply[1:], 16) / 1e6
             check(request(proc, b"N" if background else b"L") == b"started", "start workers")
-            before = progress(proc, [0] * cpus)
+            before = progress(proc, [0] * cpus, b"r" if guest_time else b"R")
             # Separate the last console write from pause without changing
             # either paused interval or interrupting the pinned workers.
             if settle_ms:
@@ -139,6 +139,14 @@ def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, s
             if profile:
                 stats = scheduling(pid, tasks)
                 stats["client"] = scheduling(os.getpid(), host)["main"]
+            if guest_time:
+                # The last counter write can straddle the snapshot. Report
+                # how much of that interval Linux charged to the agent.
+                stamps = list(map(int, request(proc, b"p").split()))
+                check(len(stamps) == 6 and all(stamps[i] >= stamps[i-2] for i in range(2, 6)),
+                      ("guest clock went backwards", stamps))
+                workload["guest_ns"] = dict(zip(
+                    ("report_wall", "report_cpu", "written_wall", "written_cpu", "ping_wall", "ping_cpu"), stamps))
             check(int(request(proc, b"O")) == cpus, "CPU count changed on restore")
             # Check twice so that ticks before the original pause cannot
             # mask a failure to run a secondary CPU after restore.
@@ -162,6 +170,10 @@ def main():
     parser.add_argument("--compare-cpu", choices=profiles, help="rotate another CPU profile on the current executable")
     parser.add_argument("--baseline-cpu", choices=profiles,
                         help="CPU profile for the baseline binary only")
+    parser.add_argument("--baseline-pause-clock", choices=("elapsed", "freeze"),
+                        help="override the pause clock for the baseline, including same-binary comparisons")
+    parser.add_argument("--guest-time", action="store_true",
+                        help="sample guest monotonic and thread CPU clocks around the final write and ping")
     parser.add_argument("--throughput", action="store_true",
                         help="also time 32 MiB gzip decompression and 2 GiB of libc byte searches")
     parser.add_argument("--background-load", action="store_true",
@@ -174,6 +186,8 @@ def main():
     args = parser.parse_args()
     if args.baseline_cpu and not args.baseline:
         parser.error("--baseline-cpu requires --baseline")
+    if args.baseline_pause_clock and not args.baseline:
+        parser.error("--baseline-pause-clock requires --baseline")
     if args.settle_ms < 0:
         parser.error("settle-ms cannot be negative")
     if args.hold_ms < 1 or args.runs < 1 or not 256 <= args.memory_mib <= 16384:
@@ -191,18 +205,23 @@ def main():
         samples["comparison"] = []
     names = list(samples)
     profile = os.getenv("BLOODBOXER_CPU", "host")
+    clock = os.getenv("BLOODBOXER_PAUSE_CLOCK", "freeze")
+    baseline_clock = args.baseline_pause_clock or clock
     modes = dict(baseline=args.baseline_cpu or profile, comparison=args.compare_cpu)
     for i in range(args.runs + 1):
         for key in names:
             os.environ["BLOODBOXER_CPU"] = modes.get(key, profile)
+            os.environ["BLOODBOXER_PAUSE_CLOCK"] = baseline_clock if key == "baseline" else clock
             row = trial(files[key], key == "firecracker", boot, args.vcpus, args.memory_mib,
-                        args.schedstat, args.hold_ms, args.background_load, args.settle_ms, args.throughput)
+                        args.schedstat, args.hold_ms, args.background_load, args.settle_ms, args.throughput, args.guest_time)
             if i:
                 samples[key].append(row)
         names = names[1:] + names[:1]
     medians = {k: {field: statistics.median(r[field] for r in rows)
                    for field in rows[0] if field.endswith("_ms")} for k, rows in samples.items()}
     print(json.dumps(dict(host_kernel=platform.release(), cpu_vendor=vendor(), cpu_profile=profile,
+          pause_clock=clock, baseline_pause_clock=baseline_clock if args.baseline else None,
+          guest_time=args.guest_time,
           baseline_cpu=args.baseline_cpu or (profile if args.baseline else None), compare_cpu=args.compare_cpu,
           vcpus=args.vcpus, hold_ms=args.hold_ms, worker_nice=10 if args.background_load else 0,
           settle_ms=args.settle_ms, memory_mib=args.memory_mib, cmdline=boot["boot_args"],

@@ -387,6 +387,26 @@ then run `./scripts/test-snapshot.py` and `./scripts/test-snapshot.py --disk`
 from the fixture directory on Linux KVM. Add `--measure-api` to include fresh
 supervisor processes.
 
+### Guest time while paused
+
+Bloodboxer freezes the KVM clock and guest timestamp counters by
+default (`BLOODBOXER_PAUSE_CLOCK=freeze`). This keeps Linux from charging
+the paused interval to a running thread, which can [delay the first
+reply](../benchmarks/intel-resume/README.md) under load. Every save
+during the same pause uses the same clock reading.
+
+Set **`BLOODBOXER_PAUSE_CLOCK=elapsed`** on the API process to let guest
+time advance during pauses as in earlier builds. The source setting
+controls time up to capture. The destination setting controls the wait
+between a paused load and resume. Set it on both processes for consistent
+behavior. The policy is local to each process and does not change the
+snapshot format. It cannot remove time already recorded by the source.
+
+Freezing requires x86 KVM vCPU TSC offset support. If the startup probe
+fails, use `elapsed` to launch a controlled guest on that host. Timers
+may still be pending on resume. This setting does not synchronize wall
+time with external services or freeze every device timer.
+
 ### Incremental snapshots
 
 Use incremental saves for a serial guest that you checkpoint repeatedly.

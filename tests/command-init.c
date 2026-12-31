@@ -187,6 +187,16 @@ static int hold_vector(unsigned id) {
     return 0;
 }
 
+// Opt-in scheduler diagnostic. Keep the samples in guest memory until
+// after the host has timed the first ping. PID 1 is single-threaded.
+static struct { uint64_t wall, cpu; } stamps[3];
+static void sample_clock(unsigned i) {
+    struct timespec t;
+    stamps[i].wall = now();
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)) _exit(80);
+    stamps[i].cpu = t.tv_sec * 1000000000ULL + t.tv_nsec;
+}
+
 static int cpu_probe(char cmd) {
     cpu_set_t mask;
     if (sched_getaffinity(0, sizeof mask, &mask)) return -1;
@@ -254,6 +264,7 @@ static int cpu_probe(char cmd) {
         load = NULL;
         return dprintf(1, "stopped\n");
     }
+    if (cmd == 'r') sample_clock(0);
     for (int i = 0; i < n; ++i) {
         uint64_t value = atomic_load_explicit(&load[i].ticks, memory_order_relaxed);
         if (dprintf(1, "%lu%c", (unsigned long)value, i + 1 == n ? '\n' : ' ') < 0) return -1;
@@ -272,6 +283,13 @@ int main(int argc, char **argv) {
     unsigned char *area = NULL;
     const unsigned mib = 1024 * 1024;
     while (read(channel, &request, 1) == 1) {
+        if (request == 'P' && stamps[0].wall) sample_clock(2);
+        if (request == 'p') {
+            if (!stamps[2].wall) return 9;
+            if (dprintf(1, "%lu %lu %lu %lu %lu %lu\n", stamps[0].wall, stamps[0].cpu,
+                        stamps[1].wall, stamps[1].cpu, stamps[2].wall, stamps[2].cpu) < 0) return 9;
+            continue;
+        }
         if (request == 'I') {
             if (topology() < 0) return 8;
             continue;
@@ -280,8 +298,9 @@ int main(int argc, char **argv) {
             if (resize_probe(request) < 0) return 8;
             continue;
         }
-        if (request == 'y' || request == 'z' || request == 't' || request == 'O' || request == 'L' || request == 'N' || request == 'R' || request == 'Z') {
+        if (request == 'y' || request == 'z' || request == 't' || request == 'O' || request == 'L' || request == 'N' || request == 'R' || request == 'r' || request == 'Z') {
             if (cpu_probe(request) < 0) return 8;
+            if (request == 'r') sample_clock(1);
             continue;
         }
         // Snapshot fixture. Touch real guest pages, then verify their contents

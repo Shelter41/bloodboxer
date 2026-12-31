@@ -9,6 +9,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 | [Asynchronous persistence](intel-persist/README.md) | Guest interruption, time to completion, sync controls and writer crash tests |
 | [Working set prefetch](intel-prefetch/README.md) | First command after restore, cache residency, major faults and I/O |
 | [Incremental snapshots](intel-dirty/README.md) | Dirty tracking overhead, saves after rewriting or zeroing RAM, direct restore and full snapshot compatibility |
+| [Guest time while paused](intel-resume/README.md) | First serial reply under load, guest thread CPU accounting and two pause lengths |
 | [CPU scheduling and device exits](intel-scheduling/README.md) | Three-way serial and vsock timings, CPU wait time and first reply after a loaded restore |
 | [Portable AVX2](intel-avx2/README.md) | Byte search, gzip, boot, save and resume with portable AVX2, portable v2, native and Firecracker |
 | [Portable workload throughput](intel-throughput/README.md) | Guest gzip and libc searches with portable-v2, native Bloodboxer and Firecracker |

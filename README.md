@@ -87,12 +87,11 @@ cut median serial ping from **213 to 149 µs**. Firecracker measured 165 µs
 and ran `/bin/true` faster over serial. Over vsock, the same command took
 1.54 ms on Bloodboxer and 1.56 ms on Firecracker. Results varied across boots.
 
-**Busy restores still have long delays.** With eight busy vCPUs and an
-80 ms hold before save and after load, two of twelve Bloodboxer replies
-took 180–191 ms. The slowest Firecracker reply in that run took 14 ms.
-In a repeat with an updated guest, **seven of nine** Bloodboxer replies
-exceeded 170 ms. See the [scheduling tests](benchmarks/intel-scheduling/README.md#first-reply-under-load)
-and the [one-to-eight-vCPU tests](benchmarks/intel-smp/README.md).
+With eight busy vCPUs, Linux sometimes charged paused time to the guest
+agent. [Freezing the guest clock](docs/guide.md#guest-time-while-paused)
+cut the slowest first reply after resume from **189.2 to 28.2 ms** in
+[24 trials](benchmarks/intel-resume/README.md). The median fell from
+12.94 to 10.51 ms. Firecracker measured 11.83 ms with a 94.9 ms maximum.
 
 The earlier [memory comparison](benchmarks/intel-memory/README.md) covers six
 sizes from 256 MiB to 16 GiB on one Intel Core i7-7700. At **16 GiB**,
@@ -214,10 +213,13 @@ curl --unix-socket ./api.sock http://localhost/
 ```
 
 Configure the machine and boot source, then send `InstanceStart` to
-`PUT /actions`. Use `PATCH /vm` to pause or resume. The
+`PUT /actions`. Use `PATCH /vm` to pause or resume. By default, Bloodboxer
+[freezes guest time](docs/guide.md#guest-time-while-paused) during pauses.
+Set `BLOODBOXER_PAUSE_CLOCK=elapsed` to keep guest time advancing or
+to run on a host without KVM vCPU TSC offset support. The
 [snapshot integration test](scripts/test-snapshot.py) shows a complete
 save and restore sequence. Bloodboxer uses its own snapshot format.
-Restore reads the saved CPU profile and clock automatically. For a new
+Restore reads the saved CPU profile and TSC rate automatically. For a new
 VM that can move between Intel and AMD, pass the target's
 [`probe-portable` report](docs/portable.md) as `BLOODBOXER_PEER` before
 boot. A fresh VM without a peer uses the native CPU unless overridden.

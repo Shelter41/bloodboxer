@@ -1,0 +1,71 @@
+namespace bloodboxer
+
+// A pause can span multiple saves. Keep a single anchor on the stack
+// until resume, with the CPU workers parked throughout.
+priv struct PauseClock {
+    ns: u64,
+    ticks: [u64; 8],
+    offsets: [u64; 8],
+}
+
+priv const DEFAULT_PAUSE_CLOCK: str = "freeze"
+
+priv fn pause_policy(name: str) -> Option<bool> {
+    if name == "freeze" { return .Some(true) }
+    if name == "elapsed" { return .Some(false) }
+    .None
+}
+
+priv fn pause_time(vm: i32, cpus: Cpus, mut stamp: PauseClock) -> i32 needs { Kvm } {
+    let rc = Kvm.read_clock(vm, mut stamp.ns)
+    if rc < 0 { return rc }
+    for i in 0..cpus.total {
+        rc = Kvm.read_tsc(cpus.fds[i], mut stamp.ticks[i])
+        if rc < 0 { return rc }
+        rc = Kvm.read_offset(cpus.fds[i], mut stamp.offsets[i])
+        if rc < 0 { return rc }
+    }
+    0
+}
+
+// Guest ticks already reflect KVM scaling. Remove one common interval
+// from every offset so sampling skew cannot accumulate across pauses.
+// IA32_TSC writes can be coalesced by KVM for short intervals.
+priv fn resumed_offset(offset: u64, start: u64, end: u64) -> u64 {
+    offset.wrapping_sub(end.wrapping_sub(start))
+}
+
+priv fn resume_time(vm: i32, cpus: Cpus, stamp: PauseClock) -> i32 needs { Kvm } {
+    let end = 0u64
+    let rc = Kvm.read_tsc(cpus.fds[0], mut end)
+    if rc < 0 { return rc }
+    rc = Kvm.set_clock(vm, stamp.ns)
+    if rc < 0 { return rc }
+    for i in 0..cpus.total {
+        let offset = resumed_offset(stamp.offsets[i], stamp.ticks[0], end)
+        rc = Kvm.set_offset(cpus.fds[i], offset)
+        if rc < 0 { return rc }
+    }
+    0
+}
+
+test "paused TSC shifts preserve CPU skew through counter wrap and repeated pauses" {
+    let last = 0xffffffffffffffffu64
+    assert resumed_offset(3, last - 1, 5) == last - 3
+    assert resumed_offset(7, 5, 5) == 7
+    let a = 1u64
+    let b = 22u64
+    for i in 0u64..100 {
+        a = resumed_offset(a, i, 1000)
+        b = resumed_offset(b, i, 1000)
+        assert b.wrapping_sub(a) == 21
+    }
+}
+
+test "pause clock freezes by default and rejects unknown modes" {
+    assert pause_policy(DEFAULT_PAUSE_CLOCK) is .Some(true)
+    assert pause_policy("freeze") is .Some(true)
+    assert pause_policy("elapsed") is .Some(false)
+    assert pause_policy("") is .None
+    assert pause_policy("other") is .None
+}

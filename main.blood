@@ -45,7 +45,12 @@ extern service Kvm {
     fn machine_size() -> u64 = "bb_machine_size"
     fn device_offset() -> u64 = "bb_device_offset"
     fn random(mut data: [u8]) -> i32 = "bb_random"
-    fn capture(cpu: i32, id: u32, mut data: [u8]) -> i32 = "bb_capture"
+    fn read_clock(vm: i32, mut ns: u64) -> i32 = "bb_read_clock"
+    fn set_clock(vm: i32, ns: u64) -> i32 = "bb_set_clock"
+    fn read_tsc(cpu: i32, mut ticks: u64) -> i32 = "bb_read_tsc"
+    fn read_offset(cpu: i32, mut offset: u64) -> i32 = "bb_read_offset"
+    fn set_offset(cpu: i32, offset: u64) -> i32 = "bb_set_offset"
+    fn capture(cpu: i32, id: u32, mut data: [u8], frozen: i32, ns: u64, ticks: u64) -> i32 = "bb_capture"
     fn apply(cpu: i32, id: u32, data: [u8]) -> i32 = "bb_apply"
     fn persist(path: [u8], base: u64, bytes: u64, state: [u8], prefix: [u8], ranges: [u64], packed: i32) -> i32 = "bb_persist"
     fn persist_status(path: [u8]) -> i32 = "bb_persist_status"
@@ -269,7 +274,9 @@ priv fn run_machine(device: KvmDevice, size: u64, args: Vec<str>, ram: Ram, coun
         }
         rc = configure_cpu(fd, cpu, policy, 0, count)
         if rc < 0 { return error("configure CPUID", rc) }
-        let cpus = Cpus { total: count, fds: [-1; 8], pages: [0; 8] }
+        let setting = std.os.env("BLOODBOXER_PAUSE_CLOCK") ?? DEFAULT_PAUSE_CLOCK
+        let .Some(freeze) = pause_policy(setting) else { return error("invalid BLOODBOXER_PAUSE_CLOCK", -22) }
+        let cpus = Cpus { total: count, freeze, fds: [-1; 8], pages: [0; 8] }
         cpus.fds[0] = cpu
         cpus.pages[0] = area
         return with_cpus(device, machine, size, ram, args, tap, hardware, image, policy, entry, 1, mut cpus)
@@ -304,6 +311,12 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     let block = args[0] == "linux-block" || args[0] == "linux-block-stdio" || (restore && args.len() >= 4 && args[3] != "")
     rc = Kvm.control_open(fd, vm, cpu, if restore { 1 } else { 0 })
     if rc < 0 { return error("prepare control or restore", rc) }
+    if cpus.freeze && Kvm.control_mode() != 0 {
+        // Check before launch. A partially shifted machine must never run.
+        let offset = 0u64
+        rc = Kvm.read_offset(cpu, mut offset)
+        if rc < 0 { return error("KVM TSC offset unavailable", rc) }
+    }
     let devices = if restore {
         let start = Kvm.device_offset()
         decode_devices(image[start..start + DEVICE_BYTES], ram.bytes) ?? return error("snapshot devices", -22)

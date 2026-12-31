@@ -48,6 +48,7 @@ if [ "$mode" = --tcg ]; then
     docker build -t bloodboxer-test-qemu:local - < tests/Dockerfile.tcg
     # The simulator exports RAM just before the first KVM_RUN, then checks
     # a synthetic UART read, write and reset independently of TCG.
+    run_guest bloodboxer-tests:local python3 /src/tests/pause-policy.py /src/build/simulated /kernel init.cpio "$cmdline"
     output=$(run_guest -e BB_TEST_EXPORT=1 bloodboxer-tests:local \
         timeout 30 /src/build/simulated linux /kernel init.cpio "$cmdline")
     test "$output" = X
