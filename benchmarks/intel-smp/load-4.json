@@ -1,0 +1,141 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "intel-no-pmu",
+  "vcpus": 4,
+  "memory_mib": 256,
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "sha256": {
+    "bloodboxer": "3461336f9bad305ccc35e11cf553636d18214f1850a3ccb4ce94fe4e07c43830",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "init": "0e9922c788e5f66f0d750a1cb4742b223103b18abe8fbf6a800172ab3d2eb408"
+  },
+  "median": {
+    "bloodboxer": {
+      "start_to_ready_ms": 157.38,
+      "pause_ms": 0.387,
+      "create_ms": 103.89,
+      "resume_to_ping_ms": 8.749
+    },
+    "firecracker": {
+      "start_to_ready_ms": 134.085,
+      "pause_ms": 0.487,
+      "create_ms": 153.855,
+      "resume_to_ping_ms": 8.048
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "start_to_ready_ms": 162.19,
+        "pause_ms": 0.412,
+        "create_ms": 103.409,
+        "resume_to_ping_ms": 8.749,
+        "ticks_before": [
+          17756190,
+          14193085,
+          17920840,
+          14145239
+        ],
+        "ticks_restored": [
+          36231572,
+          33516326,
+          36244679,
+          31937780
+        ]
+      },
+      {
+        "start_to_ready_ms": 153.185,
+        "pause_ms": 0.354,
+        "create_ms": 114.122,
+        "resume_to_ping_ms": 8.335,
+        "ticks_before": [
+          17186568,
+          13991087,
+          14060500,
+          17444835
+        ],
+        "ticks_restored": [
+          35231473,
+          31435407,
+          32975907,
+          35756247
+        ]
+      },
+      {
+        "start_to_ready_ms": 157.38,
+        "pause_ms": 0.387,
+        "create_ms": 103.89,
+        "resume_to_ping_ms": 9.508,
+        "ticks_before": [
+          15037503,
+          14938622,
+          17997719,
+          17952482
+        ],
+        "ticks_restored": [
+          34154622,
+          31248402,
+          35182724,
+          37903985
+        ]
+      }
+    ],
+    "firecracker": [
+      {
+        "start_to_ready_ms": 134.085,
+        "pause_ms": 0.489,
+        "create_ms": 140.154,
+        "resume_to_ping_ms": 8.048,
+        "ticks_before": [
+          17845087,
+          13345324,
+          13325847,
+          16409572
+        ],
+        "ticks_restored": [
+          35161161,
+          31037310,
+          30832102,
+          34305605
+        ]
+      },
+      {
+        "start_to_ready_ms": 112.737,
+        "pause_ms": 0.487,
+        "create_ms": 153.855,
+        "resume_to_ping_ms": 9.589,
+        "ticks_before": [
+          17257213,
+          14399083,
+          17162046,
+          14491445
+        ],
+        "ticks_restored": [
+          34250876,
+          32644227,
+          34306793,
+          32932577
+        ]
+      },
+      {
+        "start_to_ready_ms": 147.181,
+        "pause_ms": 0.372,
+        "create_ms": 169.661,
+        "resume_to_ping_ms": 7.89,
+        "ticks_before": [
+          14139044,
+          17856589,
+          17823566,
+          13752211
+        ],
+        "ticks_restored": [
+          31459114,
+          35430554,
+          35127053,
+          31424402
+        ]
+      }
+    ]
+  }
+}

@@ -4,6 +4,7 @@ priv struct ApiState {
     lost: bool = false,
     phase: str = "Not started",
     memory: u64 = 128,
+    cpus: u64 = 1,
     huge: str = "None",
     kernel: str = "",
     initrd: str = "",
@@ -53,7 +54,7 @@ extern service Supervisor {
     fn now_ms() -> i64 = "bb_mono_ms"
     fn receive(mut dst: [u8], timeout: i32) -> i32 = "bb_receive"
     fn respond(data: [u8], timeout: i32) -> i32 = "bb_respond"
-    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32) -> i32 = "bb_launch"
+    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32) -> i32 = "bb_launch"
     fn interrupt_child() -> i32 = "bb_interrupt_child"
     fn wait_ack(timeout: i32, mut status: i32) -> i32 = "bb_wait_ack"
     fn stop_child() = "bb_stop_child"
@@ -85,8 +86,8 @@ priv fn path_field(doc: std.json.Value, key: str) -> str fails { NotFound } {
 
 priv fn configure(mut vm: ApiState, route: str, doc: std.json.Value) -> bool {
     if route == "/machine-config" {
-        if !fields(doc, ["vcpu_count", "mem_size_mib", "smt", "track_dirty_pages", "pcie_hotplug_ports", "huge_pages"])
-            || std.json.encode(doc.get("vcpu_count") ?? return false) != "1" { return false }
+        if !fields(doc, ["vcpu_count", "mem_size_mib", "smt", "track_dirty_pages", "pcie_hotplug_ports", "huge_pages"]) { return false }
+        let cpus = cpu_count(std.json.encode(doc.get("vcpu_count") ?? return false)) ?? return false
         let mib = memory_mib(std.json.encode(doc.get("mem_size_mib") ?? return false)) ?? return false
         for key in ["smt", "track_dirty_pages"] {
             if has(doc, key) && (doc.get(key) ?? return false) != (std.json.Value.Bool { value: false }) { return false }
@@ -97,6 +98,7 @@ priv fn configure(mut vm: ApiState, route: str, doc: std.json.Value) -> bool {
             if huge != "None" && huge != "Transparent" { return false }
             vm.huge = huge
         }
+        vm.cpus = cpus
         vm.memory = mib
     } else if route == "/boot-source" {
         if !fields(doc, ["kernel_image_path", "boot_args", "initrd_path"]) { return false }
@@ -149,11 +151,12 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool) -> Reply needs
     // The reference reports 128 MiB before configuration. Preserve our
     // historical 256 MiB launch default when machine-config is omitted.
     let mib = if vm.memory == 128 { DEFAULT_RAM / MIB } else { vm.memory }
-    let rc = Supervisor.launch(packed, vm.tap, if paused { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32())
+    let rc = Supervisor.launch(packed, vm.tap, if paused { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32())
     if rc < 0 { return bad("VMM launch failed ($rc)") }
     let status: i32 = 0
     rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status)
-    if rc < 0 || status < 256 || status > 16384 {
+    let active = status & 0xffff
+    if rc < 0 || status < 0 || active < 256 || active > 16384 || status >> 16 >= 8 {
         // A failed start can be retried on this same API socket.
         Supervisor.stop_child()
         let failure = if rc < 0 { rc } else { status }
@@ -161,7 +164,8 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool) -> Reply needs
     }
     // Only a launch ack reports the active size. A restore takes it from
     // the validated snapshot pair, independent of boot configuration.
-    vm.memory = status.to_u64()
+    vm.memory = active.to_u64()
+    vm.cpus = (status >> 16).to_u64() + 1
     vm.phase = if paused { "Paused" } else { "Running" }
     done()
 }
@@ -208,7 +212,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     if method == "GET" {
         if route == "/" { return ok("{\"app_name\":\"Bloodboxer\",\"state\":\"${vm.phase}\"}") }
         if route == "/machine-config" {
-            return ok("{\"vcpu_count\":1,\"mem_size_mib\":${vm.memory},\"huge_pages\":\"${vm.huge}\",\"smt\":false,\"track_dirty_pages\":false,\"pcie_hotplug_ports\":0}")
+            return ok("{\"vcpu_count\":${vm.cpus},\"mem_size_mib\":${vm.memory},\"huge_pages\":\"${vm.huge}\",\"smt\":false,\"track_dirty_pages\":false,\"pcie_hotplug_ports\":0}")
         }
         if route == "/mmds" { return ok(vm.metadata) }
         if route == "/hotplug/memory" && pre { return bad(PREBOOT) }

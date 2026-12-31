@@ -67,6 +67,12 @@ def main():
                 for body in (b'{}extra', b'{"vcpu_count":1,"vcpu_count":2,"mem_size_mib":256}',
                              b'{"vcpu_count":true,"mem_size_mib":256}', b'{"a":"\\xff"}'):
                     exchange(sock, [b"PUT /machine-config HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % len(body), body], 400)
+                for cpus in range(1, 9):
+                    call("/machine-config", dict(vcpu_count=cpus, mem_size_mib=512))
+                    check(call("/machine-config", expected=200)["vcpu_count"] == cpus, "CPU round trip")
+                for invalid in (0, 9, -1, 1.5, True, "2", None):
+                    call("/machine-config", dict(vcpu_count=invalid, mem_size_mib=512), 400)
+                check(call("/machine-config", expected=200)["vcpu_count"] == 8, "partial CPU update")
                 for mib in (256, 1025, 3072, 3073, 16384):
                     call("/machine-config", dict(vcpu_count=1, mem_size_mib=mib, huge_pages="Transparent"))
                     check(call("/machine-config", expected=200)["mem_size_mib"] == mib, "RAM round trip")

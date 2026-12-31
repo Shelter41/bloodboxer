@@ -23,7 +23,7 @@ priv fn table(mut buf: Vec<u8>, at: u64, signature: [u8], length: u64, revision:
     buf[at + 9] = checksum(buf[at..at + length])
 }
 
-priv fn device_tables(socket: bool, disk: bool, net: bool, hardware: Machine) -> Vec<u8> {
+priv fn device_tables(socket: bool, disk: bool, net: bool, hardware: Machine, count: u64) -> Vec<u8> requires count >= 1 && count <= MAX_CPUS {
     let b = Vec.filled<u8>(1024, 0)
     b.copy_from_slice(0, "RSD PTR ", 0, 8)
     b.copy_from_slice(9, "BOXER ", 0, 6)
@@ -43,13 +43,18 @@ priv fn device_tables(socket: bool, disk: bool, net: bool, hardware: Machine) ->
     b.put_u64_le(128 + 140, RSDP + 640)
     table(mut b, 128, "FACP", 276, 6)
 
-    // MADT: one enabled processor, IOAPIC and the legacy timer override.
+    // One enabled LAPIC per vCPU, then an IOAPIC with a distinct ID.
     b.put_u32_le(484, 0xfee00000)
     b.put_u32_le(488, 1)
-    b.copy_from_slice(492, [0,8,0,0,1,0,0,0, 1,12,1,0], 0, 12)
-    b.put_u32_le(504, 0xfec00000)
-    b.copy_from_slice(512, [2,10,0,0,2,0,0,0,0,0], 0, 10)
-    table(mut b, 448, "APIC", 74, 5)
+    for i in 0..count {
+        let at = 492 + i * 8
+        b.copy_from_slice(at, [0,8,i.to_u8(),i.to_u8(),1,0,0,0], 0, 8)
+    }
+    let io = 492 + count * 8
+    b.copy_from_slice(io, [1,12,count.to_u8(),0], 0, 4)
+    b.put_u32_le(io + 4, 0xfec00000)
+    b.copy_from_slice(io + 12, [2,10,0,0,2,0,0,0,0,0], 0, 10)
+    table(mut b, 448, "APIC", 66 + count * 8, 5)
 
     // AML Scope(_SB) { Device(VSK0) { _HID, _UID, _CRS } }. Resource
     // template contains a writable Memory32Fixed region and IRQNoFlags.
@@ -110,7 +115,7 @@ priv fn device_tables(socket: bool, disk: bool, net: bool, hardware: Machine) ->
 }
 
 test "ACPI pointers, checksums and vsock resources agree" {
-    let b = device_tables(true, false, false, .Compatible)
+    let b = device_tables(true, false, false, .Compatible, 1)
     assert checksum(b[0..20]) == 0 && checksum(b[0..36]) == 0
     assert std.bytes.load_u64_le(b, 24) == RSDP + 64
     assert checksum(b[64..116]) == 0 && checksum(b[128..404]) == 0
@@ -120,11 +125,24 @@ test "ACPI pointers, checksums and vsock resources agree" {
 }
 
 test "minimal ACPI keeps virtio resources and omits COM1" {
-    let full = device_tables(true, true, true, .Compatible)
-    let mini = device_tables(true, true, true, .Minimal)
+    let full = device_tables(true, true, true, .Compatible, 1)
+    let mini = device_tables(true, true, true, .Minimal, 1)
     let end = 640 + std.bytes.load_u32_le(mini, 644).to_u64()
     assert end + 55 == 640 + std.bytes.load_u32_le(full, 644).to_u64()
     assert checksum(mini[640..end]) == 0
     for i in 676..end { assert mini[i] == full[i] }
     for i in end..mini.len() { assert mini[i] == 0 }
+}
+
+test "MADT enumerates every enabled processor before the IOAPIC" {
+    for count in 1..9 {
+        let b = device_tables(false, false, false, .Compatible, count)
+        let io = 492 + count * 8
+        assert checksum(b[448..io + 22]) == 0 && b[io + 2] == count.to_u8()
+        assert std.bytes.load_u32_le(b, 452).to_u64() == 66 + count * 8
+        for id in 0..count {
+            let at = 492 + id * 8
+            assert b[at + 2] == id.to_u8() && b[at + 3] == id.to_u8() && b[at + 4] == 1
+        }
+    }
 }

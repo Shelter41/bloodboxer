@@ -8,7 +8,7 @@ uses linear types for the KVM device, VM, vCPU, guest RAM, run page,
 root disk, TAP, vsock, serial pipe and snapshot files.
 The Linux ABI still receives raw descriptor numbers and addresses.
 [events.blood](../events.blood) defines wakeup priorities and routes MMIO.
-The [vCPU loop](../linux.blood) drains pending pause, serial or vsock input,
+The [device loop](../linux.blood) drains pending pause, serial or vsock input,
 network and disk events before reentering KVM. Serial and vsock are
 mutually exclusive input modes. Both use SIGIO by default. The C
 adapter handles the Linux signal mask and nonblocking reads.
@@ -30,7 +30,7 @@ The kernel headers define the layouts.
 [api_linux.h](../api_linux.h) handles Unix sockets, fork, exec, waitpid and poll.
 [api.blood](../api.blood) handles HTTP framing, JSON, deadlines, startup
 retry, lost acknowledgements and VM state transitions. The VMM reads the reported run-page size,
-bounds-checks I/O and closes the vCPU and VM before unmapping guest RAM.
+bounds-checks I/O and closes all vCPUs and the VM before unmapping guest RAM.
 
 [The simulator](../tests/simulated.c) substitutes the device and ioctls only in a
 test binary. It decodes the fixture from guest memory and shares a run page with
@@ -38,6 +38,40 @@ the production loop. It exercises interrupted calls and failure cleanup, but
 cannot verify CPU execution, guest register validity or host isolation.
 
 See the [roadmap](../ROADMAP.md) and [development guide](../CONTRIBUTING.md).
+
+## Multiple vCPUs
+
+[Blood](../smp.blood) assigns consecutive APIC IDs, fills in missing
+CPUID core levels and advertises a single package without SMT. The
+[MADT](../acpi.blood) lists each CPU. Only CPU 0 enters the Linux boot
+protocol. KVM starts secondary processors when Linux sends INIT and SIPI.
+The [launcher](../main.blood) nests linear vCPU and run-page owners to
+unwind partial setup in reverse order.
+
+One vCPU runs directly in the device loop. For multiple vCPUs,
+[Linux workers](../smp_linux.h) run one blocking KVM ioctl per thread.
+Each socketpair hands its run page to the Blood dispatcher for an exit
+and waits for permission to reenter. Only that dispatcher mutates the
+serial and virtio devices, apart from the optional mutex-protected vsock
+task. Device signals go to a signalfd. A directed SIGURG interrupts a
+particular CPU and stays blocked outside KVM.
+
+When pausing, [the dispatcher](../linux.blood) kicks every CPU and drains
+outstanding exits. The [KVM API](https://docs.kernel.org/virt/kvm/api.html)
+requires reentry to finish pending port I/O and MMIO. Each interrupted
+worker then waits for a new run token. Once every CPU is parked, Blood
+flushes the disk and takes the vsock lock before acknowledging pause.
+On shutdown, it closes the worker channels and joins all threads before
+releasing the run pages.
+
+Version 2 keeps one fixed-size native record per CPU, ordered by APIC ID.
+The upper 32 bits of the version word carry the count. Only record zero
+stores the shared clock, PIT, IRQ chips and devices. The reader checks the
+record count against both headers and the file length. Restore creates
+all vCPUs before applying state. A paused restore withholds the first run
+token until resume. The [worker test](../tests/smp.c) injects a startup
+retry, simultaneous exits, a pending device signal and shutdown during
+the transition back to KVM.
 
 ## Guest memory
 
@@ -55,34 +89,33 @@ ring when it becomes ready and checks each DMA range against one slot.
 [Device services](../device_io.blood) translate to packed offsets before
 calling Linux. A buffer cannot cross the gap.
 
-Snapshot version 1 stores the low and high bytes consecutively. The
+Both snapshot versions store the low and high bytes consecutively. The
 [reader](../snapshot.blood) checks the saved capacity, file lengths and
 paired headers before mapping. The same capacity determines the KVM
 slots and validates the saved block ring. The first supervisor
-acknowledgement carries the active MiB count, including on paused restore.
+acknowledgement carries the active MiB and CPU counts, including on paused restore.
 The original 256 MiB layout is unchanged.
 
 ## Blood and C responsibilities
 
 The [machine profile](../machine.blood) selects the virtual hardware and
-applies the CPU policy to the CPUID entries returned by KVM. The host
-profile preserves those entries. The Intel profile checks the vendor
+applies the CPU policy to the CPUID entries returned by KVM. The single-vCPU
+host profile preserves those entries. The Intel profile checks the vendor
 and clears only the four output registers of PMU leaf 0xA. The CPU model
-and mask retain their version 1 snapshot meanings. The kernel owns the
-supported CPUID list and all indexed subleaves.
+and mask retain their version 1 snapshot meanings. The SMP path also sets the guest
+core count, APIC IDs and cache-sharing fields.
 
 | Linux boundary | Why it stays in C | Decisions still coupled to the ABI |
 | --- | --- | --- |
 | [KVM and I/O](../kvm_linux.c) | Native ioctl structures, signal handlers, memory mappings, file and socket operations | Initial x86 segment and control register values, handling of wide port probes and the signal drain order |
+| [CPU workers](../smp_linux.h) | POSIX threads, signal masks, polling and blocking KVM calls | One worker per CPU for SMP, one socketpair per worker |
 | [Snapshot state](../snapshot.h) | Native XSAVE, MSR and IRQ chip layouts, aligned register buffers, descriptor operations | CPU compatibility checks, MSR ordering and control socket setup |
 | [HTTP transport](../api_linux.h) | Unix sockets, signal file descriptors, polling, process launch and reaping | One process-wide listener, peer and child, and parent-death behavior |
 
 The CPUID buffer is borrowed for each ioctl. C validates its capacity and
 asserts the Linux layout at compile time. Blood tests cover malformed
 counts, non-Intel rejection, mask boundaries and unchanged host entries.
-The remaining static handles assume one VM per process. Any work on
-multiple vCPUs must revisit signal ownership and register capture before
-allowing concurrent execution.
+The remaining static handles assume one VM per process. Device dispatch remains serialized across all CPUs.
 
 The sparse writer can bypass the 64 KiB staging buffer only while the
 serial guest is paused with no DMA worker. A nonzero prefix proves a

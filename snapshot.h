@@ -42,7 +42,7 @@ static int msr_io(int cpu, struct kvm_msr_entry *entry, int write_msr) {
 }
 
 #define CHECK_IOCTL(fd, op, arg) do { if (ioctl(fd, op, arg) < 0) return -errno; } while (0)
-static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load) {
+static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load, uint32_t id) {
     struct { uint32_t count; uint32_t index[MAX_MSRS]; } list = {MAX_MSRS, {0}};
     CHECK_IOCTL(kvm, KVM_GET_MSR_INDEX_LIST, &list);
     int khz = ioctl(cpu, KVM_GET_TSC_KHZ, 0UL);
@@ -62,11 +62,13 @@ static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load) {
         CHECK_IOCTL(cpu, KVM_GET_DEBUGREGS, &s->debug);
         CHECK_IOCTL(cpu, KVM_GET_LAPIC, &s->lapic);
         CHECK_IOCTL(cpu, KVM_GET_VCPU_EVENTS, &s->events);
-        CHECK_IOCTL(vm, KVM_GET_PIT2, &s->pit);
-        CHECK_IOCTL(vm, KVM_GET_CLOCK, &s->clock);
-        for (unsigned i = 0; i < 3; i++) {
-            s->chips[i].chip_id = i;
-            CHECK_IOCTL(vm, KVM_GET_IRQCHIP, &s->chips[i]);
+        if (!id) {
+            CHECK_IOCTL(vm, KVM_GET_PIT2, &s->pit);
+            CHECK_IOCTL(vm, KVM_GET_CLOCK, &s->clock);
+            for (unsigned i = 0; i < 3; i++) {
+                s->chips[i].chip_id = i;
+                CHECK_IOCTL(vm, KVM_GET_IRQCHIP, &s->chips[i]);
+            }
         }
         for (unsigned i = 0; i < list.count; i++) {
             uint32_t index = list.index[i];
@@ -82,10 +84,12 @@ static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load) {
     if (s->khz != (uint32_t)khz || list.count != s->nmsrs) return -EXDEV;
     for (unsigned i = 0; i < list.count; i++)
         if (list.index[i] != s->msrs[i].index) return -EXDEV;
-    CHECK_IOCTL(vm, KVM_SET_PIT2, &s->pit);
-    s->clock.flags = 0;
-    CHECK_IOCTL(vm, KVM_SET_CLOCK, &s->clock);
-    for (unsigned i = 0; i < 3; i++) CHECK_IOCTL(vm, KVM_SET_IRQCHIP, &s->chips[i]);
+    if (!id) {
+        CHECK_IOCTL(vm, KVM_SET_PIT2, &s->pit);
+        s->clock.flags = 0;
+        CHECK_IOCTL(vm, KVM_SET_CLOCK, &s->clock);
+        for (unsigned i = 0; i < 3; i++) CHECK_IOCTL(vm, KVM_SET_IRQCHIP, &s->chips[i]);
+    }
     CHECK_IOCTL(cpu, KVM_SET_SREGS, &s->sregs);
     CHECK_IOCTL(cpu, KVM_SET_REGS, &s->regs);
     CHECK_IOCTL(cpu, KVM_SET_XCRS, &s->xcrs);
@@ -108,20 +112,20 @@ static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load) {
 
 // Use aligned stack storage for the native ioctl structures. Blood slices
 // are byte-aligned and valid only for the duration of the call.
-int bb_capture(int cpu, uint8_t *data, size_t len) {
+int bb_capture(int cpu, uint32_t id, uint8_t *data, size_t len) {
     struct machine image;
     if (len != sizeof image) return -EINVAL;
     memset(&image, 0, sizeof image);
-    int rc = machine_io(host_kvm, host_vm, cpu, &image, 0);
+    int rc = machine_io(host_kvm, host_vm, cpu, &image, 0, id);
     if (!rc) memcpy(data, &image, len);
     return rc;
 }
 
-int bb_apply(int cpu, const uint8_t *data, size_t len) {
+int bb_apply(int cpu, uint32_t id, const uint8_t *data, size_t len) {
     struct machine image;
     if (len != sizeof image) return -EINVAL;
     memcpy(&image, data, len);
-    return machine_io(host_kvm, host_vm, cpu, &image, 1);
+    return machine_io(host_kvm, host_vm, cpu, &image, 1, id);
 }
 
 int bb_image_write(int fd, uint64_t offset, const uint8_t *src, size_t len) {

@@ -107,7 +107,7 @@ int bb_wait_ack(int timeout, int *status) {
 }
 
 int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
-              int paused, int thp, uint32_t mib) {
+              int paused, int thp, uint32_t mib, uint32_t cpus) {
     if (guest_pid > 0 || !len || len > 65536 || args[len-1] ||
         ntap >= IFNAMSIZ || (ntap && memchr(tap, 0, ntap))) return -EINVAL;
     char name[IFNAMSIZ] = {0}, packed[65536];
@@ -126,7 +126,8 @@ int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
     if (!pid) {
         // The supervisor is single threaded. Only the control socket and
         // standard streams are needed after exec. Keep the VMM tied to us.
-        char number[32], memory[16];
+        char number[32], memory[16], count[16];
+        snprintf(count, sizeof count, "%u", cpus);
         snprintf(memory, sizeof memory, "%u", mib);
         snprintf(number, sizeof number, "%d", pair[1]);
         if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent ||
@@ -134,6 +135,7 @@ int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
             fcntl(pair[1], F_SETFD, 0) ||
             setenv("BLOODBOXER_CONTROL_FD", number, 1) ||
             setenv("BLOODBOXER_TAP", name, 1) ||
+            setenv("BLOODBOXER_VCPUS", count, 1) ||
             setenv("BLOODBOXER_MEMORY_MIB", memory, 1) ||
             setenv("BLOODBOXER_THP", thp ? "1" : "0", 1) ||
             (paused ? setenv("BLOODBOXER_PAUSED", "1", 1) : unsetenv("BLOODBOXER_PAUSED")))

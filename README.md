@@ -17,7 +17,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 
 | Component | Current support |
 | --- | --- |
-| Machine | One x86-64 vCPU with [256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Tested on Intel KVM. |
+| Machine | [1–8 vCPUs and 256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Multiple vCPUs require Intel KVM and an SMP guest with ACPI. |
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
@@ -58,16 +58,28 @@ To boot your own kernel and initramfs from the repository root, run
 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/cmdline)"
 ```
 
-Linux boots with 256 MiB by default. Set `BLOODBOXER_MEMORY_MIB=4096`
-for a 4 GiB command-line boot or use `mem_size_mib` in the API. Restores
-use the saved capacity. Live memory growth is still on the roadmap.
+Linux defaults to one vCPU and 256 MiB. For four vCPUs and 4 GiB, use
+an SMP kernel with ACPI enabled and the following command.
+
+```sh
+BLOODBOXER_VCPUS=4 BLOODBOXER_MEMORY_MIB=4096 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/smp-cmdline)"
+```
+
+The API accepts `vcpu_count` and `mem_size_mib` in `PUT /machine-config`.
+Restore recovers both values. CPU and memory hotplug remain unsupported.
 
 See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.
 
 ## Benchmarks
 
-The [memory comparison](benchmarks/intel-memory/README.md) covers six
+The [multi-vCPU comparison](benchmarks/intel-smp/README.md) tests pinned
+workers across pause and restore. With four busy vCPUs, a full snapshot
+took 104 ms on Bloodboxer and 154 ms on Firecracker. Firecracker completed
+warm commands faster at that size. At eight vCPUs, Bloodboxer showed
+large variations in reply time on the four-core test host.
+
+The earlier [memory comparison](benchmarks/intel-memory/README.md) covers six
 sizes from 256 MiB to 16 GiB on one Intel Core i7-7700. At **16 GiB**,
 Bloodboxer saved a mostly idle VM in **84.3% less time**. Firecracker
 restored it faster and led warm commands.
@@ -171,7 +183,7 @@ VM a private writable copy.
 - [Blood services](device_io.blood) let the same virtio queue code run
   against Linux or in-memory test devices. [Queue tests](queue_tests.blood)
   enforce zero Blood heap allocations during request processing.
-- The [vCPU loop](linux.blood) routes device events. The optional
+- The [device loop](linux.blood) serializes exits from all vCPUs. The optional
   [vsock task](notify.blood) polls the host socket and transmit queue.
   [C bindings](kvm_linux.c) handle KVM ioctls and Linux file descriptors.
 

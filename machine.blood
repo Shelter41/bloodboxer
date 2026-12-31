@@ -43,12 +43,13 @@ priv fn apply_cpu_policy(mut ids: [u8], mask: bool) -> Option<u32> {
     .Some(model)
 }
 
-priv fn configure_cpu(fd: i32, cpu: i32, mask: bool) -> i32 needs { Kvm } {
+priv fn configure_cpu(fd: i32, cpu: i32, mask: bool, id: u64, count: u64) -> i32 needs { Kvm } {
     let ids: [u8; 10248] = [0; 10248]
     std.bytes.store_u32_le_slice(mut ids, 0, 256)
     let rc = Kvm.get_cpuid(fd, mut ids)
     if rc < 0 { return rc }
     let .Some(model) = apply_cpu_policy(mut ids, mask) else { return -95 }
+    if !topology(mut ids, id.to_u32(), count.to_u32()) { return -95 }
     Kvm.set_cpuid(cpu, ids, model, if mask { 1 } else { 0 })
 }
 

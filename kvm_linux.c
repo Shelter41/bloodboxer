@@ -54,7 +54,7 @@ int bb_vm(int fd) { return result(ioctl(fd, KVM_CREATE_VM, 0UL)); }
 int bb_set_tss(int vm, uint64_t address) {
     return result(ioctl(vm, KVM_SET_TSS_ADDR, address));
 }
-int bb_cpu(int vm) { return result(ioctl(vm, KVM_CREATE_VCPU, 0UL)); }
+int bb_cpu(int vm, uint32_t id) { return result(ioctl(vm, KVM_CREATE_VCPU, (unsigned long)id)); }
 
 static int map(int fd, uint64_t size, int flags, uint64_t offset, uint64_t *address) {
     void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, flags, fd, offset);
@@ -309,28 +309,9 @@ int bb_stream_recv(int stream, uint8_t *data, size_t len) {
     return n == 0 ? -EPIPE : result(n);
 }
 
-int bb_run(int cpu, uint64_t address, uint64_t size, struct bb_exit *event) {
+int bb_decode_exit(uint64_t address, uint64_t size, struct bb_exit *event) {
     struct kvm_run *run = (void *)address;
     if (size < sizeof(*run)) return -EINVAL;
-    while (ioctl(cpu, KVM_RUN, 0UL) < 0) {
-        if (errno != EINTR) return -errno;
-        // KVM may return EINTR with the signal still blocked and pending.
-        // Consume it before re-entry. Bound the drain under sustained input.
-        struct timespec zero = {0};
-        // Linux x86-64 dequeues the lowest pending standard signal first.
-        // SIGIO is last in this set. Once seen, skip the extra empty wait.
-        // Later arrivals remain blocked until the next KVM_RUN.
-        for (unsigned i = 0; i < 4; i++) {
-            int sig = sigtimedwait(&input_signal, NULL, &zero);
-            if (sig < 0) break;
-            device_signal(sig);
-            if (sig == SIGIO) break;
-        }
-        if (!pending) continue;
-        *event = (struct bb_exit){ .reason = KVM_EXIT_INTR, .value = pending };
-        pending = 0;
-        return 0;
-    }
     *event = (struct bb_exit){ .reason = run->exit_reason };
     if (run->exit_reason == KVM_EXIT_IO && run->io.count == 1) {
         if (run->io.size == 2 || run->io.size == 4) {
@@ -353,6 +334,33 @@ int bb_run(int cpu, uint64_t address, uint64_t size, struct bb_exit *event) {
     }
     return 0;
 }
+
+int bb_run(int cpu, uint64_t address, uint64_t size, struct bb_exit *event) {
+    struct kvm_run *run = (void *)address;
+    if (size < sizeof(*run)) return -EINVAL;
+    while (ioctl(cpu, KVM_RUN, 0UL) < 0) {
+        if (errno != EINTR) return -errno;
+        // KVM may return EINTR with the signal still blocked and pending.
+        // Consume it before re-entry. Bound the drain under sustained input.
+        struct timespec zero = {0};
+        // Linux x86-64 dequeues the lowest pending standard signal first.
+        // SIGIO is last in this set. Once seen, skip the extra empty wait.
+        // Later arrivals remain blocked until the next KVM_RUN.
+        for (unsigned i = 0; i < 4; i++) {
+            int sig = sigtimedwait(&input_signal, NULL, &zero);
+            if (sig < 0) break;
+            device_signal(sig);
+            if (sig == SIGIO) break;
+        }
+        if (!pending) continue;
+        *event = (struct bb_exit){ .reason = KVM_EXIT_INTR, .value = pending };
+        pending = 0;
+        return 0;
+    }
+    return bb_decode_exit(address, size, event);
+}
+
+#include "smp_linux.h"
 
 int bb_irqchip(int vm) { return result(ioctl(vm, KVM_CREATE_IRQCHIP, 0UL)); }
 int bb_pit(int vm) {

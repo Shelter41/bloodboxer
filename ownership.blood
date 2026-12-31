@@ -31,8 +31,8 @@ priv fn close_machine(move owner: Vm) needs { Kvm } {
     Kvm.close(fd)
 }
 
-priv fn create_vcpu(vm: Vm) -> Vcpu needs { Kvm } fails { AcquireError } {
-    let fd = Kvm.create_cpu(vm.fd)
+priv fn create_vcpu(vm: Vm, id: u64) -> Vcpu needs { Kvm } fails { AcquireError } {
+    let fd = Kvm.create_cpu(vm.fd, id.to_u32())
     if fd < 0 { fail AcquireError { rc: fd } }
     Vcpu { fd }
 }
@@ -42,7 +42,7 @@ priv fn close_vcpu(move owner: Vcpu) needs { Kvm } {
     Kvm.close(fd)
 }
 
-priv fn map_guest(requested: u64, thp: bool, args: Vec<str>, mut image: [u8]) -> Mapping needs { Kvm } fails { AcquireError } {
+priv fn map_guest(requested: u64, thp: bool, args: Vec<str>, mut image: Vec<u8>) -> Mapping needs { Kvm } fails { AcquireError } {
     let size = requested
     let address: u64 = 0
     let rc = if args[0] == "restore" { restore_ram(args[1], args[2], mut size, mut image, mut address) }

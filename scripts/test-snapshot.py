@@ -106,7 +106,9 @@ def main():
     parser.add_argument("--restore-with", type=Path, help="also verify this snapshot with a second Bloodboxer build")
     parser.add_argument("--disk", action="store_true", help="test a writable ext4 root and drive overrides")
     parser.add_argument("--memory-mib", type=int, default=256)
+    parser.add_argument("--vcpus", type=int, choices=range(1, 9), default=1)
     args = parser.parse_args()
+    os.environ["BLOODBOXER_VCPUS"] = str(args.vcpus)
     if not 256 <= args.memory_mib <= 16384:
         parser.error("--memory-mib must be between 256 and 16384")
     if args.settle_ms < 0:
@@ -154,7 +156,7 @@ def main():
         sock = Path(tmp) / "api"
         state = Path(tmp) / "state"
         memory = Path(tmp) / "memory"
-        config = {"machine-config": {"vcpu_count": 1, "mem_size_mib": args.memory_mib}, "boot-source": boot}
+        config = {"machine-config": {"vcpu_count": args.vcpus, "mem_size_mib": args.memory_mib}, "boot-source": boot}
         if args.disk:
             config["drives"] = [dict(drive_id="rootfs", path_on_host=str(disk),
                                      is_root_device=True, is_read_only=False)]
@@ -164,8 +166,9 @@ def main():
         with guest([binary, "--api-sock", sock, "--config-file", config_file]) as p:
             read(p, b"BB_READY\n")
             check(api(sock, "/", method="GET", status=200)["state"] == "Running", "config boot")
-            check(api(sock, "/machine-config", method="GET", status=200)["mem_size_mib"]
-                  == args.memory_mib, "wrong active RAM size")
+            active = api(sock, "/machine-config", method="GET", status=200)
+            check((active["mem_size_mib"], active["vcpu_count"]) == (args.memory_mib, args.vcpus),
+                  "wrong active machine size")
             api(sock, "/actions", dict(action_type="InstanceStart"), status=400)
         if args.disk:
             shutil.copyfile(clone, disk)
@@ -188,8 +191,8 @@ def main():
             shutil.copyfile(clone, disk)
         save = dict(snapshot_type="Full", snapshot_path=str(state), mem_file_path=str(memory))
         with supervisor(binary, sock) as p:
-            api(sock, "/machine-config", dict(vcpu_count=2, mem_size_mib=256), status=400)
-            api(sock, "/machine-config", dict(vcpu_count=1, mem_size_mib=args.memory_mib))
+            api(sock, "/machine-config", dict(vcpu_count=9, mem_size_mib=256), status=400)
+            api(sock, "/machine-config", dict(vcpu_count=args.vcpus, mem_size_mib=args.memory_mib))
             api(sock, "/boot-source", boot)
             if args.disk:
                 api(sock, "/drives/rootfs", dict(drive_id="rootfs", path_on_host=str(disk),
@@ -244,8 +247,9 @@ def main():
             api(sock, "/snapshot/load", dict(snapshot_path=str(state), resume_vm=False, drive_overrides=overrides,
                 mem_backend=dict(backend_type="File", backend_path=str(memory))))
             check(api(sock, "/", method="GET", status=200)["state"] == "Paused", "unexpected state")
-            check(api(sock, "/machine-config", method="GET", status=200)["mem_size_mib"]
-                  == args.memory_mib, "wrong active RAM size")
+            active = api(sock, "/machine-config", method="GET", status=200)
+            check((active["mem_size_mib"], active["vcpu_count"]) == (args.memory_mib, args.vcpus),
+                  "wrong active machine size")
             api(sock, "/vm", {"state": "Resumed"}, "PATCH")
             check(count(p, 3) >= before, "clock regressed on restore")
             count(p, 4)
@@ -259,7 +263,11 @@ def main():
             shutil.copyfile(frozen, clone)
         bad = Path(tmp) / "bad"
         bad.write_bytes(state.read_bytes()[:32])
-        for kind in ("truncated", "wrong-generation", "wrong-size", "unaligned-size", "oversize"):
+        for kind in ("truncated", "wrong-cpu-count", "wrong-generation", "wrong-size", "unaligned-size", "oversize"):
+            if kind == "wrong-cpu-count":
+                data = bytearray(state.read_bytes())
+                data[12] ^= 1
+                bad.write_bytes(data)
             if kind.endswith("size"):
                 data = bytearray(state.read_bytes())
                 sizes = {"wrong-size": (512 if args.memory_mib != 512 else 256) << 20,
@@ -336,7 +344,7 @@ def main():
             cpu_profile=os.getenv("BLOODBOXER_CPU", "host"),
             sha256={k: hashlib.sha256(p.read_bytes()).hexdigest()
                     for k, p in files.items()},
-            memory_mib=args.memory_mib, disk=args.disk, state_bytes=state.stat().st_size, memory_bytes=memory.stat().st_size,
+            vcpus=args.vcpus, memory_mib=args.memory_mib, disk=args.disk, state_bytes=state.stat().st_size, memory_bytes=memory.stat().st_size,
             pause_ms=pause, snapshot_ms=snapshot, samples=samples,
             median={k: statistics.median(row[k] for row in samples) for k in samples[0]}), indent=2))
 

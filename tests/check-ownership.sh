@@ -18,7 +18,7 @@ reject() {
     fi
     cp "$file" "$tmp/$file"
 }
-for owner in device memory machine processor run_page disk_owner socket_owner input_owner tap_owner; do
+for owner in device memory machine processor run_page ap page disk_owner socket_owner input_owner tap_owner; do
     reject "/defer .*move $owner)/d" linear_not_consumed
     reject "/defer .*move $owner)/p" use_after_move
 done

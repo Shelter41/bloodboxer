@@ -39,8 +39,8 @@ extern service Kvm {
     fn machine_size() -> u64 = "bb_machine_size"
     fn device_offset() -> u64 = "bb_device_offset"
     fn random(mut data: [u8]) -> i32 = "bb_random"
-    fn capture(cpu: i32, mut data: [u8]) -> i32 = "bb_capture"
-    fn apply(cpu: i32, data: [u8]) -> i32 = "bb_apply"
+    fn capture(cpu: i32, id: u32, mut data: [u8]) -> i32 = "bb_capture"
+    fn apply(cpu: i32, id: u32, data: [u8]) -> i32 = "bb_apply"
     fn exclusive(path: [u8]) -> i32 = "bb_exclusive"
     fn resize_file(fd: i32, bytes: u64) -> i32 = "bb_resize_file"
     fn remove_file(path: [u8]) -> i32 = "bb_remove_file"
@@ -69,12 +69,19 @@ extern service Kvm {
     fn set_cpuid(cpu: i32, ids: [u8], model: u32, mask: u32) -> i32 = "bb_set_cpuid"
     fn long_mode(cpu: i32, gdt: u64, root: u64, entry: u64, params: u64) -> i32 = "bb_long_mode"
     fn reply(area: u64, value: u8) = "bb_reply"
-    fn create_cpu(vm: i32) -> i32 = "bb_cpu"
+    fn create_cpu(vm: i32, id: u32) -> i32 = "bb_cpu"
     fn map_ram(size: u64, thp: i32, mut address: u64) -> i32 = "bb_map_ram"
     fn register_ram(vm: i32, slot: u32, gpa: u64, address: u64, size: u64) -> i32 = "bb_register"
     fn map_run(cpu: i32, size: u64, mut address: u64) -> i32 = "bb_map_run"
     fn set_cs(cpu: i32, selector: u16, base: u64) -> i32 = "bb_set_cs"
     fn set_regs(cpu: i32, ip: u64, flags: u64) -> i32 = "bb_set_regs"
+    fn runners_open() -> i32 = "bb_runners_open"
+    fn runner_add(cpu: i32) -> i32 = "bb_runner_add"
+    fn runner_go(id: u32) -> i32 = "bb_runner_go"
+    fn runner_kick(id: u32) -> i32 = "bb_runner_kick"
+    fn runner_wait(barrier: i32, mut event: Exit) -> i32 = "bb_runner_wait"
+    fn runners_close() = "bb_runners_close"
+    fn decode_exit(address: u64, size: u64, mut event: Exit) -> i32 = "bb_decode_exit"
     fn run(cpu: i32, address: u64, size: u64, mut event: Exit) -> i32 = "bb_run"
     fn unmap(address: u64, size: u64) = "bb_unmap"
     fn close(fd: i32) = "bb_close"
@@ -146,11 +153,15 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     let restore = args[0] == "restore"
     let tap = std.os.env("BLOODBOXER_TAP") ?? ""
     if restore && tap != "" { return error("restore with network", -22) }
-    let image = Vec.filled<u8>(if restore { Kvm.machine_size() } else { 0 }, 0)
+    let count = if linux_guest && !restore {
+        cpu_count(std.os.env("BLOODBOXER_VCPUS") ?? "1") ?? return error("invalid BLOODBOXER_VCPUS", -22)
+    } else { 1u64 }
+    let image: Vec<u8> = []
     let memory = map_guest(capacity, linux_guest && thp == "1", args, mut image) catch {
         e => return error("map guest RAM", e.rc),
     }
     defer release_mapping(move memory)
+    if restore { count = image.len() / Kvm.machine_size() }
     let ram = Ram { base: memory.address, bytes: memory.size }
     let machine = create_machine(device) catch { e => return error("KVM_CREATE_VM", e.rc) }
     defer close_machine(move machine)
@@ -166,7 +177,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         rc = Kvm.pit(vm)
         if rc < 0 { return error("KVM_CREATE_PIT2", rc) }
         if restore { 0u64 } else {
-            load_linux(ram, args, tap != "", hardware) ?? {
+            load_linux(ram, args, tap != "", hardware, count) ?? {
                 std.sys.Stdio.eprintln("bloodboxer: could not prepare Linux boot memory")
                 return 1
             }
@@ -177,7 +188,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         if rc < 0 { return error("load guest", rc) }
         ENTRY
     }
-    let processor = create_vcpu(machine) catch { e => return error("KVM_CREATE_VCPU", e.rc) }
+    let processor = create_vcpu(machine, 0) catch { e => return error("KVM_CREATE_VCPU", e.rc) }
     defer close_vcpu(move processor)
     let cpu = processor.fd
     let run_page = map_run_page(processor, size) catch { e => return error("map kvm_run", e.rc) }
@@ -189,41 +200,12 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
             std.sys.Stdio.eprintln("bloodboxer: unknown CPU profile")
             return 1
         }
-        rc = configure_cpu(fd, cpu, profile == "intel-no-pmu")
+        rc = configure_cpu(fd, cpu, profile == "intel-no-pmu", 0, count)
         if rc < 0 { return error("configure CPUID", rc) }
-        let block = args[0] == "linux-block" || args[0] == "linux-block-stdio" || (restore && args.len() == 4)
-        rc = Kvm.control_open(fd, vm, cpu, if restore { 1 } else { 0 })
-        if rc < 0 { return error("prepare control or restore", rc) }
-        let devices = if restore {
-            let start = Kvm.device_offset()
-            decode_devices(image[start..start + DEVICE_BYTES], ram.bytes) ?? return error("snapshot devices", -22)
-        }
-            else { reset_devices() }
-        if restore && (devices.block is .Some(_)) != block { return error("snapshot disk mismatch", -22) }
-        if restore {
-            rc = Kvm.apply(cpu, image)
-            if rc < 0 { return error("restore KVM state", rc) }
-        } else {
-            // Without ACPI, the 8259 needs a virtual wire to the boot processor.
-            rc = Kvm.lapic(cpu, 0x1ff, 0x700, 0x400)
-            if rc < 0 { return error("route legacy interrupts", rc) }
-            rc = Kvm.long_mode(cpu, GDT, PML4, entry, PARAMS)
-            if rc < 0 { return error("set Linux registers", rc) }
-        }
-        let net = if tap != "" { Kvm.tap_open(cpu, tap) } else { -1 }
-        if tap != "" && net < 0 { return error("open TAP", net) }
-        let tap_owner = FileHandle { fd: net }
-        defer close_handle(move tap_owner)
-        if block {
-            let disk_owner = own_file(Kvm.disk_open(cpu, if restore { args[3] } else { args[2] })) catch { e => return error("open root disk", e.rc) }
-            defer close_handle(move disk_owner)
-            let disk = disk_owner.fd
-            let result = run_devices(vm, cpu, area, size, ram, disk, args, devices, net, hardware)
-            rc = HostIo.disk_sync(disk)
-            if rc < 0 { return error("flush root disk", rc) }
-            return result
-        }
-        return run_devices(vm, cpu, area, size, ram, -1, args, devices, net, hardware)
+        let cpus = Cpus { total: count, fds: [-1; 8], pages: [0; 8] }
+        cpus.fds[0] = cpu
+        cpus.pages[0] = area
+        return with_cpus(device, machine, size, ram, args, tap, hardware, image, profile == "intel-no-pmu", entry, 1, mut cpus)
     }
     rc = Kvm.set_cs(cpu, 0, 0)
     if rc < 0 { return error("initialize CS", rc) }
@@ -232,7 +214,66 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     execute(cpu, area, size, GREETING)
 }
 
-priv fn run_devices(vm: i32, cpu: i32, area: u64, size: u64, ram: Ram, disk: i32, args: Vec<str>, devices: DevicesV1, net: i32, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+// Bound recursion by MAX_CPUS so each AP has its own linear descriptor and
+// run-page owner. All workers join before the first mapping is released.
+priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec<str>, tap: str, hardware: Machine, image: [u8], mask: bool, entry: u64, id: u64, mut cpus: Cpus) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+    let vm = machine.fd
+    let fd = device.fd
+    if id < cpus.total {
+        let ap = create_vcpu(machine, id) catch { e => return error("create secondary CPU", e.rc) }
+        defer close_vcpu(move ap)
+        let page = map_run_page(ap, size) catch { e => return error("map secondary run page", e.rc) }
+        defer release_mapping(move page)
+        let configured = configure_cpu(fd, ap.fd, mask, id, cpus.total)
+        if configured < 0 { return error("secondary CPUID", configured) }
+        // Leave secondary CPUs in KVM's uninitialized state for INIT/SIPI.
+        cpus.fds[id] = ap.fd
+        cpus.pages[id] = page.address
+        return with_cpus(device, machine, size, ram, args, tap, hardware, image, mask, entry, id + 1, mut cpus)
+    }
+    let cpu = cpus.fds[0]
+    let restore = args[0] == "restore"
+    let rc: i32 = 0
+    let block = args[0] == "linux-block" || args[0] == "linux-block-stdio" || (restore && args.len() == 4)
+    rc = Kvm.control_open(fd, vm, cpu, if restore { 1 } else { 0 })
+    if rc < 0 { return error("prepare control or restore", rc) }
+    let devices = if restore {
+        let start = Kvm.device_offset()
+        decode_devices(image[start..start + DEVICE_BYTES], ram.bytes) ?? return error("snapshot devices", -22)
+    }
+        else { reset_devices() }
+    if restore && (devices.block is .Some(_)) != block { return error("snapshot disk mismatch", -22) }
+    if restore {
+        let stride = Kvm.machine_size()
+        for i in 0..cpus.total {
+            rc = Kvm.apply(cpus.fds[i], i.to_u32(), image[i * stride..(i + 1) * stride])
+            if rc < 0 { return error("restore KVM state", rc) }
+        }
+    } else {
+        // Without ACPI, the 8259 needs a virtual wire to the boot processor.
+        rc = Kvm.lapic(cpu, 0x1ff, 0x700, 0x400)
+        if rc < 0 { return error("route legacy interrupts", rc) }
+        rc = Kvm.long_mode(cpu, GDT, PML4, entry, PARAMS)
+        if rc < 0 { return error("set Linux registers", rc) }
+    }
+    let net = if tap != "" { Kvm.tap_open(cpu, tap) } else { -1 }
+    if tap != "" && net < 0 { return error("open TAP", net) }
+    let tap_owner = FileHandle { fd: net }
+    defer close_handle(move tap_owner)
+    if block {
+        let disk_owner = own_file(Kvm.disk_open(cpu, if restore { args[3] } else { args[2] })) catch { e => return error("open root disk", e.rc) }
+        defer close_handle(move disk_owner)
+        let disk = disk_owner.fd
+        let result = run_devices(vm, cpus, size, ram, disk, args, devices, net, hardware)
+        rc = HostIo.disk_sync(disk)
+        if rc < 0 { return error("flush root disk", rc) }
+        return result
+    }
+    return run_devices(vm, cpus, size, ram, -1, args, devices, net, hardware)
+}
+
+priv fn run_devices(vm: i32, cpus: Cpus, size: u64, ram: Ram, disk: i32, args: Vec<str>, devices: DevicesV1, net: i32, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+    let cpu = cpus.fds[0]
     if args.len() == 5 {
         let path = "${args[4]}_5000"
         let .Some(mode) = notify_mode(std.os.env("BLOODBOXER_VSOCK") ?? "signal") else {
@@ -241,15 +282,15 @@ priv fn run_devices(vm: i32, cpu: i32, area: u64, size: u64, ram: Ram, disk: i32
         let socket_owner = own_file(Kvm.stream_open(cpu, if mode is .Eventfd { 1 } else { 0 }, path)) catch { e => return error("connect vsock backend", e.rc) }
         defer close_handle(move socket_owner)
         let socket = socket_owner.fd
-        return run_linux(vm, cpu, area, size, -1, ram, disk, socket, devices, net, mode, hardware)
+        return run_linux(vm, cpus, size, -1, ram, disk, socket, devices, net, mode, hardware)
     }
     if args[0] == "linux-stdio" || args[0] == "linux-block-stdio" || args[0] == "restore" {
         let input_owner = own_file(Kvm.stdin_open(cpu)) catch { e => return error("attach stdin", e.rc) }
         defer close_handle(move input_owner)
         let input = input_owner.fd
-        return run_linux(vm, cpu, area, size, input, ram, disk, -1, devices, net, .Signal, hardware)
+        return run_linux(vm, cpus, size, input, ram, disk, -1, devices, net, .Signal, hardware)
     }
-    run_linux(vm, cpu, area, size, -1, ram, disk, -1, devices, net, .Signal, hardware)
+    run_linux(vm, cpus, size, -1, ram, disk, -1, devices, net, .Signal, hardware)
 }
 
 priv fn start(args: Vec<str>) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {

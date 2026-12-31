@@ -1,6 +1,10 @@
 // Trusted benchmark PID 1. Use the same fixed commands over COM1 or a persistent vsock stream.
 #define _GNU_SOURCE
 #include <fcntl.h>
+#include <sched.h>
+#include <cpuid.h>
+#include <stdatomic.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <linux/vm_sockets.h>
 #include <stdint.h>
@@ -94,6 +98,55 @@ static int vsock(void) {
     return fd;
 }
 
+// Each worker owns one cache line and can run only on its assigned CPU.
+// Guest replies after restore prove that every pinned process made progress.
+struct progress { _Alignas(64) _Atomic uint64_t ticks; };
+static struct progress *load;
+static pid_t workers[8];
+
+static int cpu_probe(char cmd) {
+    cpu_set_t mask;
+    if (sched_getaffinity(0, sizeof mask, &mask)) return -1;
+    int n = CPU_COUNT(&mask);
+    if (n < 1 || n > 8) return -1;
+    if (cmd == 'O') return dprintf(1, "%d\n", n);
+    if (cmd == 'L') {
+        if (load) return -1;
+        load = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        if (load == MAP_FAILED) return -1;
+        for (int i = 0; i < n; ++i) {
+            workers[i] = fork();
+            if (workers[i] < 0) return -1;
+            if (workers[i] == 0) {
+                CPU_ZERO(&mask);
+                CPU_SET(i, &mask);
+                if (sched_setaffinity(0, sizeof mask, &mask) || sched_getcpu() != i) _exit(8);
+                if (n > 1) {
+                    unsigned a, b, c, d;
+                    __cpuid_count(11, 1, a, b, c, d);
+                    if ((b & 0xffff) != (unsigned)n || (c >> 8) != 2 || d != (unsigned)i) _exit(9);
+                }
+                for (;;) atomic_fetch_add_explicit(&load[i].ticks, 1, memory_order_relaxed);
+            }
+        }
+        return dprintf(1, "started\n");
+    }
+    if (!load) return -1;
+    if (cmd == 'Z') {
+        for (int i = 0; i < n; ++i) {
+            if (kill(workers[i], SIGKILL) || waitpid(workers[i], NULL, 0) != workers[i]) return -1;
+        }
+        munmap(load, 4096);
+        load = NULL;
+        return dprintf(1, "stopped\n");
+    }
+    for (int i = 0; i < n; ++i) {
+        uint64_t value = atomic_load_explicit(&load[i].ticks, memory_order_relaxed);
+        if (dprintf(1, "%lu%c", (unsigned long)value, i + 1 == n ? '\n' : ' ') < 0) return -1;
+    }
+    return n;
+}
+
 int main(int argc, char **argv) {
     int channel = argc == 2 && !strcmp(argv[1], "vsock") ? vsock() : serial();
     if (channel < 0 || dup2(channel, 1) < 0 || dup2(channel, 2) < 0) return 1;
@@ -104,6 +157,10 @@ int main(int argc, char **argv) {
     unsigned char *area = NULL;
     const unsigned mib = 1024 * 1024;
     while (read(channel, &request, 1) == 1) {
+        if (request == 'O' || request == 'L' || request == 'R' || request == 'Z') {
+            if (cpu_probe(request) < 0) return 8;
+            continue;
+        }
         // Snapshot fixture. Touch real guest pages, then verify their contents
         // in each restored process after timing the first serial response.
         if (request == 'M' || request == 'H' || request == 'F' || request == 'V') {

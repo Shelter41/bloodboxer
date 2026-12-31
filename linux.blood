@@ -109,7 +109,7 @@ priv fn low_memory(cmd: [u8], initrd: u64, length: u64, bytes: u64) -> Option<Ve
     .Some(move mem)
 }
 
-priv fn load_linux(ram: Ram, args: Vec<str>, net: bool, hardware: Machine) -> Option<u64> needs { Kvm, HostIo } {
+priv fn load_linux(ram: Ram, args: Vec<str>, net: bool, hardware: Machine, count: u64) -> Option<u64> needs { Kvm, HostIo } {
     // Read only ELF metadata into Blood. After validation, pread the payloads
     // directly into fresh guest memory without staging a second kernel image.
     let size: u64 = 0
@@ -131,9 +131,10 @@ priv fn load_linux(ram: Ram, args: Vec<str>, net: bool, hardware: Machine) -> Op
     let entry = std.bytes.load_u64_le(header, 24)
     let .Some(kernel) = parse_segments(table, entry, size, address) else { return .None }
     let .Some(low) = low_memory(args[3], if disk { 0 } else { address }, length, ram.bytes) else { return .None }
-    if disk || net || args.len() == 5 {
+    if count > 1 && std.text.contains(args[3], "acpi=off") { return .None }
+    if count > 1 || disk || net || args.len() == 5 {
         low.put_u64_le(PARAMS + 0x70, RSDP)
-        let tables = device_tables(args.len() == 5, disk, net, hardware)
+        let tables = device_tables(args.len() == 5, disk, net, hardware, count)
         if HostIo.load(ram.base, ram.bytes, RSDP, tables) < 0 { return .None }
     }
     if HostIo.load(ram.base, ram.bytes, 0, low) < 0 || (!disk && HostIo.disk_io(init, ram.base, ram.bytes, address, length, 0, 0) < 0) {
@@ -198,7 +199,9 @@ priv fn controller_read(mut ctl: Controller, port: u16) -> u8 {
     ctl.response
 }
 
-priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: Ram, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
+priv fn run_loop(vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
+    let cpu = cpus.fds[0]
+    let area = cpus.pages[0]
     let bytes: u64 = 0
     if fd >= 0 && Kvm.disk_size(fd, mut bytes) < 0 { return 1 }
     let disk = Disk { bus: transport(1, BLOCK_FEATURES, ram.bytes), fd, sectors: bytes / 512, generation: 0 }
@@ -211,20 +214,48 @@ priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: Ram,
     let state = Vec.filled<u8>(DEVICE_BYTES, 0)
     let event = Exit { reason: 0, port: 0, value: 0, direction: 0 }
     let mode = Kvm.control_mode()
+    let smp = cpus.total > 1
+    if smp && Kvm.runners_open() < 0 { return error("open CPU workers", -5) }
+    defer { if smp { Kvm.runners_close() } }
+    if smp {
+        for id in 0..cpus.total {
+            let started = Kvm.runner_add(cpus.fds[id])
+            if started < 0 { return error("start CPU worker", started) }
+        }
+    }
     let initial = mode == 2
+    let barrier = false
+    let parked: u64 = 0
+    let reply_to: i32 = -1
     let pending: u8 = if mode == 2 { WAKE_PAUSE } else { 0 }
     // Probe after enabling SIGIO so preloaded bytes cannot be stranded.
     // A paused restore must wait for resume before probing the host pipe.
     if stdin { pending |= WAKE_INPUT }
-    if mode == 1 && Kvm.ack((ram.bytes / MIB).to_i32()) < 0 { return error("control", -32) }
+    if smp && !initial && !release_cpus(cpus.total) { return error("start CPUs", -5) }
+    if mode == 1 && Kvm.ack(launch_status(ram.bytes, cpus.total)) < 0 { return error("control", -32) }
     loop {
-        if pending != 0 {
+        if reply_to >= 0 {
+            if Kvm.runner_go(reply_to.to_u32()) < 0 { return error("complete CPU exit", -5) }
+            reply_to = -1
+        }
+        if pending != 0 && !barrier {
             let .Some(wake) = next_wake(mut pending) else { return error("unknown wake source", -22) }
             match wake {
                 .Pause => {
-                    // Version 1 only saves the UART registers. Reject pause
+                    // KVM commits pending port and MMIO instructions on
+                    // reentry. Drain those exits before acknowledging pause.
+                    if smp && !initial && parked == 0 {
+                        for id in 0..cpus.total {
+                            if Kvm.runner_kick(id.to_u32()) < 0 { return error("interrupt CPU", -5) }
+                        }
+                        barrier = true
+                        continue
+                    }
+                    // The snapshot only saves the UART registers. Reject pause
                     // until the guest has consumed all accepted input.
                     if rx.next != rx.end {
+                        if smp && !release_cpus(cpus.total) { return error("resume CPUs", -5) }
+                        parked = 0
                         if Kvm.ack(-16) < 0 { return error("pause busy", -32) }
                         continue
                     }
@@ -233,9 +264,11 @@ priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: Ram,
                     // Hold the device lock through the pause acknowledgement
                     // and resume. The worker cannot DMA while the guest sleeps.
                     let result = if route.worker {
-                        shared.with { mut _device => paused_vm(cpu, ram, state, initial, false) }
-                    } else { paused_vm(cpu, ram, state, initial, stdin && !socket && !net) }
+                        shared.with { mut _device => paused_vm(cpus, ram, state, initial, false) }
+                    } else { paused_vm(cpus, ram, state, initial, stdin && !socket && !net) }
                     initial = false
+                    if result >= 0 && smp && !release_cpus(cpus.total) { return error("resume CPUs", -5) }
+                    parked = 0
                     if result < 0 { return error("control", result) }
                 },
                 .Input => {
@@ -260,11 +293,28 @@ priv fn run_loop(vm: i32, cpu: i32, area: u64, size: u64, stdin: bool, ram: Ram,
             }
             continue
         }
-        let rc = Kvm.run(cpu, area, size, mut event)
-        if rc < 0 { return error("KVM_RUN", rc) }
-        if event.reason == 10 {
-            pending = event.value
-            continue
+        if smp {
+            let next = Kvm.runner_wait(if barrier { 1 } else { 0 }, mut event)
+            if next < 0 { return error("wait for CPU exit", next) }
+            if next == 0 { pending |= event.value; continue }
+            let id = next - 1
+            if event.reason == 10 && barrier {
+                parked += 1
+                if parked == cpus.total {
+                    barrier = false
+                    pending |= WAKE_PAUSE
+                }
+                continue
+            }
+            reply_to = id
+            if event.reason == 10 { continue }
+            area = cpus.pages[id.to_u64()]
+            let decoded = Kvm.decode_exit(area, size, mut event)
+            if decoded < 0 { return error("decode CPU exit", decoded) }
+        } else {
+            let rc = Kvm.run(cpu, area, size, mut event)
+            if rc < 0 { return error("KVM_RUN", rc) }
+            if event.reason == 10 { pending = event.value; continue }
         }
         if event.reason == 6 {
             let addr: u64 = 0

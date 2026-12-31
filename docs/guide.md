@@ -46,6 +46,23 @@ supply its path, an initramfs containing /init and one quoted command line.
 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/cmdline)"
 ```
 
+The default is one vCPU. On Intel KVM, set `BLOODBOXER_VCPUS` to a
+decimal digit from 1 through 8. For multiple vCPUs, use a kernel built
+with SMP, ACPI and enough enabled CPUs. The pinned test kernel supports
+this configuration. The mini kernel is single-CPU. The original
+`tests/cmdline` disables ACPI, so use [the SMP command line](../tests/smp-cmdline)
+for a multicore guest.
+
+```sh
+BLOODBOXER_VCPUS=4 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/smp-cmdline)"
+```
+
+The guest sees one package with one thread per core. SMT and live CPU
+changes are unsupported. Check the online CPU count in your guest because
+kernel limits can prevent a CPU from coming online. The host needs CPU
+time for the device loop as well as the vCPUs. See [the timing results](../benchmarks/intel-smp/README.md)
+before assigning all hardware threads to a busy VM.
+
 A Linux guest boots with 256 MiB by default. Set `BLOODBOXER_MEMORY_MIB`
 to a whole number from 256 to 16384 for direct Linux commands. For example,
 to boot with 4 GiB, run
@@ -65,7 +82,7 @@ For a trusted test process with a dedicated stdin pipe, `linux-stdio` also
 forwards input to COM1. The process must be able to reopen the read end
 through `/proc/self/fd/0`. This gives the VM private nonblocking and signal
 settings. The [Blood receiver](../serial.blood) reads up to 64 bytes at a time
-on the vCPU thread and shares IRQ4 with the transmitter.
+on the device loop and shares IRQ4 with the transmitter.
 The console implements the FIFO status bits used by Linux for transmit
 bursts. It does not model exact UART timing, receive thresholds or flow
 control. A keyboard controller reset request from `reboot=k` terminates the VM. Compressed bzImage
@@ -173,7 +190,7 @@ uses vsock for both readiness and commands, set `BLOODBOXER_MACHINE=minimal`
 on a `linux-vsock` launch or a `linux-block` launch with a vsock backend.
 The API child inherits this setting. Unknown values and minimal boots
 without vsock fail. Leave the default in place for serial, debugging
-and version 1 snapshot restore.
+and snapshot restore.
 
 Minimal omits COM1 from ACPI. Reads of the serial and keyboard controller
 ports return an idle bus value. Writes are ignored except for the
@@ -189,15 +206,15 @@ inherits this setting. The same binary supports all three modes.
 
 | Value | Input and queue handling | Guest interrupt |
 | --- | --- | --- |
-| `signal` (default) | SIGIO and MMIO on the vCPU thread | KVM_IRQ_LINE |
-| `irqfd` | SIGIO and MMIO on the vCPU thread | KVM_IRQFD |
+| `signal` (default) | SIGIO and MMIO on the device loop | KVM_IRQ_LINE |
+| `irqfd` | SIGIO and MMIO on the device loop | KVM_IRQFD |
 | `eventfd` | Blood task polling the host socket and a KVM_IOEVENTFD for transmit queue 1 | KVM_IRQFD |
 
 For `eventfd`, use `BLOOD_THREADS=2` as in the benchmark. The worker
 requires at least two task slots. An unsupported registration or insufficient
 task capacity fails startup. The [worker](../notify.blood) shares the device
-with the vCPU through a Blood mutex. Receive refills still exit to the
-vCPU, and the guest must leave posted buffers stable until completion.
+with the device loop through a Blood mutex. Receive refills still exit to the
+device loop, and the guest must leave posted buffers stable until completion.
 The worker releases the mutex before waiting. Pause takes the same mutex
 through resume, and shutdown wakes and joins the worker before releasing
 the socket or RAM. Live vsock snapshot support remains out of scope.
@@ -248,7 +265,7 @@ ends the instance because the supervisor cannot establish its state.
 
 | Operation | Current subset |
 | --- | --- |
-| Configure | PUT /machine-config with one vCPU and 256–16384 MiB, PUT /boot-source with a kernel and boot arguments, plus an initrd or one writable /drives/rootfs |
+| Configure | PUT /machine-config with 1–8 vCPUs and 256–16384 MiB, PUT /boot-source with a kernel and boot arguments, plus an initrd or one writable /drives/rootfs |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
 | Save | Pause, then PUT /snapshot/create with Full, snapshot_path and mem_file_path. Choose two unused paths. |
@@ -256,18 +273,18 @@ ends the instance because the supervisor cannot establish its state.
 | Metadata | PUT and GET /mmds store JSON in the supervisor for host access only. |
 
 See [the integration test](../scripts/test-snapshot.py) for complete requests.
-For HTTP or JSON launches, use `"machine-config": {"vcpu_count": 1, "mem_size_mib": 4096}`
-for 4 GiB. The supervisor takes the size from configuration, independent
+For HTTP or JSON launches, use `"machine-config": {"vcpu_count": 4, "mem_size_mib": 4096}`
+for four vCPUs and 4 GiB. The supervisor takes both values from configuration, independent
 of the CLI environment. For compatibility the unconfigured pre-boot query
 reports 128 MiB. Omitting machine configuration boots with 256 MiB.
 Set it explicitly for portability. After launch or restore, `GET /machine-config`
-reports the active guest size.
+reports the active CPU count and RAM size.
 
 Pause can return a busy error until the guest consumes bytes already in
 the serial receiver. Input sent while paused remains in the host pipe for
 resume and is excluded from saved state.
 
-Full snapshots support a single serial guest with an initramfs or one
+Full snapshots support a 1–8 vCPU serial guest with an initramfs or one
 virtio-block root disk. Disconnecting a live TAP or vsock stream is outside
 this format. Use the same host, VMM build and CPU profile. The native
 [KVM state](../snapshot.h) includes CPU, clocks, interrupt controllers, serial,
@@ -285,7 +302,10 @@ in the file. Allocated storage depends
 on the filesystem and can grow when copying or mapping a sparse file.
 The optional Bloodboxer field `memory_mode` on `PUT /snapshot/create`
 accepts `"Sparse"` or `"Dense"`. Dense can save time on nearly full guests.
-Both use the same version 1 format and load request.
+Both use the same load request. Single-vCPU snapshots retain version 1.
+Multi-vCPU snapshots use version 2 and require a reader with SMP support.
+Restore always uses the saved CPU count and RAM size. A paused restore
+leaves all CPUs stopped until the resume request.
 
 Keep the state and RAM files private, trusted and immutable. The reader
 checks sizes, format, a shared generation ID and selected CPU properties.

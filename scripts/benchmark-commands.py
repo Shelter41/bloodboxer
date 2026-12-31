@@ -248,7 +248,9 @@ def main():
     parser.add_argument("--compare-machine", action="store_true",
                         help="rotate compatible and minimal hardware with Firecracker on vsock")
     parser.add_argument("--memory-mib", type=int, default=256)
+    parser.add_argument("--vcpus", type=int, choices=range(1, 9), default=1)
     args = parser.parse_args()
+    os.environ["BLOODBOXER_VCPUS"] = str(args.vcpus)
     if not 256 <= args.memory_mib <= 16384:
         parser.error("--memory-mib must be between 256 and 16384")
     if args.compare_machine and (args.transport != "vsock" or args.compare_notify or not args.firecracker):
@@ -288,7 +290,7 @@ def main():
     if vsock:
         cmdline += " -- vsock"
         config["vsock"] = {"guest_cid": 3, "uds_path": "agent.sock"}
-    config["machine-config"]["mem_size_mib"] = args.memory_mib
+    config["machine-config"].update(mem_size_mib=args.memory_mib, vcpu_count=args.vcpus)
     os.environ["BLOODBOXER_MEMORY_MIB"] = str(args.memory_mib)
     config["boot-source"]["boot_args"] = cmdline
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:
@@ -369,7 +371,7 @@ def main():
                 row["guest"] = summarize([v for _, v in pairs])
             results[name][case] = row
     print(json.dumps({
-        "memory_mib": args.memory_mib,
+        "vcpus": args.vcpus, "memory_mib": args.memory_mib,
         "host_kernel": platform.release(), "cmdline": cmdline,
         "thp": args.thp, "cpu_profile": os.getenv("BLOODBOXER_CPU", "host"),
         "worker": args.worker,

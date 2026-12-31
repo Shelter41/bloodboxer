@@ -65,8 +65,10 @@ should run independently against the same test fixtures.
    emulated boots reached PID 1, reported RAM and rebooted.
    Configurable boot RAM now spans 256–16384 MiB. Linux, virtio and
    snapshot restore share the same address layout.
-2. Start secondary CPUs, then pause and resume every vCPU under load. Test
-   reset, interruption and halt with a consistent view of guest time.
+2. [Intel SMP](benchmarks/intel-smp/README.md) boots 1–8 vCPUs, pauses
+   and restores pinned workers under load and reboots. Investigate
+   eight-vCPU scheduling delays and verify clock synchronization under
+   repeated restore, interruption and halt.
 3. Virtio-block boots writable ext4 images and LVM thin snapshots on Intel KVM.
    Online growth, persistence and offline filesystem checks passed. The simulator
    verifies error reporting for failed flushes and out-of-range writes.
@@ -87,13 +89,12 @@ should run independently against the same test fixtures.
 7. Implement virtio-mem and expose live disk capacity refresh through
    `PATCH /drives/rootfs`. The current disk rescan uses `SIGUSR1`. Validate
    memory and disk growth under load.
-8. Full single-vCPU serial snapshots save CPU, interrupt, device and clock
+8. Full serial snapshots for 1–8 vCPUs save CPU, interrupt, device and clock
    state plus full logical RAM. Support quiescing TAP and vsock next. Exercise
    interrupted saves and recovery on persistent storage.
 9. Private file-backed restore passed [clock, counter and independent disk
    tests](benchmarks/intel-milestones/README.md) on one Intel host. Refresh
-   identity before resume and validate resized guests and additional CPU
-   layouts. Direct Firecracker state interchange remains an open question.
+   identity before resume and validate resized guests. Direct Firecracker state interchange remains an open question.
 
 ## 5. Release criteria
 

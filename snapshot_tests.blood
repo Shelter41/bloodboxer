@@ -81,26 +81,35 @@ test "device v1 preserves the UART and i8042 and rejects invalid flags and untag
 
 test "snapshot v1 pairs bind generation, machine size and RAM size" {
     let image: [u8; 96] = [0; 96]
-    encode_prefix(mut image, DEFAULT_RAM)
+    encode_prefix(mut image, DEFAULT_RAM, 1)
     image[39] = 255
     let header: [u8; 40] = [0; 40]
     for i in 0..40 { header[i] = image[i] }
-    assert matching_pair(image, header, DEFAULT_RAM)
-    assert !matching_pair(image, header, DEFAULT_RAM - 4096)
-    assert !matching_pair(image[0..47], header, DEFAULT_RAM)
-    assert !matching_pair(image[0..95], header, DEFAULT_RAM)
-    assert !matching_pair(image, header[0..39], DEFAULT_RAM)
+    assert matching_pair(image, header, DEFAULT_RAM, 1)
+    assert !matching_pair(image, header, DEFAULT_RAM - 4096, 1)
+    assert !matching_pair(image[0..47], header, DEFAULT_RAM, 1)
+    assert !matching_pair(image[0..95], header, DEFAULT_RAM, 1)
+    assert !matching_pair(image, header[0..39], DEFAULT_RAM, 1)
     for i in 0..40 {
         header[i] ^= 1
-        assert !matching_pair(image, header, DEFAULT_RAM)
+        assert !matching_pair(image, header, DEFAULT_RAM, 1)
         header[i] ^= 1
     }
     // Identical but unsupported magic, version or size must still fail.
     for i in [0u64, 8, 16] {
         image[i] ^= 1
         header[i] ^= 1
-        assert !matching_pair(image, header, DEFAULT_RAM)
+        assert !matching_pair(image, header, DEFAULT_RAM, 1)
         image[i] ^= 1
         header[i] ^= 1
     }
+}
+
+test "SMP state requires a matching CPU count and a separate version" {
+    let image = Vec.filled<u8>(96, 0)
+    encode_prefix(mut image, DEFAULT_RAM, 4)
+    assert matching_pair(image, image[0..40], DEFAULT_RAM, 4)
+    assert !matching_pair(image, image[0..40], DEFAULT_RAM, 1)
+    assert !matching_pair(image, image[0..40], DEFAULT_RAM, 8)
+    assert !matching_pair(image, image[0..40], DEFAULT_RAM, 0)
 }

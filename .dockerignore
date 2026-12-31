@@ -6,3 +6,4 @@
 !tests/
 !snapshot.h
 !api_linux.h
+!smp_linux.h
