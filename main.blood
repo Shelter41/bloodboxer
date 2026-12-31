@@ -79,6 +79,7 @@ extern service Kvm {
     fn runner_add(cpu: i32) -> i32 = "bb_runner_add"
     fn runner_go(id: u32) -> i32 = "bb_runner_go"
     fn runner_kick(id: u32) -> i32 = "bb_runner_kick"
+    fn runner_result(id: u32) -> i32 = "bb_runner_result"
     fn runner_wait(barrier: i32, mut event: Exit) -> i32 = "bb_runner_wait"
     fn runners_close() = "bb_runners_close"
     fn decode_exit(address: u64, size: u64, mut event: Exit) -> i32 = "bb_decode_exit"

@@ -69,6 +69,46 @@ def chart(name, title, subtitle, rows, boot=False, *, unit="ms", savings=False):
     fig.savefig(ASSETS / f"intel-{name}.png", dpi=180)
 
 
+def scheduling():
+    # Keep outliers visible even when the median falls in the fast cluster.
+    fig = Figure(figsize=(10, 7.6), facecolor=BG)
+    fig.text(.035, .93, "Time from resume request to first guest reply", color=TEXT,
+             fontsize=19, weight="bold")
+    fig.text(.035, .88, "Intel i7-7700   /   8 busy vCPUs   /   One dot per restore   /   Lower is faster",
+             color=MUTED, fontsize=11.5)
+    series = [("bloodboxer", RED, "Bloodboxer"), ("baseline", GRAY, "Previous build"),
+              ("firecracker", BLUE, "Firecracker v1.19.0")]
+    for x, (_, color, label) in zip([.035, .27, .54], series):
+        fig.text(x, .82, "●  " + label, color=color, fontsize=12, weight="bold")
+    panels = [
+        ("load", .088, .48, .396, "80 ms hold before save and after load"),
+        ("short", .56, .48, .396, "5 ms hold before save and after load"),
+        ("normal", .088, .08, .245, "Normal priority"),
+        ("background", .405, .08, .245, "Counters at nice +10"),
+        ("settle", .725, .08, .245, "5 ms running before pause"),
+    ]
+    fig.text(.035, .38, "Repeat with updated guest   /   80 ms holds", color=MUTED, fontsize=11.5)
+    runs = [load(f"scheduling/{case}-8") for case, *_ in panels]
+    maximum = max(r["resume_to_ping_ms"] for run in runs for rows in run["samples"].values() for r in rows)
+    top = 50 * (int(maximum / 50) + 1)
+    for (_, left, base, width, title), run in zip(panels, runs):
+        ax = fig.add_axes([left, base, width, .245], facecolor=BG)
+        ax.set_title(title, loc="left", color=TEXT, fontsize=11, pad=10)
+        for i, (name, color, _) in enumerate(series):
+            times = [r["resume_to_ping_ms"] for r in run["samples"][name]]
+            ax.scatter([j + 1 + .26 * (i - 1) for j in range(len(times))], times,
+                       s=23, color=color, edgecolors=BG, linewidth=.55, zorder=3)
+        ax.set(xlim=(.35, len(times) + .65), ylim=(-7, top), xticks=range(1, len(times) + 1))
+        ax.set_yticks(range(0, top + 1, 50))
+        if base < .1:
+            ax.set_xlabel("Trial", color=MUTED)
+        ax.set_ylabel("ms", color=MUTED)
+        ax.tick_params(colors=MUTED, length=0, pad=6)
+        ax.grid(axis="y", color="#3a4556")
+        ax.spines[:].set_visible(False)
+    fig.savefig(ASSETS / "intel-scheduling.png", dpi=180)
+
+
 def highlights():
     snapshots = load("machine/snapshot")
     first = snapshots["first_save"]
@@ -99,6 +139,7 @@ def highlights():
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     highlights()
+    scheduling()
     boot = load("boot")
     times = boot["median_ms"]
     count = len(boot["process_to_init_ms"]["baseline"])

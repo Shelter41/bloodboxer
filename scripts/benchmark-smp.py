@@ -33,7 +33,7 @@ def progress(proc, previous):
     return current
 
 
-def paused(proc, reference):
+def paused(proc, reference, hold_ms):
     # Verify the host-side execution threads stop consuming CPU. The API
     # process can sleep independently of its vCPUs, so inspect the VM pid.
     pid = proc.pid
@@ -45,11 +45,38 @@ def paused(proc, reference):
         return int(fields[11]) + int(fields[12])
 
     before = ticks()
-    check(not select.select([proc.stdout], [], [], .08)[0], "guest output while paused")
+    check(not select.select([proc.stdout], [], [], hold_ms / 1000)[0], "guest output while paused")
     check(ticks() - before <= 1, "VMM still busy after pause")
+    return int(pid)
 
 
-def trial(binary, reference, boot, cpus, memory):
+def scheduled(pid):
+    # Read only this test VM's task counters. Keep host TIDs out of reports.
+    tasks = Path(f"/proc/{pid}/task")
+    counters = {}
+    for task in tasks.iterdir():
+        try:
+            counters[int(task.name)] = tuple(map(int, (task / "schedstat").read_text().split()))
+        except (FileNotFoundError, ProcessLookupError):
+            # A helper can exit between directory enumeration and read.
+            if int(task.name) == pid:
+                raise
+    return counters
+
+
+def scheduling(pid, start):
+    end = scheduled(pid)
+    # A VMM may create threads on resume. New tasks start at zero.
+
+    def delta(tid):
+        runtime, wait, slices = (b - a for a, b in zip(start.get(tid, (0, 0, 0)), end[tid]))
+        return dict(cpu_ms=round(runtime/1e6, 3), wait_ms=round(wait/1e6, 3), slices=slices)
+    others = [delta(t) for t in end if t != pid]
+    return dict(main=delta(pid), other_threads=others,
+                created=len(end.keys() - start.keys()), exited=len(start.keys() - end.keys()))
+
+
+def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, settle_ms):
     with tempfile.TemporaryDirectory() as tmp:
         sock = Path(tmp) / "api"
         state, ram = Path(tmp) / "state", Path(tmp) / "ram"
@@ -61,12 +88,16 @@ def trial(binary, reference, boot, cpus, memory):
             read(proc, b"BB_READY\n")
             ready = elapsed(start)
             check(int(request(proc, b"O")) == cpus, "unexpected number of online CPUs")
-            check(request(proc, b"L") == b"started", "start workers")
+            check(request(proc, b"N" if background else b"L") == b"started", "start workers")
             before = progress(proc, [0] * cpus)
+            # Separate the last console write from pause without changing
+            # either paused interval or interrupting the pinned workers.
+            if settle_ms:
+                time.sleep(settle_ms / 1000)
             start = time.monotonic_ns()
             api(sock, "/vm", {"state": "Paused"}, "PATCH")
             pause = elapsed(start)
-            paused(proc, reference)
+            paused(proc, reference, hold_ms)
             start = time.monotonic_ns()
             api(sock, "/snapshot/create", dict(snapshot_type="Full", snapshot_path=str(state),
                                                mem_file_path=str(ram)))
@@ -79,19 +110,28 @@ def trial(binary, reference, boot, cpus, memory):
                 mem_backend=dict(backend_type="File", backend_path=str(ram))))
             active = api(sock, "/machine-config", method="GET", status=200)
             check(active["vcpu_count"] == cpus and active["mem_size_mib"] == memory, active)
-            paused(proc, reference)
+            pid = paused(proc, reference, hold_ms)
+            if profile:
+                tasks = scheduled(pid)
+                host = scheduled(os.getpid())
             start = time.monotonic_ns()
             api(sock, "/vm", {"state": "Resumed"}, "PATCH")
+            ack = elapsed(start)
             proc.stdin.write(b"P")
             check(read(proc, b"+") == b"+", "ping after resume")
             resume = elapsed(start)
+            stats = {}
+            if profile:
+                stats = scheduling(pid, tasks)
+                stats["client"] = scheduling(os.getpid(), host)["main"]
             check(int(request(proc, b"O")) == cpus, "CPU count changed on restore")
             # Check twice so that ticks before the original pause cannot
             # mask a failure to run a secondary CPU after restore.
             after = progress(proc, progress(proc, before))
             check(request(proc, b"Z") == b"stopped", "stop restored workers")
         return dict(start_to_ready_ms=ready, pause_ms=pause, create_ms=save,
-                    resume_to_ping_ms=resume, ticks_before=before, ticks_restored=after)
+                    resume_api_ms=ack, resume_to_ping_ms=resume, scheduling=stats,
+                    ticks_before=before, ticks_restored=after)
 
 
 def main():
@@ -102,25 +142,40 @@ def main():
     parser.add_argument("--vcpus", type=int, choices=range(1, 9), required=True)
     parser.add_argument("--memory-mib", type=int, default=256)
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--baseline", type=Path, help="rotate an earlier SMP build with both VMMs")
+    parser.add_argument("--background-load", action="store_true",
+                        help="run only the pinned guest counter loops at nice +10")
+    parser.add_argument("--settle-ms", type=int, default=0,
+                        help="leave the guest running after its last counter reply before pausing")
+    parser.add_argument("--hold-ms", type=int, default=80,
+                        help="check for a quiet VM for this long before save and again before resume")
+    parser.add_argument("--schedstat", action="store_true", help="sample per-thread CPU and run queue time around resume")
     args = parser.parse_args()
-    if args.runs < 1 or not 256 <= args.memory_mib <= 16384:
-        parser.error("runs must be positive and memory must be 256–16384 MiB")
+    if args.settle_ms < 0:
+        parser.error("settle-ms cannot be negative")
+    if args.hold_ms < 1 or args.runs < 1 or not 256 <= args.memory_mib <= 16384:
+        parser.error("runs and hold-ms must be positive and memory must be 256–16384 MiB")
     files = dict(bloodboxer=args.binary.resolve(strict=True), firecracker=args.firecracker.resolve(strict=True),
                  kernel=args.kernel.resolve(strict=True), init=ROOT / "commands.cpio")
     boot = dict(kernel_image_path=str(files["kernel"]), initrd_path=str(files["init"]),
                 boot_args=(ROOT / "tests/command-cmdline").read_text().strip())
     samples = {"bloodboxer": [], "firecracker": []}
+    if args.baseline:
+        files["baseline"] = args.baseline.resolve(strict=True)
+        samples["baseline"] = []
     names = list(samples)
     for i in range(args.runs + 1):
         for key in names:
-            row = trial(files[key], key == "firecracker", boot, args.vcpus, args.memory_mib)
+            row = trial(files[key], key == "firecracker", boot, args.vcpus, args.memory_mib,
+                        args.schedstat, args.hold_ms, args.background_load, args.settle_ms)
             if i:
                 samples[key].append(row)
-        names.reverse()
+        names = names[1:] + names[:1]
     medians = {k: {field: statistics.median(r[field] for r in rows)
                    for field in rows[0] if field.endswith("_ms")} for k, rows in samples.items()}
     print(json.dumps(dict(host_kernel=platform.release(), cpu_profile=os.getenv("BLOODBOXER_CPU", "host"),
-          vcpus=args.vcpus, memory_mib=args.memory_mib, cmdline=boot["boot_args"],
+          vcpus=args.vcpus, hold_ms=args.hold_ms, worker_nice=10 if args.background_load else 0,
+          settle_ms=args.settle_ms, memory_mib=args.memory_mib, cmdline=boot["boot_args"],
           sha256={k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in files.items()},
           median=medians, samples=samples), indent=2))
 

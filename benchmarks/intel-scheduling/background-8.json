@@ -1,0 +1,2468 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "intel-no-pmu",
+  "vcpus": 8,
+  "hold_ms": 80,
+  "worker_nice": 10,
+  "memory_mib": 256,
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "sha256": {
+    "bloodboxer": "88ae3171e9c2f280243654954e572bc005f8ec896e5d6cca5ac9041ddd53dd2d",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "init": "cd747d92d3f1da64b94bdcba664e90482c89e008827ee576b38dc7b92b28ad6f",
+    "baseline": "3461336f9bad305ccc35e11cf553636d18214f1850a3ccb4ce94fe4e07c43830"
+  },
+  "median": {
+    "bloodboxer": {
+      "start_to_ready_ms": 160.507,
+      "pause_ms": 0.524,
+      "create_ms": 120.333,
+      "resume_api_ms": 0.96,
+      "resume_to_ping_ms": 9.999
+    },
+    "firecracker": {
+      "start_to_ready_ms": 182.53,
+      "pause_ms": 0.984,
+      "create_ms": 153.915,
+      "resume_api_ms": 3.275,
+      "resume_to_ping_ms": 10.718
+    },
+    "baseline": {
+      "start_to_ready_ms": 166.396,
+      "pause_ms": 0.415,
+      "create_ms": 109.84,
+      "resume_api_ms": 0.949,
+      "resume_to_ping_ms": 24.882
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "start_to_ready_ms": 130.024,
+        "pause_ms": 0.461,
+        "create_ms": 121.821,
+        "resume_api_ms": 0.969,
+        "resume_to_ping_ms": 31.98,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.656,
+            "wait_ms": 0.0,
+            "slices": 17
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 27.985,
+              "wait_ms": 3.491,
+              "slices": 19
+            },
+            {
+              "cpu_ms": 31.011,
+              "wait_ms": 0.0,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 31.446,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 31.45,
+              "wait_ms": 0.0,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 31.456,
+              "wait_ms": 0.013,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 31.031,
+              "wait_ms": 0.399,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 27.832,
+              "wait_ms": 3.596,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 31.092,
+              "wait_ms": 0.369,
+              "slices": 1
+            },
+            {
+              "cpu_ms": 0.017,
+              "wait_ms": 0.015,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 0.869,
+            "wait_ms": 0.011,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8030883,
+          8887107,
+          3894161,
+          3832036,
+          3998279,
+          3748257,
+          3936127,
+          4043407
+        ],
+        "ticks_restored": [
+          11910640,
+          14135628,
+          9581147,
+          8783587,
+          7065168,
+          6621679,
+          6735590,
+          6928818
+        ]
+      },
+      {
+        "start_to_ready_ms": 126.762,
+        "pause_ms": 0.524,
+        "create_ms": 124.076,
+        "resume_api_ms": 0.707,
+        "resume_to_ping_ms": 5.962,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.526,
+            "wait_ms": 0.112,
+            "slices": 16
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 5.348,
+              "wait_ms": 0.0,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 3.625,
+              "wait_ms": 0.254,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 3.844,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 5.471,
+              "wait_ms": 0.018,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 5.176,
+              "wait_ms": 0.314,
+              "slices": 15
+            },
+            {
+              "cpu_ms": 3.87,
+              "wait_ms": 0.0,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 3.808,
+              "wait_ms": 0.068,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 3.621,
+              "wait_ms": 0.261,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 0.021,
+              "wait_ms": 0.251,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.593,
+            "wait_ms": 0.071,
+            "slices": 4
+          }
+        },
+        "ticks_before": [
+          6306006,
+          6146920,
+          6117378,
+          6106316,
+          5728855,
+          6137549,
+          6170331,
+          6297155
+        ],
+        "ticks_restored": [
+          14054299,
+          16180942,
+          18038660,
+          17994921,
+          13145273,
+          21544529,
+          17419032,
+          16645132
+        ]
+      },
+      {
+        "start_to_ready_ms": 171.467,
+        "pause_ms": 0.402,
+        "create_ms": 105.871,
+        "resume_api_ms": 0.955,
+        "resume_to_ping_ms": 28.035,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.705,
+            "wait_ms": 0.091,
+            "slices": 17
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 26.579,
+              "wait_ms": 0.615,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 26.982,
+              "wait_ms": 0.39,
+              "slices": 16
+            },
+            {
+              "cpu_ms": 24.542,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 28.512,
+              "wait_ms": 0.015,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 28.626,
+              "wait_ms": 0.0,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 28.233,
+              "wait_ms": 0.315,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 28.006,
+              "wait_ms": 0.577,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 27.997,
+              "wait_ms": 0.602,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 0.018,
+              "wait_ms": 0.014,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 4.213,
+            "wait_ms": 0.078,
+            "slices": 4
+          }
+        },
+        "ticks_before": [
+          8341126,
+          8309413,
+          8857992,
+          9419041,
+          8884535,
+          8904305,
+          8924020,
+          9665919
+        ],
+        "ticks_restored": [
+          13972322,
+          14055925,
+          16705239,
+          16446769,
+          15703781,
+          16882671,
+          15924775,
+          16666759
+        ]
+      },
+      {
+        "start_to_ready_ms": 189.818,
+        "pause_ms": 0.423,
+        "create_ms": 113.424,
+        "resume_api_ms": 1.248,
+        "resume_to_ping_ms": 7.987,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.833,
+            "wait_ms": 0.221,
+            "slices": 19
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 6.212,
+              "wait_ms": 0.915,
+              "slices": 11
+            },
+            {
+              "cpu_ms": 6.838,
+              "wait_ms": 0.172,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 6.963,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 7.199,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 7.157,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 6.743,
+              "wait_ms": 0.516,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 6.984,
+              "wait_ms": 0.306,
+              "slices": 14
+            },
+            {
+              "cpu_ms": 6.715,
+              "wait_ms": 0.107,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 0.015,
+              "wait_ms": 0.299,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 1.032,
+            "wait_ms": 0.312,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8170856,
+          8223639,
+          8307243,
+          8243023,
+          8241652,
+          8564749,
+          7858360,
+          8328031
+        ],
+        "ticks_restored": [
+          11028209,
+          14241234,
+          14524475,
+          17063575,
+          13514201,
+          12895283,
+          10555646,
+          12561841
+        ]
+      },
+      {
+        "start_to_ready_ms": 180.396,
+        "pause_ms": 1.53,
+        "create_ms": 121.812,
+        "resume_api_ms": 0.991,
+        "resume_to_ping_ms": 9.274,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.601,
+            "wait_ms": 0.133,
+            "slices": 12
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 7.991,
+              "wait_ms": 0.48,
+              "slices": 16
+            },
+            {
+              "cpu_ms": 7.056,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 7.081,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 8.493,
+              "wait_ms": 0.054,
+              "slices": 13
+            },
+            {
+              "cpu_ms": 6.913,
+              "wait_ms": 0.0,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 7.108,
+              "wait_ms": 0.0,
+              "slices": 11
+            },
+            {
+              "cpu_ms": 7.255,
+              "wait_ms": 0.031,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 6.903,
+              "wait_ms": 0.335,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 0.018,
+              "wait_ms": 0.301,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 0.962,
+            "wait_ms": 0.031,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8298605,
+          8372242,
+          8413423,
+          8197916,
+          8968019,
+          8930138,
+          9390205,
+          8846124
+        ],
+        "ticks_restored": [
+          17611993,
+          18738771,
+          19061062,
+          17333963,
+          19959332,
+          18981914,
+          19460411,
+          19357984
+        ]
+      },
+      {
+        "start_to_ready_ms": 140.929,
+        "pause_ms": 1.516,
+        "create_ms": 120.333,
+        "resume_api_ms": 0.938,
+        "resume_to_ping_ms": 9.551,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.703,
+            "wait_ms": 0.349,
+            "slices": 16
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 8.23,
+              "wait_ms": 0.546,
+              "slices": 13
+            },
+            {
+              "cpu_ms": 8.803,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 9.115,
+              "wait_ms": 0.0,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 9.207,
+              "wait_ms": 0.071,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 8.842,
+              "wait_ms": 0.33,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 6.851,
+              "wait_ms": 1.933,
+              "slices": 13
+            },
+            {
+              "cpu_ms": 8.351,
+              "wait_ms": 0.88,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 9.181,
+              "wait_ms": 0.057,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 0.019,
+              "wait_ms": 0.28,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.797,
+            "wait_ms": 0.009,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8698979,
+          8683164,
+          9071300,
+          8676352,
+          8714910,
+          8171932,
+          8678157,
+          9072455
+        ],
+        "ticks_restored": [
+          17681319,
+          18810211,
+          19247784,
+          18690603,
+          18584069,
+          18117092,
+          18663528,
+          19983635
+        ]
+      },
+      {
+        "start_to_ready_ms": 139.324,
+        "pause_ms": 1.706,
+        "create_ms": 123.969,
+        "resume_api_ms": 0.994,
+        "resume_to_ping_ms": 9.999,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.561,
+            "wait_ms": 0.025,
+            "slices": 12
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 9.03,
+              "wait_ms": 0.315,
+              "slices": 14
+            },
+            {
+              "cpu_ms": 7.8,
+              "wait_ms": 1.02,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 7.796,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 7.588,
+              "wait_ms": 0.585,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 7.752,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 9.33,
+              "wait_ms": 0.664,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 7.808,
+              "wait_ms": 0.045,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 7.822,
+              "wait_ms": 0.385,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 0.015,
+              "wait_ms": 0.574,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.585,
+            "wait_ms": 0.029,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8901008,
+          9256226,
+          9053860,
+          9328586,
+          9553750,
+          8700045,
+          9028182,
+          8469698
+        ],
+        "ticks_restored": [
+          17312191,
+          25629924,
+          15939332,
+          16401904,
+          16511890,
+          12779572,
+          16609010,
+          15538846
+        ]
+      },
+      {
+        "start_to_ready_ms": 189.695,
+        "pause_ms": 2.046,
+        "create_ms": 113.378,
+        "resume_api_ms": 0.96,
+        "resume_to_ping_ms": 10.172,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.722,
+            "wait_ms": 2.815,
+            "slices": 16
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 6.467,
+              "wait_ms": 0.0,
+              "slices": 16
+            },
+            {
+              "cpu_ms": 8.972,
+              "wait_ms": 0.502,
+              "slices": 19
+            },
+            {
+              "cpu_ms": 6.1,
+              "wait_ms": 0.245,
+              "slices": 11
+            },
+            {
+              "cpu_ms": 9.057,
+              "wait_ms": 0.368,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 7.108,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 7.086,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 7.015,
+              "wait_ms": 0.082,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 6.714,
+              "wait_ms": 0.379,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 0.016,
+              "wait_ms": 0.313,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.675,
+            "wait_ms": 0.014,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          5710697,
+          5777063,
+          5296367,
+          5691271,
+          5975019,
+          5802471,
+          5829703,
+          6107831
+        ],
+        "ticks_restored": [
+          14154856,
+          15405415,
+          15680527,
+          14305425,
+          15808154,
+          15575115,
+          15516204,
+          16695314
+        ]
+      },
+      {
+        "start_to_ready_ms": 160.507,
+        "pause_ms": 0.46,
+        "create_ms": 97.567,
+        "resume_api_ms": 0.954,
+        "resume_to_ping_ms": 27.247,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.484,
+            "wait_ms": 0.0,
+            "slices": 16
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 26.571,
+              "wait_ms": 0.3,
+              "slices": 16
+            },
+            {
+              "cpu_ms": 23.446,
+              "wait_ms": 0.0,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 23.442,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 23.59,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 27.548,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 29.391,
+              "wait_ms": 1.01,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 27.444,
+              "wait_ms": 0.037,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 27.001,
+              "wait_ms": 0.589,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 0.031,
+              "wait_ms": 0.295,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.379,
+            "wait_ms": 2.9,
+            "slices": 4
+          }
+        },
+        "ticks_before": [
+          7429050,
+          7655126,
+          7681693,
+          8442792,
+          7765592,
+          7810536,
+          7887844,
+          7501359
+        ],
+        "ticks_restored": [
+          15042270,
+          14646734,
+          14714338,
+          17070122,
+          19760043,
+          19516262,
+          16042180,
+          15877443
+        ]
+      }
+    ],
+    "firecracker": [
+      {
+        "start_to_ready_ms": 186.846,
+        "pause_ms": 3.116,
+        "create_ms": 149.54,
+        "resume_api_ms": 3.267,
+        "resume_to_ping_ms": 9.289,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.905,
+            "wait_ms": 0.785,
+            "slices": 13
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.287,
+              "wait_ms": 0.069,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 6.239,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 6.243,
+              "wait_ms": 0.0,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 6.487,
+              "wait_ms": 0.151,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 6.174,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 5.346,
+              "wait_ms": 0.843,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 6.185,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 5.192,
+              "wait_ms": 0.961,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 6.599,
+              "wait_ms": 0.423,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 0.01,
+              "wait_ms": 0.019,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.202,
+            "wait_ms": 0.025,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          5040628,
+          5307033,
+          7867582,
+          8000232,
+          4816063,
+          5086052,
+          7864727,
+          7757459
+        ],
+        "ticks_restored": [
+          12881126,
+          13643431,
+          16854038,
+          18212244,
+          12777434,
+          13143327,
+          15956112,
+          15171188
+        ]
+      },
+      {
+        "start_to_ready_ms": 185.83,
+        "pause_ms": 1.802,
+        "create_ms": 162.308,
+        "resume_api_ms": 2.879,
+        "resume_to_ping_ms": 9.95,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.868,
+            "wait_ms": 0.0,
+            "slices": 13
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.349,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 7.496,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 6.81,
+              "wait_ms": 0.017,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 6.284,
+              "wait_ms": 1.297,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 7.604,
+              "wait_ms": 0.0,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 7.278,
+              "wait_ms": 0.317,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 6.224,
+              "wait_ms": 0.0,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 6.647,
+              "wait_ms": 0.844,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 5.848,
+              "wait_ms": 1.66,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 0.011,
+              "wait_ms": 0.034,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.855,
+            "wait_ms": 0.031,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          4414424,
+          4593572,
+          4683601,
+          5049562,
+          4873462,
+          4732157,
+          7616482,
+          7650802
+        ],
+        "ticks_restored": [
+          14631441,
+          12105456,
+          11936654,
+          15526618,
+          15134585,
+          20496493,
+          18127577,
+          17816233
+        ]
+      },
+      {
+        "start_to_ready_ms": 181.129,
+        "pause_ms": 0.984,
+        "create_ms": 157.668,
+        "resume_api_ms": 3.657,
+        "resume_to_ping_ms": 10.702,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 1.101,
+            "wait_ms": 2.05,
+            "slices": 15
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.315,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 6.995,
+              "wait_ms": 0.0,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 6.99,
+              "wait_ms": 0.0,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 7.196,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 6.974,
+              "wait_ms": 0.0,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 7.049,
+              "wait_ms": 0.057,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 6.907,
+              "wait_ms": 0.154,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 7.736,
+              "wait_ms": 0.497,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 7.869,
+              "wait_ms": 0.337,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 0.01,
+              "wait_ms": 0.021,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.401,
+            "wait_ms": 0.094,
+            "slices": 3
+          }
+        },
+        "ticks_before": [
+          8595214,
+          8579830,
+          8446224,
+          8616428,
+          8611389,
+          8655668,
+          8623571,
+          8587754
+        ],
+        "ticks_restored": [
+          18430652,
+          18514787,
+          17684046,
+          19139338,
+          12799671,
+          12288543,
+          12281563,
+          11421971
+        ]
+      },
+      {
+        "start_to_ready_ms": 189.946,
+        "pause_ms": 3.035,
+        "create_ms": 147.938,
+        "resume_api_ms": 3.316,
+        "resume_to_ping_ms": 10.921,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 1.052,
+            "wait_ms": 0.045,
+            "slices": 15
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.336,
+              "wait_ms": 0.296,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 5.179,
+              "wait_ms": 0.008,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 5.681,
+              "wait_ms": 0.272,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 8.711,
+              "wait_ms": 0.027,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 4.322,
+              "wait_ms": 4.2,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 5.908,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 5.132,
+              "wait_ms": 1.468,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 9.73,
+              "wait_ms": 0.173,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 8.515,
+              "wait_ms": 0.456,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 0.022,
+              "wait_ms": 0.048,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.709,
+            "wait_ms": 0.0,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          7810357,
+          7407440,
+          7352548,
+          7437728,
+          7450131,
+          7618167,
+          7508318,
+          7012517
+        ],
+        "ticks_restored": [
+          17809824,
+          17362594,
+          16615008,
+          13446640,
+          18134225,
+          13769299,
+          27047638,
+          17171705
+        ]
+      },
+      {
+        "start_to_ready_ms": 182.53,
+        "pause_ms": 0.454,
+        "create_ms": 158.8,
+        "resume_api_ms": 3.275,
+        "resume_to_ping_ms": 14.978,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 1.077,
+            "wait_ms": 0.989,
+            "slices": 15
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.295,
+              "wait_ms": 0.024,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 9.949,
+              "wait_ms": 0.015,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 9.762,
+              "wait_ms": 0.0,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 12.121,
+              "wait_ms": 0.038,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 9.678,
+              "wait_ms": 0.007,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 13.91,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 13.319,
+              "wait_ms": 0.587,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 13.139,
+              "wait_ms": 0.668,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 13.417,
+              "wait_ms": 0.407,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 0.035,
+              "wait_ms": 0.018,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.655,
+            "wait_ms": 2.674,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          7404774,
+          7373772,
+          8109808,
+          8380933,
+          8461191,
+          8318428,
+          7198852,
+          7229841
+        ],
+        "ticks_restored": [
+          17442311,
+          17516071,
+          17634452,
+          18793754,
+          18895769,
+          18190451,
+          17360435,
+          17607482
+        ]
+      },
+      {
+        "start_to_ready_ms": 171.508,
+        "pause_ms": 0.482,
+        "create_ms": 155.874,
+        "resume_api_ms": 3.176,
+        "resume_to_ping_ms": 10.718,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.946,
+            "wait_ms": 0.234,
+            "slices": 12
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.3,
+              "wait_ms": 0.56,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 5.796,
+              "wait_ms": 0.041,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 5.669,
+              "wait_ms": 0.0,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 5.98,
+              "wait_ms": 0.0,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 5.875,
+              "wait_ms": 0.0,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 5.43,
+              "wait_ms": 0.374,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 5.845,
+              "wait_ms": 0.009,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 9.738,
+              "wait_ms": 0.076,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 8.178,
+              "wait_ms": 0.196,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 0.021,
+              "wait_ms": 0.22,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.636,
+            "wait_ms": 2.359,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8726744,
+          8372838,
+          8453585,
+          9434795,
+          8417990,
+          8460760,
+          8484051,
+          7789607
+        ],
+        "ticks_restored": [
+          16102924,
+          15306755,
+          14755288,
+          16854964,
+          15421850,
+          15771291,
+          17697793,
+          15894921
+        ]
+      },
+      {
+        "start_to_ready_ms": 186.294,
+        "pause_ms": 0.533,
+        "create_ms": 148.477,
+        "resume_api_ms": 3.476,
+        "resume_to_ping_ms": 13.831,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 1.027,
+            "wait_ms": 0.823,
+            "slices": 12
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.361,
+              "wait_ms": 0.182,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 9.656,
+              "wait_ms": 0.06,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 4.687,
+              "wait_ms": 5.061,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 11.294,
+              "wait_ms": 0.038,
+              "slices": 11
+            },
+            {
+              "cpu_ms": 9.751,
+              "wait_ms": 0.0,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 6.094,
+              "wait_ms": 0.755,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 6.753,
+              "wait_ms": 0.035,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 6.504,
+              "wait_ms": 6.009,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 9.556,
+              "wait_ms": 0.037,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 0.019,
+              "wait_ms": 0.013,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.582,
+            "wait_ms": 0.008,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          5929009,
+          5961801,
+          8119861,
+          8364903,
+          5934351,
+          5927912,
+          5905164,
+          5885160
+        ],
+        "ticks_restored": [
+          11816457,
+          11663774,
+          13409997,
+          15048714,
+          11819710,
+          12313960,
+          11846267,
+          11655873
+        ]
+      },
+      {
+        "start_to_ready_ms": 170.911,
+        "pause_ms": 0.528,
+        "create_ms": 153.915,
+        "resume_api_ms": 3.193,
+        "resume_to_ping_ms": 9.252,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.911,
+            "wait_ms": 2.315,
+            "slices": 13
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.285,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 3.176,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 7.459,
+              "wait_ms": 0.013,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 7.663,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 7.974,
+              "wait_ms": 0.031,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 7.669,
+              "wait_ms": 0.006,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 6.88,
+              "wait_ms": 0.018,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 6.916,
+              "wait_ms": 0.713,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 7.082,
+              "wait_ms": 0.536,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 0.024,
+              "wait_ms": 0.218,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.893,
+            "wait_ms": 0.026,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          7275087,
+          7549578,
+          7179896,
+          7611043,
+          7284305,
+          7289743,
+          7899936,
+          7455238
+        ],
+        "ticks_restored": [
+          16808338,
+          26339640,
+          12452184,
+          17806256,
+          16554706,
+          11695625,
+          18000651,
+          17421766
+        ]
+      },
+      {
+        "start_to_ready_ms": 179.268,
+        "pause_ms": 1.752,
+        "create_ms": 150.489,
+        "resume_api_ms": 3.37,
+        "resume_to_ping_ms": 11.325,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 1.051,
+            "wait_ms": 0.279,
+            "slices": 14
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 0.362,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 6.586,
+              "wait_ms": 0.656,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 6.629,
+              "wait_ms": 0.0,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 7.688,
+              "wait_ms": 1.242,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 7.321,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 7.231,
+              "wait_ms": 0.016,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 7.363,
+              "wait_ms": 0.0,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 7.24,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 6.282,
+              "wait_ms": 0.865,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 0.015,
+              "wait_ms": 0.256,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.548,
+            "wait_ms": 0.121,
+            "slices": 4
+          }
+        },
+        "ticks_before": [
+          7063155,
+          7069649,
+          8204263,
+          8401625,
+          7008954,
+          7054593,
+          7018788,
+          7007530
+        ],
+        "ticks_restored": [
+          15549250,
+          15637458,
+          15970980,
+          17362279,
+          16569300,
+          15947083,
+          15877852,
+          15928935
+        ]
+      }
+    ],
+    "baseline": [
+      {
+        "start_to_ready_ms": 178.129,
+        "pause_ms": 0.447,
+        "create_ms": 103.755,
+        "resume_api_ms": 0.949,
+        "resume_to_ping_ms": 8.529,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.856,
+            "wait_ms": 1.277,
+            "slices": 17
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 6.77,
+              "wait_ms": 0.364,
+              "slices": 16
+            },
+            {
+              "cpu_ms": 7.036,
+              "wait_ms": 0.896,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 4.373,
+              "wait_ms": 0.312,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 8.725,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 8.771,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 10.309,
+              "wait_ms": 0.054,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 8.74,
+              "wait_ms": 0.105,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 8.307,
+              "wait_ms": 0.376,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 0.015,
+              "wait_ms": 0.293,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 4.419,
+            "wait_ms": 2.854,
+            "slices": 3
+          }
+        },
+        "ticks_before": [
+          7569198,
+          8439073,
+          8374929,
+          8002363,
+          7999116,
+          8136047,
+          8370365,
+          7650451
+        ],
+        "ticks_restored": [
+          14802189,
+          16525285,
+          16566974,
+          16222762,
+          16437880,
+          15869759,
+          16332844,
+          15443328
+        ]
+      },
+      {
+        "start_to_ready_ms": 193.494,
+        "pause_ms": 0.413,
+        "create_ms": 112.914,
+        "resume_api_ms": 0.89,
+        "resume_to_ping_ms": 8.358,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.702,
+            "wait_ms": 0.0,
+            "slices": 13
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 7.249,
+              "wait_ms": 0.269,
+              "slices": 19
+            },
+            {
+              "cpu_ms": 6.84,
+              "wait_ms": 0.094,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 7.552,
+              "wait_ms": 0.221,
+              "slices": 12
+            },
+            {
+              "cpu_ms": 6.674,
+              "wait_ms": 0.0,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 6.83,
+              "wait_ms": 0.014,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 6.934,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 6.848,
+              "wait_ms": 0.051,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 6.424,
+              "wait_ms": 0.513,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 0.022,
+              "wait_ms": 0.269,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 1.321,
+            "wait_ms": 0.102,
+            "slices": 3
+          }
+        },
+        "ticks_before": [
+          3548835,
+          3322286,
+          3594380,
+          3362256,
+          3888054,
+          3324099,
+          2759219,
+          3346949
+        ],
+        "ticks_restored": [
+          12190523,
+          12550473,
+          12774346,
+          13141008,
+          13262705,
+          12427782,
+          11736263,
+          12573781
+        ]
+      },
+      {
+        "start_to_ready_ms": 150.377,
+        "pause_ms": 0.462,
+        "create_ms": 108.389,
+        "resume_api_ms": 0.939,
+        "resume_to_ping_ms": 29.841,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.487,
+            "wait_ms": 0.236,
+            "slices": 11
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 28.018,
+              "wait_ms": 1.107,
+              "slices": 11
+            },
+            {
+              "cpu_ms": 27.289,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 27.054,
+              "wait_ms": 0.0,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 27.278,
+              "wait_ms": 0.0,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 26.868,
+              "wait_ms": 0.0,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 26.463,
+              "wait_ms": 0.709,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 26.761,
+              "wait_ms": 0.054,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 26.902,
+              "wait_ms": 0.378,
+              "slices": 9
+            },
+            {
+              "cpu_ms": 0.026,
+              "wait_ms": 0.319,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 0.856,
+            "wait_ms": 0.029,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          7747592,
+          7798489,
+          7815326,
+          7155914,
+          7906107,
+          8213579,
+          8927175,
+          8267514
+        ],
+        "ticks_restored": [
+          17337576,
+          18600677,
+          18499053,
+          17827097,
+          18586051,
+          19946639,
+          19522868,
+          18876561
+        ]
+      },
+      {
+        "start_to_ready_ms": 141.666,
+        "pause_ms": 0.496,
+        "create_ms": 112.115,
+        "resume_api_ms": 1.311,
+        "resume_to_ping_ms": 8.664,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.692,
+            "wait_ms": 0.181,
+            "slices": 14
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 7.66,
+              "wait_ms": 0.131,
+              "slices": 11
+            },
+            {
+              "cpu_ms": 8.67,
+              "wait_ms": 0.0,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 8.505,
+              "wait_ms": 0.086,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 8.674,
+              "wait_ms": 0.0,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 8.417,
+              "wait_ms": 0.222,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 6.0,
+              "wait_ms": 0.0,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 5.969,
+              "wait_ms": 2.681,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 7.199,
+              "wait_ms": 1.438,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 0.015,
+              "wait_ms": 0.274,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.104,
+            "wait_ms": 0.441,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8257331,
+          8975482,
+          2641319,
+          2590526,
+          3036960,
+          2530966,
+          2614364,
+          2092303
+        ],
+        "ticks_restored": [
+          12265269,
+          14309220,
+          7597091,
+          8059363,
+          12834575,
+          12013578,
+          12082936,
+          11240644
+        ]
+      },
+      {
+        "start_to_ready_ms": 159.087,
+        "pause_ms": 0.391,
+        "create_ms": 123.021,
+        "resume_api_ms": 0.951,
+        "resume_to_ping_ms": 28.098,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.737,
+            "wait_ms": 2.794,
+            "slices": 11
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 27.18,
+              "wait_ms": 0.332,
+              "slices": 11
+            },
+            {
+              "cpu_ms": 24.613,
+              "wait_ms": 0.072,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 24.089,
+              "wait_ms": 0.93,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 24.958,
+              "wait_ms": 0.0,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 25.015,
+              "wait_ms": 0.0,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 25.015,
+              "wait_ms": 0.0,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 24.844,
+              "wait_ms": 0.122,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 24.625,
+              "wait_ms": 0.378,
+              "slices": 2
+            },
+            {
+              "cpu_ms": 0.016,
+              "wait_ms": 0.298,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 3.993,
+            "wait_ms": 0.032,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          4470348,
+          4178244,
+          4463956,
+          4893775,
+          4400980,
+          5312171,
+          4558670,
+          4775675
+        ],
+        "ticks_restored": [
+          14665280,
+          14256973,
+          15817783,
+          18525201,
+          15861544,
+          17128083,
+          16082575,
+          17801042
+        ]
+      },
+      {
+        "start_to_ready_ms": 166.396,
+        "pause_ms": 0.41,
+        "create_ms": 108.338,
+        "resume_api_ms": 1.205,
+        "resume_to_ping_ms": 25.234,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.602,
+            "wait_ms": 0.567,
+            "slices": 12
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 24.242,
+              "wait_ms": 0.159,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 23.347,
+              "wait_ms": 0.071,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 23.381,
+              "wait_ms": 0.0,
+              "slices": 3
+            },
+            {
+              "cpu_ms": 23.163,
+              "wait_ms": 0.326,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 23.445,
+              "wait_ms": 0.031,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 24.618,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 23.201,
+              "wait_ms": 0.075,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 23.211,
+              "wait_ms": 0.227,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 0.018,
+              "wait_ms": 0.29,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.408,
+            "wait_ms": 0.32,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          6808567,
+          6964171,
+          7025337,
+          6911174,
+          7106666,
+          7122312,
+          7169461,
+          7311485
+        ],
+        "ticks_restored": [
+          17479543,
+          19660617,
+          17413777,
+          15910541,
+          15941453,
+          15244980,
+          16161614,
+          16534182
+        ]
+      },
+      {
+        "start_to_ready_ms": 152.034,
+        "pause_ms": 0.884,
+        "create_ms": 111.304,
+        "resume_api_ms": 0.932,
+        "resume_to_ping_ms": 8.896,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.943,
+            "wait_ms": 0.0,
+            "slices": 18
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 7.495,
+              "wait_ms": 0.602,
+              "slices": 14
+            },
+            {
+              "cpu_ms": 7.764,
+              "wait_ms": 0.53,
+              "slices": 18
+            },
+            {
+              "cpu_ms": 7.37,
+              "wait_ms": 0.0,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 7.405,
+              "wait_ms": 0.0,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 8.592,
+              "wait_ms": 0.011,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 7.195,
+              "wait_ms": 0.017,
+              "slices": 12
+            },
+            {
+              "cpu_ms": 7.262,
+              "wait_ms": 0.101,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 6.715,
+              "wait_ms": 0.723,
+              "slices": 7
+            },
+            {
+              "cpu_ms": 0.016,
+              "wait_ms": 0.274,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.415,
+            "wait_ms": 0.031,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8461126,
+          7726878,
+          8055347,
+          7896023,
+          8587461,
+          8115911,
+          7822940,
+          8623527
+        ],
+        "ticks_restored": [
+          16894492,
+          16824574,
+          17331660,
+          17451689,
+          18078677,
+          17313646,
+          16836578,
+          18382176
+        ]
+      },
+      {
+        "start_to_ready_ms": 208.57,
+        "pause_ms": 0.415,
+        "create_ms": 106.958,
+        "resume_api_ms": 0.961,
+        "resume_to_ping_ms": 30.454,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.928,
+            "wait_ms": 0.03,
+            "slices": 17
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 29.339,
+              "wait_ms": 0.519,
+              "slices": 14
+            },
+            {
+              "cpu_ms": 27.26,
+              "wait_ms": 0.012,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 27.335,
+              "wait_ms": 0.022,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 26.533,
+              "wait_ms": 0.725,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 26.834,
+              "wait_ms": 0.287,
+              "slices": 10
+            },
+            {
+              "cpu_ms": 27.339,
+              "wait_ms": 0.019,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 26.963,
+              "wait_ms": 0.242,
+              "slices": 11
+            },
+            {
+              "cpu_ms": 30.86,
+              "wait_ms": 0.395,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 0.019,
+              "wait_ms": 0.526,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.395,
+            "wait_ms": 0.066,
+            "slices": 2
+          }
+        },
+        "ticks_before": [
+          8045932,
+          7748036,
+          8188459,
+          8363720,
+          8088928,
+          7807956,
+          7816321,
+          7853531
+        ],
+        "ticks_restored": [
+          19000667,
+          19689651,
+          21100675,
+          20716848,
+          20352337,
+          19920862,
+          19989293,
+          20035424
+        ]
+      },
+      {
+        "start_to_ready_ms": 170.257,
+        "pause_ms": 0.415,
+        "create_ms": 109.84,
+        "resume_api_ms": 0.946,
+        "resume_to_ping_ms": 24.882,
+        "scheduling": {
+          "main": {
+            "cpu_ms": 0.778,
+            "wait_ms": 0.222,
+            "slices": 13
+          },
+          "other_threads": [
+            {
+              "cpu_ms": 24.145,
+              "wait_ms": 0.297,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 24.312,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 24.439,
+              "wait_ms": 0.0,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 23.84,
+              "wait_ms": 0.592,
+              "slices": 4
+            },
+            {
+              "cpu_ms": 24.383,
+              "wait_ms": 0.0,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 24.284,
+              "wait_ms": 0.087,
+              "slices": 8
+            },
+            {
+              "cpu_ms": 24.319,
+              "wait_ms": 0.119,
+              "slices": 6
+            },
+            {
+              "cpu_ms": 24.024,
+              "wait_ms": 0.353,
+              "slices": 5
+            },
+            {
+              "cpu_ms": 0.017,
+              "wait_ms": 0.279,
+              "slices": 1
+            }
+          ],
+          "created": 1,
+          "exited": 0,
+          "client": {
+            "cpu_ms": 2.756,
+            "wait_ms": 0.168,
+            "slices": 3
+          }
+        },
+        "ticks_before": [
+          8293534,
+          8723062,
+          8386699,
+          8623750,
+          8256255,
+          7754519,
+          8273640,
+          8114272
+        ],
+        "ticks_restored": [
+          19844760,
+          23537492,
+          20651357,
+          21043766,
+          20464424,
+          18284852,
+          21769711,
+          20429772
+        ]
+      }
+    ]
+  }
+}

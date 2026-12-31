@@ -73,11 +73,17 @@ builds, writable disks and networking.
 
 ## Benchmarks
 
-The [multi-vCPU comparison](benchmarks/intel-smp/README.md) tests pinned
-workers across pause and restore. With four busy vCPUs, a full snapshot
-took 104 ms on Bloodboxer and 154 ms on Firecracker. Firecracker completed
-warm commands faster at that size. At eight vCPUs, Bloodboxer showed
-large variations in reply time on the four-core test host.
+With eight vCPUs, [batching CPU exits](benchmarks/intel-scheduling/README.md)
+cut median serial ping from **213 to 149 µs**. Firecracker measured 165 µs
+and ran `/bin/true` faster over serial. Over vsock, the same command took
+1.54 ms on Bloodboxer and 1.56 ms on Firecracker. Results varied across boots.
+
+**Busy restores still have long delays.** With eight busy vCPUs and an
+80 ms hold before save and after load, two of twelve Bloodboxer replies
+took 180–191 ms. The slowest Firecracker reply in that run took 14 ms.
+In a repeat with an updated guest, **seven of nine** Bloodboxer replies
+exceeded 170 ms. See the [scheduling tests](benchmarks/intel-scheduling/README.md#first-reply-under-load)
+and the [one-to-eight-vCPU tests](benchmarks/intel-smp/README.md).
 
 The earlier [memory comparison](benchmarks/intel-memory/README.md) covers six
 sizes from 256 MiB to 16 GiB on one Intel Core i7-7700. At **16 GiB**,

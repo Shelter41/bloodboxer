@@ -125,3 +125,23 @@ test "fill in a missing topology level without overrunning the KVM buffer" {
     assert ids[100] == 3 && ids[104] == 8 && ids[112] == 7
     assert topology(mut ids, 7, 8) && ids[0] == 3
 }
+
+priv fn take_ready(mut batch: u32) -> u32 {
+    let id: u32 = 0
+    while batch & (1 << id) == 0 { id += 1 }
+    batch &= batch - 1
+    id
+}
+
+test "every ready CPU is served exactly once per batch" {
+    for bits in 1..256 {
+        let batch = bits.to_u32()
+        let seen: u32 = 0
+        while batch != 0 {
+            let id = take_ready(mut batch)
+            assert id < 8 && seen & (1 << id) == 0
+            seen |= 1 << id
+        }
+        assert seen == bits.to_u32()
+    }
+}

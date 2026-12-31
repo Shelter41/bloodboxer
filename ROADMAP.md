@@ -66,9 +66,10 @@ should run independently against the same test fixtures.
    Configurable boot RAM now spans 256–16384 MiB. Linux, virtio and
    snapshot restore share the same address layout.
 2. [Intel SMP](benchmarks/intel-smp/README.md) boots 1–8 vCPUs, pauses
-   and restores pinned workers under load and reboots. Investigate
-   eight-vCPU scheduling delays and verify clock synchronization under
-   repeated restore, interruption and halt.
+   and restores pinned workers under load and reboots. The dispatcher
+   now [batches exits](benchmarks/intel-scheduling/README.md). Trace the
+   guest scheduler between the UART read and reply on slow restores.
+   Verify clock synchronization under repeated restore, interruption and halt.
 3. Virtio-block boots writable ext4 images and LVM thin snapshots on Intel KVM.
    Online growth, persistence and offline filesystem checks passed. The simulator
    verifies error reporting for failed flushes and out-of-range writes.

@@ -5,6 +5,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 | Experiment | Measurements |
 | --- | --- |
+| [CPU scheduling and device exits](intel-scheduling/README.md) | Three-way serial and vsock timings, CPU wait time and first reply after a loaded restore |
 | [Multiple vCPUs](intel-smp/README.md) | Pinned workers through pause and restore, disk startup and warm vsock latency |
 | [Guest memory](intel-memory/README.md) | Linux RAM maps, startup, vsock commands and snapshot restore across guest sizes |
 | [Machine profiles and snapshots](intel-machine/README.md) | Startup exits, command latency, memory, CPU time and sparse saves at four RAM loads |

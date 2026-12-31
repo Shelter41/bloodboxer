@@ -50,19 +50,25 @@ unwind partial setup in reverse order.
 
 One vCPU runs directly in the device loop. For multiple vCPUs,
 [Linux workers](../smp_linux.h) run one blocking KVM ioctl per thread.
-Each socketpair hands its run page to the Blood dispatcher for an exit
-and waits for permission to reenter. Only that dispatcher mutates the
-serial and virtio devices, apart from the optional mutex-protected vsock
-task. Device signals go to a signalfd. A directed SIGURG interrupts a
-particular CPU and stays blocked outside KVM.
+Each worker publishes its KVM result and writes its CPU bit to one shared
+eventfd. It then waits on its own semaphore for Blood to return the run
+page. With one outstanding exit per worker, the eventfd sum is a bitmap
+of distinct CPUs. At eight vCPUs this replaces sixteen socket descriptors
+with one eventfd. The signalfd for device signals is unchanged.
+
+[Blood](../smp.blood) drains every bit in the current batch before waiting
+for another. Even if CPU 0 exits again immediately, the other ready CPUs
+keep their place. Only the dispatcher mutates the serial and virtio devices,
+apart from the optional mutex-protected vsock task. A directed SIGURG
+interrupts a particular CPU and stays blocked outside KVM.
 
 When pausing, [the dispatcher](../linux.blood) kicks every CPU and drains
 outstanding exits. The [KVM API](https://docs.kernel.org/virt/kvm/api.html)
 requires reentry to finish pending port I/O and MMIO. Each interrupted
 worker then waits for a new run token. Once every CPU is parked, Blood
 flushes the disk and takes the vsock lock before acknowledging pause.
-On shutdown, it closes the worker channels and joins all threads before
-releasing the run pages.
+On shutdown, it wakes parked workers, kicks running CPUs and joins all
+threads before releasing the run pages and closing the shared descriptors.
 
 Version 2 keeps one fixed-size native record per CPU, ordered by APIC ID.
 The upper 32 bits of the version word carry the count. Only record zero
@@ -70,8 +76,8 @@ stores the shared clock, PIT, IRQ chips and devices. The reader checks the
 record count against both headers and the file length. Restore creates
 all vCPUs before applying state. A paused restore withholds the first run
 token until resume. The [worker test](../tests/smp.c) injects a startup
-retry, simultaneous exits, a pending device signal and shutdown during
-the transition back to KVM.
+retry, 256 exits per CPU, a pending device signal and shutdown during
+the transition back to KVM. A Blood test drains all 255 nonempty CPU masks.
 
 ## Guest memory
 
@@ -108,7 +114,7 @@ core count, APIC IDs and cache-sharing fields.
 | Linux boundary | Why it stays in C | Decisions still coupled to the ABI |
 | --- | --- | --- |
 | [KVM and I/O](../kvm_linux.c) | Native ioctl structures, signal handlers, memory mappings, file and socket operations | Initial x86 segment and control register values, handling of wide port probes and the signal drain order |
-| [CPU workers](../smp_linux.h) | POSIX threads, signal masks, polling and blocking KVM calls | One worker per CPU for SMP, one socketpair per worker |
+| [CPU workers](../smp_linux.h) | POSIX threads, signal masks, polling and blocking KVM calls | One worker per CPU for SMP, one shared exit eventfd |
 | [Snapshot state](../snapshot.h) | Native XSAVE, MSR and IRQ chip layouts, aligned register buffers, descriptor operations | CPU compatibility checks, MSR ordering and control socket setup |
 | [HTTP transport](../api_linux.h) | Unix sockets, signal file descriptors, polling, process launch and reaping | One process-wide listener, peer and child, and parent-death behavior |
 

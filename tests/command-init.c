@@ -110,7 +110,7 @@ static int cpu_probe(char cmd) {
     int n = CPU_COUNT(&mask);
     if (n < 1 || n > 8) return -1;
     if (cmd == 'O') return dprintf(1, "%d\n", n);
-    if (cmd == 'L') {
+    if (cmd == 'L' || cmd == 'N') {
         if (load) return -1;
         load = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
         if (load == MAP_FAILED) return -1;
@@ -126,6 +126,9 @@ static int cpu_probe(char cmd) {
                     __cpuid_count(11, 1, a, b, c, d);
                     if ((b & 0xffff) != (unsigned)n || (c >> 8) != 2 || d != (unsigned)i) _exit(9);
                 }
+                // Diagnostic only. Leave the guest agent at normal priority
+                // while keeping every CPU busy on the same counter loop.
+                if (cmd == 'N' && nice(10) != 10) _exit(10);
                 for (;;) atomic_fetch_add_explicit(&load[i].ticks, 1, memory_order_relaxed);
             }
         }
@@ -157,7 +160,7 @@ int main(int argc, char **argv) {
     unsigned char *area = NULL;
     const unsigned mib = 1024 * 1024;
     while (read(channel, &request, 1) == 1) {
-        if (request == 'O' || request == 'L' || request == 'R' || request == 'Z') {
+        if (request == 'O' || request == 'L' || request == 'N' || request == 'R' || request == 'Z') {
             if (cpu_probe(request) < 0) return 8;
             continue;
         }

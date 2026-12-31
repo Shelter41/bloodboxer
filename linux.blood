@@ -226,6 +226,7 @@ priv fn run_loop(vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32,
     let initial = mode == 2
     let barrier = false
     let parked: u64 = 0
+    let batch: u32 = 0
     let reply_to: i32 = -1
     let pending: u8 = if mode == 2 { WAKE_PAUSE } else { 0 }
     // Probe after enabling SIGIO so preloaded bytes cannot be stranded.
@@ -294,11 +295,18 @@ priv fn run_loop(vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32,
             continue
         }
         if smp {
-            let next = Kvm.runner_wait(if barrier { 1 } else { 0 }, mut event)
-            if next < 0 { return error("wait for CPU exit", next) }
-            if next == 0 { pending |= event.value; continue }
-            let id = next - 1
-            if event.reason == 10 && barrier {
+            // Finish this batch before collecting new exits so a busy
+            // low-numbered CPU cannot starve the others.
+            if batch == 0 {
+                let next = Kvm.runner_wait(if barrier { 1 } else { 0 }, mut event)
+                if next < 0 { return error("wait for CPU exit", next) }
+                if next == 0 { pending |= event.value; continue }
+                batch = next.to_u32()
+            }
+            let id = take_ready(mut batch)
+            let rc = Kvm.runner_result(id)
+            if rc < 0 { return error("KVM_RUN", rc) }
+            if rc == 1 && barrier {
                 parked += 1
                 if parked == cpus.total {
                     barrier = false
@@ -306,8 +314,8 @@ priv fn run_loop(vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32,
                 }
                 continue
             }
-            reply_to = id
-            if event.reason == 10 { continue }
+            reply_to = id.to_i32()
+            if rc == 1 { continue }
             area = cpus.pages[id.to_u64()]
             let decoded = Kvm.decode_exit(area, size, mut event)
             if decoded < 0 { return error("decode CPU exit", decoded) }

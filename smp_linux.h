@@ -1,25 +1,34 @@
-// One blocking KVM_RUN per OS thread. A socketpair transfers exclusive
-// access to the run page back to the Blood device loop on every exit.
-// Only scalar fds cross the thread boundary. No Blood runtime pointers.
+// KVM_RUN owns a run page until it publishes its exit. Only the Blood
+// dispatcher can hand it back with sem_post. No runtime pointers cross
+// threads and idle workers sleep without polling.
+#include <semaphore.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <sys/eventfd.h>
 #include <pthread.h>
 #include <poll.h>
 #include <sys/signalfd.h>
 
 struct bb_runner {
     pthread_t thread;
-    int cpu, pair[2];
+    int cpu;
+    unsigned bit;
+    sem_t go;
+    _Atomic int stop, rc;
 };
 static struct bb_runner runners[8];
-static struct pollfd ready[9];
-static unsigned started, cursor;
+static struct pollfd ready[2];
+static unsigned started;
 
 static void interrupt_run(int sig) { (void)sig; }
 
 static void *run_thread(void *ptr) {
     struct bb_runner *r = ptr;
-    int ch = r->pair[1];
-    char token;
-    while (recv(ch, &token, 1, 0) == 1) {
+    for (;;) {
+        // The semaphore and eventfd outlive every thread. A broken
+        // handoff cannot safely continue or leave the dispatcher asleep.
+        while (sem_wait(&r->go)) if (errno != EINTR) abort();
+        if (atomic_load(&r->stop)) break;
         // An AP awakened for INIT can still be waiting for SIPI.
         int rc;
         do { rc = result(ioctl(r->cpu, KVM_RUN, 0UL)); } while (rc == -EAGAIN);
@@ -31,9 +40,11 @@ static void *run_thread(void *ptr) {
             struct timespec zero = {0};
             (void)sigtimedwait(&kick, NULL, &zero);
         }
-        if (send(ch, &rc, sizeof rc, MSG_NOSIGNAL) != sizeof rc) break;
+        // There is at most one outstanding exit per worker, so eventfd
+        // addition unions distinct bits and cannot overflow (sum <= 255).
+        atomic_store_explicit(&r->rc, rc, memory_order_release);
+        while (eventfd_write(ready[1].fd, r->bit)) if (errno != EINTR) abort();
     }
-    shutdown(ch, SHUT_RDWR);
     return NULL;
 }
 
@@ -45,6 +56,9 @@ int bb_runners_open(void) {
     if (sigaction(SIGURG, &sa, NULL) || sigprocmask(SIG_BLOCK, &kick, NULL)) return -errno;
     int fd = signalfd(-1, &input_signal, SFD_CLOEXEC | SFD_NONBLOCK);
     if (fd < 0) return -errno;
+    int exits = eventfd(0, EFD_CLOEXEC);
+    if (exits < 0) { int err = errno; close(fd); return -err; }
+    ready[1] = (struct pollfd){ .fd = exits, .events = POLLIN };
     ready[0] = (struct pollfd){ .fd = fd, .events = POLLIN };
     return 0;
 }
@@ -61,20 +75,28 @@ int bb_runner_add(int cpu) {
     if (ioctl(cpu, KVM_SET_SIGNAL_MASK, &mask)) return -errno;
     struct bb_runner *r = &runners[started];
     r->cpu = cpu;
-    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, r->pair)) return -errno;
+    r->bit = 1u << started;
+    atomic_init(&r->stop, 0);
+    atomic_init(&r->rc, 0);
+    if (sem_init(&r->go, 0, 0)) return -errno;
     int rc = pthread_create(&r->thread, NULL, run_thread, r);
     if (rc) {
-        close(r->pair[0]);
-        close(r->pair[1]);
+        sem_destroy(&r->go);
         return -rc;
     }
-    ready[++started] = (struct pollfd){ .fd = r->pair[0], .events = POLLIN };
+    started++;
     return 0;
 }
 
 int bb_runner_go(uint32_t id) {
     if (id >= started) return -EINVAL;
-    return send(runners[id].pair[0], "G", 1, MSG_NOSIGNAL) == 1 ? 0 : -EPIPE;
+    return result(sem_post(&runners[id].go));
+}
+
+int bb_runner_result(uint32_t id) {
+    if (id >= started) return -EINVAL;
+    int rc = atomic_load_explicit(&runners[id].rc, memory_order_acquire);
+    return rc == -EINTR ? 1 : rc;
 }
 
 int bb_runner_kick(uint32_t id) {
@@ -84,24 +106,25 @@ int bb_runner_kick(uint32_t id) {
 
 void bb_runners_close(void) {
     for (unsigned i = 0; i < started; i++) {
-        shutdown(runners[i].pair[0], SHUT_RDWR);
+        atomic_store(&runners[i].stop, 1);
+        sem_post(&runners[i].go);
         bb_runner_kick(i);
     }
     while (started) {
         struct bb_runner *r = &runners[--started];
         pthread_join(r->thread, NULL);
-        close(r->pair[0]);
-        close(r->pair[1]);
+        sem_destroy(&r->go);
     }
     close(ready[0].fd);
+    close(ready[1].fd);
 }
 
-// Return zero for a device signal, or one plus the CPU index. During a
+// Return zero for a device signal, or a batch of ready CPUs. During a
 // pause barrier leave external input queued until the device loop resumes.
 int bb_runner_wait(int barrier, struct bb_exit *event) {
     int first = barrier ? 1 : 0;
     for (;;) {
-        int n = poll(ready + first, started + 1 - first, -1);
+        int n = poll(ready + first, 2 - first, -1);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0) return -errno;
         if (!barrier && ready[0].revents) {
@@ -112,15 +135,11 @@ int bb_runner_wait(int barrier, struct bb_exit *event) {
             pending = 0;
             return 0;
         }
-        for (unsigned i = 0; i < started; i++) {
-            cursor = cursor % started + 1;
-            if (!ready[cursor].revents) continue;
-            int rc;
-            if (recv(ready[cursor].fd, &rc, sizeof rc, 0) != sizeof rc) return -EIO;
-            if (rc == -EINTR) *event = (struct bb_exit){ .reason = KVM_EXIT_INTR };
-            else if (rc < 0) return rc;
-            else *event = (struct bb_exit){0};
-            return (int)cursor;
+        eventfd_t batch;
+        if (eventfd_read(ready[1].fd, &batch)) {
+            if (errno == EINTR) continue;
+            return -errno;
         }
+        return (int)batch;
     }
 }

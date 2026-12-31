@@ -1,0 +1,53 @@
+{
+  "supervisor": "native",
+  "settle_ms": 0,
+  "prewarm": false,
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw random.trust_cpu=on memhp_default_state=online quiet i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd",
+  "cpu_profile": "intel-no-pmu",
+  "sha256": {
+    "bloodboxer": "88ae3171e9c2f280243654954e572bc005f8ec896e5d6cca5ac9041ddd53dd2d",
+    "vmlinux": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "ubuntu": "e52d7220ad88daf4b7aaa45ac1280cefdf71eb64e495d674cf5f21cec77de3cf",
+    "agent": "0cb5ff97ba88b230b93e97bee9db490d5f8c5d062f39fe97af598a1418bd485c"
+  },
+  "vcpus": 4,
+  "memory_mib": 4096,
+  "disk": true,
+  "state_bytes": 64896,
+  "memory_bytes": 4294971392,
+  "pause_ms": 0.31,
+  "snapshot_ms": 1289.646,
+  "samples": [
+    {
+      "launch_to_ping_ms": 11.713,
+      "pss_kib": 9059,
+      "first_true_ms": 9.053,
+      "launch_to_true_ms": 19.373,
+      "api_launch_to_ping_ms": 12.853,
+      "load_resume_api_ms": 10.183,
+      "api_socket_ready_ms": 0.809,
+      "api_request_to_ping_ms": 12.042
+    },
+    {
+      "launch_to_ping_ms": 9.716,
+      "pss_kib": 8790,
+      "first_true_ms": 9.466,
+      "launch_to_true_ms": 24.421,
+      "api_launch_to_ping_ms": 11.445,
+      "load_resume_api_ms": 8.709,
+      "api_socket_ready_ms": 0.71,
+      "api_request_to_ping_ms": 10.735
+    }
+  ],
+  "median": {
+    "launch_to_ping_ms": 10.7145,
+    "pss_kib": 8924.5,
+    "first_true_ms": 9.2595,
+    "launch_to_true_ms": 21.897,
+    "api_launch_to_ping_ms": 12.149000000000001,
+    "load_resume_api_ms": 9.446,
+    "api_socket_ready_ms": 0.7595000000000001,
+    "api_request_to_ping_ms": 11.3885
+  }
+}
