@@ -12,13 +12,19 @@ priv const SNAP_VERSION: u64 = 1
 
 // The v2 tag carries the number of fixed-size native CPU records in
 // its upper word. Only CPU 0 owns the VM clock, IRQ chips and devices.
-priv fn snapshot_tag(count: u64) -> u64 {
+// Offset 60 is the CPU profile field in each native KVM record.
+priv fn portable_record(image: [u8]) -> bool {
+    image.len >= 64 && portable_profile(std.bytes.load_u32_le(image, 60))
+}
+
+priv fn snapshot_tag(count: u64, image: [u8]) -> u64 {
+    if portable_record(image) { return 3 | (count << 32) }
     if count == 1 { SNAP_VERSION } else { 2 | (count << 32) }
 }
 
 priv fn encode_prefix(mut image: [u8], bytes: u64, count: u64) {
     std.bytes.store_u64_le_slice(mut image, 0, SNAP_MAGIC)
-    std.bytes.store_u64_le_slice(mut image, 8, snapshot_tag(count))
+    std.bytes.store_u64_le_slice(mut image, 8, snapshot_tag(count, image))
     std.bytes.store_u64_le_slice(mut image, 16, bytes)
     let size = image.len
     std.bytes.store_u64_le_slice(mut image, 40, size)
@@ -27,7 +33,7 @@ priv fn encode_prefix(mut image: [u8], bytes: u64, count: u64) {
 priv fn matching_pair(image: [u8], header: [u8], bytes: u64, count: u64) -> bool {
     if count == 0 || count > MAX_CPUS || image.len < 48 || header.len != 40
         || std.bytes.load_u64_le(image, 0) != SNAP_MAGIC
-        || std.bytes.load_u64_le(image, 8) != snapshot_tag(count)
+        || std.bytes.load_u64_le(image, 8) != snapshot_tag(count, image)
         || std.bytes.load_u64_le(image, 16) != bytes
         || std.bytes.load_u64_le(image, 40) != image.len { return false }
     for i in 0..header.len { if header[i] != image[i] { return false } }
@@ -52,7 +58,7 @@ priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut addr
     let header: [u8; 40] = [0; 40]
     rc = Kvm.image_read(backing.fd, 0, mut header)
     if rc < 0 { return rc }
-    if std.bytes.load_u64_le(header, 0) != SNAP_MAGIC || std.bytes.load_u64_le(header, 8) != snapshot_tag(count)
+    if std.bytes.load_u64_le(header, 0) != SNAP_MAGIC || std.bytes.load_u64_le(header, 8) != snapshot_tag(count, image)
         || std.bytes.load_u64_le(header, 16) != bytes { return -22 }
     rc = Kvm.map_file(backing.fd, bytes, SNAP_PAGE, mut address)
     if rc < 0 { return rc }

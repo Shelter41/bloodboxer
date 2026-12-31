@@ -10,6 +10,8 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 | [Working set prefetch](intel-prefetch/README.md) | First command after restore, cache residency, major faults and I/O |
 | [Incremental snapshots](intel-dirty/README.md) | Dirty tracking overhead, saves after rewriting or zeroing RAM, direct restore and full snapshot compatibility |
 | [CPU scheduling and device exits](intel-scheduling/README.md) | Three-way serial and vsock timings, CPU wait time and first reply after a loaded restore |
+| [Portable deadline timer](intel-deadline/README.md) | Same binary with portable-v2 and portable-v1 against Firecracker at 1, 2 and 8 vCPUs |
+| [Portable snapshot profile](intel-portable/README.md) | Same-host startup, save and resume with portable and native CPU profiles against Firecracker |
 | [CPU topology](intel-topology/README.md) | Intel regression checks across all eight vCPU counts with the previous build and Firecracker |
 | [Multiple vCPUs](intel-smp/README.md) | Pinned workers through pause and restore, disk startup and warm vsock latency |
 | [Guest memory](intel-memory/README.md) | Linux RAM maps, startup, vsock commands and snapshot restore across guest sizes |

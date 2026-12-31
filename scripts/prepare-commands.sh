@@ -25,4 +25,4 @@ docker run --rm --platform linux/amd64 --network none -v "$tmp:/work" -w /work \
 (cd "$tmp" && find init bin lib lib64 -print | cpio -o -H newc) > "$dest/commands.cpio"
 cp "$tmp/serial-baseline" "$dest/"
 cp tests/command-cmdline "$dest/tests/"
-cp scripts/test-smp-compat.py scripts/benchmark-commands.py scripts/benchmark-restore.py scripts/test-snapshot.py scripts/benchmark-snapshot.py scripts/test-wakeups.py "$dest/scripts/"
+cp scripts/test-portable.py scripts/test-smp-compat.py scripts/benchmark-commands.py scripts/benchmark-restore.py scripts/test-snapshot.py scripts/benchmark-snapshot.py scripts/test-wakeups.py "$dest/scripts/"

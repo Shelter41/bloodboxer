@@ -1,0 +1,116 @@
+namespace bloodboxer
+
+priv fn portable_fixture(mut ids: [u8], amd: bool) {
+    if amd { cpu_leaf(mut ids, 0, 0, 13, 0x68747541, 0x444d4163, 0x69746e65) }
+    else { cpu_leaf(mut ids, 0, 0, 31, 0x756e6547, 0x6c65746e, 0x49656e69) }
+    cpu_leaf(mut ids, 1, 0, 123, 456, 0xffffffff, 0xffffffff)
+    cpu_leaf(mut ids, 0x80000001, 0, 0, 0, 0xffffffff, 0xffffffff)
+    cpu_leaf(mut ids, 0x80000008, 0, if amd { 0x302b } else { 0x3027 }, 0, 0, 0)
+    cpu_leaf(mut ids, 0x40000001, 0, 0xffffffff, 0, 0, 0)
+    cpu_leaf(mut ids, if amd { 0x8000001e } else { 0xd }, 0, 1, 2, 3, 4)
+}
+
+test "portable CPUID is byte-identical across vendors for every vCPU" {
+    for count in 1u32..9 {
+        for id in 0u32..count {
+            let intel: [u8; 888] = [0; 888]
+            let amd: [u8; 888] = [0; 888]
+            portable_fixture(mut intel, false)
+            portable_fixture(mut amd, true)
+            assert portable_cpu(mut intel, id, count, PORTABLE_V1, false)
+            assert portable_cpu(mut amd, id, count, PORTABLE_V1, false)
+            for i in 0..888 { assert intel[i] == amd[i] }
+            assert amd[0] == 22 && cpu_vendor(amd) is .Intel
+            assert std.bytes.load_u32_le(amd, 60) == PORTABLE_MODEL
+            assert amd[66] == count.to_u8() && amd[67] == id.to_u8()
+            assert std.bytes.load_u32_le(amd, 68) == 0x80982201
+            assert std.bytes.load_u32_le(amd, 460) == (if count <= 1 { 0 } else if count == 2 { 1 } else if count <= 4 { 2 } else { 3 })
+            assert std.bytes.load_u32_le(amd, 472) == id
+            assert std.bytes.load_u32_le(amd, 860) == 0x3027
+        }
+    }
+}
+
+test "portable CPUID refuses incomplete support before replacing any leaf" {
+    let ids: [u8; 888] = [0; 888]
+    portable_fixture(mut ids, true)
+    assert !portable_cpu(mut ids[0..887], 0, 1, PORTABLE_V1, false)
+    for i in [24u64, 68, 72, 108, 114, 140, 141, 180] {
+        let saved = ids[i]
+        ids[i] = 0
+        assert !portable_cpu(mut ids, 0, 1, PORTABLE_V1, false)
+        assert ids[0] == 6
+        ids[i] = saved
+    }
+    ids[0] = 255
+    assert !portable_cpu(mut ids, 0, 1, PORTABLE_V1, false)
+}
+
+test "portable snapshot tags bind CPU count and profile independently of v1 and v2" {
+    let image: [u8; 96] = [0; 96]
+    for count in 1u64..9 {
+        std.bytes.store_u32_le_slice(mut image, 60, PORTABLE_V1)
+        encode_prefix(mut image, DEFAULT_RAM, count)
+        assert std.bytes.load_u64_le(image, 8) == 3 | (count << 32)
+        assert matching_pair(image, image[0..40], DEFAULT_RAM, count)
+        assert !matching_pair(image, image[0..40], DEFAULT_RAM, count + 1)
+        std.bytes.store_u32_le_slice(mut image, 60, 0)
+        assert !matching_pair(image, image[0..40], DEFAULT_RAM, count)
+        encode_prefix(mut image, DEFAULT_RAM, count)
+        std.bytes.store_u32_le_slice(mut image, 60, PORTABLE_V1)
+        assert !matching_pair(image, image[0..40], DEFAULT_RAM, count)
+    }
+}
+
+test "portable guest clock is selected at boot and bound on restore" {
+    let image: [u8; 64] = [0; 64]
+    let .Some(local) = cpu_policy("portable-v1", "", "") else { assert false; return }
+    assert local.kind == PORTABLE_V1 && local.khz == 0
+    let .Some(explicit) = cpu_policy("portable-v1", "3599998", "") else { assert false; return }
+    assert explicit.khz == 3599998
+    for rate in ["0", "-1", "25Hz", "1000000000"] {
+        assert cpu_policy("portable-v1", rate, "") is .None
+    }
+    assert cpu_policy("portable-v1", "", image) is .None
+    std.bytes.store_u32_le_slice(mut image, 48, 2400000)
+    let .Some(saved) = cpu_policy("portable-v1", "", image) else { assert false; return }
+    assert saved.khz == 2400000
+    assert cpu_policy("portable-v1", "2400000", image) is .Some(_)
+    assert cpu_policy("portable-v1", "2400001", image) is .None
+    assert cpu_policy("portable-v1", "", image[0..63]) is .None
+    assert cpu_policy("host", "2400000", "") is .None
+    assert cpu_policy("intel-no-pmu", "2400000", "") is .None
+    assert cpu_policy("portable-v3", "", "") is .None
+}
+
+test "the deadline profile requires timer support and preserves portable v1" {
+    let ids: [u8; 888] = [0; 888]
+    portable_fixture(mut ids, true)
+    assert !portable_cpu(mut ids, 0, 2, PORTABLE_V2, false)
+    ids[71] = 0xfe
+    assert portable_cpu(mut ids, 0, 2, PORTABLE_V1, false)
+    assert std.bytes.load_u32_le(ids, 68) & DEADLINE_TIMER == 0
+    assert cpu_policy("portable-v2", "", "") is .Some(_)
+    let image: [u8; 96] = [0; 96]
+    std.bytes.store_u32_le_slice(mut image, 60, PORTABLE_V2)
+    encode_prefix(mut image, DEFAULT_RAM, 2)
+    assert std.bytes.load_u64_le(image, 8) == 3 | (2u64 << 32)
+    assert matching_pair(image, image[0..40], DEFAULT_RAM, 2)
+}
+
+test "portable v2 exposes identical deadline timers on Intel and AMD" {
+    for count in 1u32..9 {
+        for id in 0u32..count {
+            let intel: [u8; 888] = [0; 888]
+            let amd: [u8; 888] = [0; 888]
+            portable_fixture(mut intel, false)
+            portable_fixture(mut amd, true)
+            amd[71] = 0xfe
+            assert portable_cpu(mut intel, id, count, PORTABLE_V2, true)
+            assert portable_cpu(mut amd, id, count, PORTABLE_V2, true)
+            for i in 0..888 { assert intel[i] == amd[i] }
+            assert std.bytes.load_u32_le(amd, 68) == 0x81982201
+            assert std.bytes.load_u32_le(amd, 472) == id
+        }
+    }
+}

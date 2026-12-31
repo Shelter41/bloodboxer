@@ -22,7 +22,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
 | Networking | One [virtio-net interface](docs/guide.md#guest-networking) backed by a host TAP device. |
-| Snapshots | Sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. Live TAP and vsock connections cannot be saved. |
+| Snapshots | [Portable Intel ↔ AMD snapshots](docs/portable.md) (experimental), sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. Live TAP and vsock connections cannot be saved. |
 
 ## Quickstart
 
@@ -217,7 +217,12 @@ Configure the machine and boot source, then send `InstanceStart` to
 `PUT /actions`. Use `PATCH /vm` to pause or resume. The
 [snapshot integration test](scripts/test-snapshot.py) shows a complete
 save and restore sequence. Bloodboxer uses its own snapshot format.
-Use the same host and CPU profile for restore. Intel ↔ AMD migration is unsupported.
+Native snapshots require the same host and CPU profile. For transfers
+between Intel and AMD, select [`portable-v2`](docs/portable.md) before first
+boot and again at restore. Writable ext4 guests resumed in both directions
+at 1, 2 and 8 vCPUs. Copy the root disk separately while paused.
+The [deadline timer](benchmarks/intel-deadline/README.md) cut two-vCPU
+startup from 223 ms to 116 ms on the Intel test host.
 For disk guests, copy the backing disk while paused and give each restored
 VM a private writable copy.
 

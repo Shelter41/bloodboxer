@@ -1,0 +1,133 @@
+namespace bloodboxer
+
+// The profile is a contract from the first instruction. Never intersect
+// features at restore time: a running guest may already depend on them.
+// Changing a leaf, clock rules, register set or FPU layout needs a new ID.
+priv const PORTABLE_V1: u32 = 0x31504242
+priv const PORTABLE_V2: u32 = 0x32504242
+priv const DEADLINE_TIMER: u32 = 1 << 24
+
+priv fn portable_profile(kind: u32) -> bool {
+    kind == PORTABLE_V1 || kind == PORTABLE_V2
+}
+
+priv const PORTABLE_MODEL: u32 = 0x306c3
+@derive(Copy)
+priv struct CpuPolicy { kind: u32, khz: u32 }
+
+// A host without hardware scaling sets the rate for a migration pair.
+// Zero is internal only and selects the local rate for a fresh VM.
+priv fn cpu_policy(name: str, rate: str, image: [u8]) -> Option<CpuPolicy> {
+    let kind = if name == "host" { 0u32 } else if name == "intel-no-pmu" { 1u32 }
+        else if name == "portable-v1" { PORTABLE_V1 }
+        else if name == "portable-v2" { PORTABLE_V2 } else { return .None }
+    let khz: u32 = 0
+    if rate != "" {
+        if !portable_profile(kind) || rate.len > 9 { return .None }
+        for i in 0..rate.len {
+            let c = rate.byte(i)
+            if c < 48 || c > 57 { return .None }
+            khz = khz * 10 + (c - 48).to_u32()
+        }
+        if khz == 0 { return .None }
+    }
+    if image.len != 0 && portable_profile(kind) {
+        if image.len < 64 { return .None }
+        let saved = std.bytes.load_u32_le(image, 48)
+        if saved == 0 || (khz != 0 && khz != saved) { return .None }
+        khz = saved
+    }
+    .Some(CpuPolicy { kind, khz })
+}
+
+// x86-64-v2 integer and SSE features. No XSAVE, AVX, VMX, SVM or PMU.
+priv const BASE_C: u32 = 0x00982201
+priv const BASE_D: u32 = 0x0789ab7f
+priv const EXT_D: u32 = 0x20100800
+
+priv fn portable_host(ids: [u8]) -> bool {
+    if cpu_vendor(ids) is .Unknown { return false }
+    let basic = false
+    let extended = false
+    let widths = false
+    let clock = false
+    let n = std.bytes.load_u32_le(ids, 0).to_u64()
+    for i in 0..n {
+        let at = 8 + i * 40
+        let leaf = std.bytes.load_u32_le(ids, at)
+        if std.bytes.load_u32_le(ids, at + 4) != 0 { continue }
+        let a = std.bytes.load_u32_le(ids, at + 12)
+        let c = std.bytes.load_u32_le(ids, at + 20)
+        let d = std.bytes.load_u32_le(ids, at + 24)
+        if leaf == 1 { basic = c & BASE_C == BASE_C && d & BASE_D == BASE_D }
+        if leaf == 0x80000001 { extended = c & 1 != 0 && d & EXT_D == EXT_D }
+        if leaf == 0x80000008 { widths = a & 255 >= 39 && (a >> 8) & 255 >= 48 }
+        if leaf == 0x40000001 { clock = a & 8 != 0 }
+    }
+    basic && extended && widths && clock
+}
+
+priv fn cpu_leaf(mut ids: [u8], leaf: u32, sub: u32, a: u32, b: u32, c: u32, d: u32) {
+    let n = std.bytes.load_u32_le(ids, 0)
+    let at = 8 + 40 * n.to_u64()
+    std.bytes.store_u32_le_slice(mut ids, at, leaf)
+    std.bytes.store_u32_le_slice(mut ids, at + 4, sub)
+    if leaf == 4 || leaf == 7 || leaf == 11 { ids[at + 8] = 1 }
+    std.bytes.store_u32_le_slice(mut ids, at + 12, a)
+    std.bytes.store_u32_le_slice(mut ids, at + 16, b)
+    std.bytes.store_u32_le_slice(mut ids, at + 20, c)
+    std.bytes.store_u32_le_slice(mut ids, at + 24, d)
+    std.bytes.store_u32_le_slice(mut ids, 0, n + 1)
+}
+
+priv fn portable_cpu(mut ids: [u8], id: u32, count: u32, kind: u32, timer: bool) -> bool {
+    // KVM supplies the in-kernel LAPIC. A deadline timer lets Linux skip
+    // calibrating its periodic timer during SMP startup.
+    let deadline = kind == PORTABLE_V2
+    // KVM_CAP_TSC_DEADLINE_TIMER with KVM_CREATE_IRQCHIP is sufficient
+    // even if KVM_GET_SUPPORTED_CPUID omits the physical CPU flag.
+    if deadline && !timer { return false }
+    let features = if deadline { BASE_C | DEADLINE_TIMER } else { BASE_C }
+    if !portable_profile(kind) || ids.len < 8 + 22 * 40 || !portable_host(ids) { return false }
+    // Start from zero so even unrecognized host leaves disappear.
+    for i in 0..ids.len { ids[i] = 0 }
+    cpu_leaf(mut ids, 0, 0, 11, 0x756e6547, 0x6c65746e, 0x49656e69)
+    cpu_leaf(mut ids, 1, 0, PORTABLE_MODEL, 0x10800, features | 0x80000000, BASE_D)
+    cpu_leaf(mut ids, 2, 0, 1, 0, 0, 0)
+    // 64-byte lines, private 32 KiB L1 data and instruction caches,
+    // private 256 KiB L2 and a shared 8 MiB last-level cache.
+    cpu_leaf(mut ids, 4, 0, 0x121, 0x1c0003f, 63, 0)
+    cpu_leaf(mut ids, 4, 1, 0x122, 0x1c0003f, 63, 0)
+    cpu_leaf(mut ids, 4, 2, 0x143, 0x1c0003f, 511, 0)
+    cpu_leaf(mut ids, 4, 3, 0x163, 0x3c0003f, 8191, 0)
+    cpu_leaf(mut ids, 4, 4, 0, 0, 0, 0)
+    cpu_leaf(mut ids, 7, 0, 0, 0, 0, 0)
+    cpu_leaf(mut ids, 10, 0, 0, 0, 0, 0)
+    cpu_leaf(mut ids, 11, 0, 0, 1, 0x100, 0)
+    cpu_leaf(mut ids, 11, 1, 0, 1, 0x201, 0)
+    cpu_leaf(mut ids, 11, 2, 0, 0, 2, 0)
+    // Expose only the new KVM clock pair. No host PV scheduling state.
+    cpu_leaf(mut ids, 0x40000000, 0, 0x40000001, 0x4b4d564b, 0x564b4d56, 0x4d)
+    cpu_leaf(mut ids, 0x40000001, 0, 8, 0, 0, 0)
+    cpu_leaf(mut ids, 0x80000000, 0, 0x80000008, 0, 0, 0)
+    cpu_leaf(mut ids, 0x80000001, 0, 0, 0, 1, EXT_D)
+    cpu_leaf(mut ids, 0x80000002, 0, 0x6f6f6c42, 0x786f6264, 0x70207265, 0x6174726f)
+    cpu_leaf(mut ids, 0x80000003, 0, 0x20656c62, if deadline { 0x3276 } else { 0x3176 }, 0, 0)
+    cpu_leaf(mut ids, 0x80000004, 0, 0, 0, 0, 0)
+    cpu_leaf(mut ids, 0x80000007, 0, 0, 0, 0, 0)
+    cpu_leaf(mut ids, 0x80000008, 0, 0x3027, 0, 0, 0)
+    topology(mut ids, id, count)
+}
+
+priv fn prepare_portable(cpu: i32, policy: CpuPolicy) -> i32 needs { Kvm } {
+    // SYSENTER, SYSCALL, kernel GS, PAT, TSC and the two KVM clock MSRs.
+    // EFER, APIC base and FS/GS bases travel in the special registers.
+    // Append IA32_TSC_DEADLINE only when the feature is advertised.
+    // The ioctl layer restores the deadline after restoring the TSC.
+    let msrs: [u32; 13] = [
+        0x174, 0x175, 0x176, 0xc0000081, 0xc0000082, 0xc0000083, 0xc0000084,
+        0xc0000102, 0x277, 0x10, 0x4b564d00, 0x4b564d01, 0x6e0
+    ]
+    let end = if policy.kind == PORTABLE_V2 { 13u64 } else { 12u64 }
+    Kvm.portable(cpu, policy.khz, msrs[0..end])
+}

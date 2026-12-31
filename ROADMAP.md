@@ -76,7 +76,11 @@ should run independently against the same test fixtures.
    Verify clock synchronization under repeated restore, interruption and halt.
    [AMD Zen topology](docs/development.md#multiple-vcpus) is implemented in
    Blood. [Native AMD validation](docs/amd-kvm.md) passed for 1–8 vCPUs on
-   both VMMs, including same-host restore. Cross-vendor migration remains open.
+   both VMMs, including same-host restore. [Portable full snapshots](docs/portable.md)
+   resumed in both directions between Intel and AMD at 1, 2 and 8 vCPUs,
+   including writable ext4 roots with `portable-v2`. The
+   [deadline timer](benchmarks/intel-deadline/README.md) reduced multicore
+   startup time. Validate additional CPU generations and longer workloads.
 3. Virtio-block boots writable ext4 images and LVM thin snapshots on Intel KVM.
    Online growth, persistence and offline filesystem checks passed. The simulator
    verifies error reporting for failed flushes and out-of-range writes.

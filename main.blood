@@ -56,6 +56,7 @@ extern service Kvm {
     fn image_write(fd: i32, offset: u64, src: [u8]) -> i32 = "bb_image_write"
     fn open_device() -> i32 = "bb_open"
     fn api(fd: i32) -> i32 = "bb_api"
+    fn deadline_timer(fd: i32) -> i32 = "bb_deadline_timer"
     fn user_memory(fd: i32) -> i32 = "bb_user_memory"
     fn run_size(fd: i32) -> i32 = "bb_run_size"
     fn create_vm(fd: i32) -> i32 = "bb_vm"
@@ -74,6 +75,7 @@ extern service Kvm {
     fn stdin_open(cpu: i32) -> i32 = "bb_stdin_open"
     fn pit(vm: i32) -> i32 = "bb_pit"
     fn get_cpuid(fd: i32, mut ids: [u8]) -> i32 = "bb_get_cpuid"
+    fn portable(cpu: i32, khz: u32, msrs: [u32]) -> i32 = "bb_portable"
     fn set_cpuid(cpu: i32, ids: [u8], model: u32, mask: u32) -> i32 = "bb_set_cpuid"
     fn long_mode(cpu: i32, gdt: u64, root: u64, entry: u64, params: u64) -> i32 = "bb_long_mode"
     fn reply(area: u64, value: u8) = "bb_reply"
@@ -240,16 +242,23 @@ priv fn run_machine(device: KvmDevice, size: u64, args: Vec<str>, ram: Ram, coun
     let area = run_page.address
     if linux_guest {
         let profile = std.os.env("BLOODBOXER_CPU") ?? "host"
-        if profile != "host" && profile != "intel-no-pmu" {
-            std.sys.Stdio.eprintln("bloodboxer: unknown CPU profile")
-            return 1
+        let rate = std.os.env("BLOODBOXER_TSC_KHZ") ?? ""
+        let .Some(policy) = cpu_policy(profile, rate, image) else {
+            return error("invalid CPU profile or TSC rate", -22)
         }
-        rc = configure_cpu(fd, cpu, profile == "intel-no-pmu", 0, count)
+        if restore {
+            let stride = Kvm.machine_size()
+            for i in 0..count {
+                let record = image[i * stride..(i + 1) * stride]
+                if std.bytes.load_u32_le(record, 60) != policy.kind { return error("snapshot CPU profile mismatch", -18) }
+            }
+        }
+        rc = configure_cpu(fd, cpu, policy, 0, count)
         if rc < 0 { return error("configure CPUID", rc) }
         let cpus = Cpus { total: count, fds: [-1; 8], pages: [0; 8] }
         cpus.fds[0] = cpu
         cpus.pages[0] = area
-        return with_cpus(device, machine, size, ram, args, tap, hardware, image, profile == "intel-no-pmu", entry, 1, mut cpus)
+        return with_cpus(device, machine, size, ram, args, tap, hardware, image, policy, entry, 1, mut cpus)
     }
     rc = Kvm.set_cs(cpu, 0, 0)
     if rc < 0 { return error("initialize CS", rc) }
@@ -260,7 +269,7 @@ priv fn run_machine(device: KvmDevice, size: u64, args: Vec<str>, ram: Ram, coun
 
 // Bound recursion by MAX_CPUS so each AP has its own linear descriptor and
 // run-page owner. All workers join before the first mapping is released.
-priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec<str>, tap: str, hardware: Machine, image: [u8], mask: bool, entry: u64, id: u64, mut cpus: Cpus) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec<str>, tap: str, hardware: Machine, image: [u8], policy: CpuPolicy, entry: u64, id: u64, mut cpus: Cpus) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
     let vm = machine.fd
     let fd = device.fd
     if id < cpus.total {
@@ -268,12 +277,12 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
         defer close_vcpu(move ap)
         let page = map_run_page(ap, size) catch { e => return error("map secondary run page", e.rc) }
         defer release_mapping(move page)
-        let configured = configure_cpu(fd, ap.fd, mask, id, cpus.total)
+        let configured = configure_cpu(fd, ap.fd, policy, id, cpus.total)
         if configured < 0 { return error("secondary CPUID", configured) }
         // Leave secondary CPUs in KVM's uninitialized state for INIT/SIPI.
         cpus.fds[id] = ap.fd
         cpus.pages[id] = page.address
-        return with_cpus(device, machine, size, ram, args, tap, hardware, image, mask, entry, id + 1, mut cpus)
+        return with_cpus(device, machine, size, ram, args, tap, hardware, image, policy, entry, id + 1, mut cpus)
     }
     let cpu = cpus.fds[0]
     let restore = args[0] == "restore"

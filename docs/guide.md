@@ -341,11 +341,14 @@ resume and is excluded from saved state.
 
 Full snapshots support a 1–8 vCPU serial guest with an initramfs or one
 virtio-block root disk. Disconnecting a live TAP or vsock stream is outside
-this format. Use the same host, VMM build and CPU profile. Snapshots
-cannot migrate between Intel and AMD. The native
+this format. For native snapshots, use the same host, VMM build and CPU
+profile. For transfers between compatible Intel and AMD hosts, select
+[portable-v2](portable.md) before first boot and again at restore. Keep
+`portable-v1` for snapshots created with that profile.
+The native
 [KVM state](../snapshot.h) includes CPU, clocks, interrupt controllers, serial,
-keyboard controller and block queue state. The reader supports the original
-4 KiB XSAVE layout. These files are incompatible with Firecracker snapshots.
+keyboard controller and block queue state. Native profiles support the original
+4 KiB XSAVE layout. The portable profile uses legacy x87/SSE state. These files are incompatible with Firecracker snapshots.
 
 Full snapshots default to sparse RAM files. The [Blood writer](../snapshot.blood)
 checks the first eight bytes of each 4 KiB page for long runs of populated
@@ -358,8 +361,9 @@ in the file. Allocated storage depends
 on the filesystem and can grow when copying or mapping a sparse file.
 The optional Bloodboxer field `memory_mode` on `PUT /snapshot/create`
 accepts `"Sparse"` or `"Dense"`. Dense can save time on nearly full guests.
-Both use the same load request. Single-vCPU snapshots retain version 1.
-Multi-vCPU snapshots use version 2 and require a reader with SMP support.
+Both use the same load request. Native snapshots use version 1 for a
+single vCPU and version 2 for SMP. Portable snapshots use version 3 at
+every CPU count and require a reader with the same portable profile.
 Restore always uses the saved CPU count and RAM size. A paused restore
 leaves all CPUs stopped until the resume request.
 

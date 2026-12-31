@@ -46,6 +46,9 @@ int bb_api(int fd) { return result(ioctl(fd, KVM_GET_API_VERSION, 0UL)); }
 int bb_user_memory(int fd) {
     return result(ioctl(fd, KVM_CHECK_EXTENSION, (unsigned long)KVM_CAP_USER_MEMORY));
 }
+int bb_deadline_timer(int fd) {
+    return result(ioctl(fd, KVM_CHECK_EXTENSION, (unsigned long)KVM_CAP_TSC_DEADLINE_TIMER));
+}
 int bb_run_size(int fd) {
     int n = ioctl(fd, KVM_GET_VCPU_MMAP_SIZE, 0UL);
     if (n < 0) return -errno;

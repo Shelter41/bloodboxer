@@ -145,6 +145,8 @@ def main():
     parser.add_argument("--memory-mib", type=int, default=256)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--baseline", type=Path, help="rotate an earlier SMP build with both VMMs")
+    parser.add_argument("--baseline-cpu", choices=("host", "intel-no-pmu", "portable-v1", "portable-v2"),
+                        help="CPU profile for the baseline binary only")
     parser.add_argument("--background-load", action="store_true",
                         help="run only the pinned guest counter loops at nice +10")
     parser.add_argument("--settle-ms", type=int, default=0,
@@ -153,6 +155,8 @@ def main():
                         help="check for a quiet VM for this long before save and again before resume")
     parser.add_argument("--schedstat", action="store_true", help="sample per-thread CPU and run queue time around resume")
     args = parser.parse_args()
+    if args.baseline_cpu and not args.baseline:
+        parser.error("--baseline-cpu requires --baseline")
     if args.settle_ms < 0:
         parser.error("settle-ms cannot be negative")
     if args.hold_ms < 1 or args.runs < 1 or not 256 <= args.memory_mib <= 16384:
@@ -166,8 +170,10 @@ def main():
         files["baseline"] = args.baseline.resolve(strict=True)
         samples["baseline"] = []
     names = list(samples)
+    profile = os.getenv("BLOODBOXER_CPU", "host")
     for i in range(args.runs + 1):
         for key in names:
+            os.environ["BLOODBOXER_CPU"] = args.baseline_cpu if key == "baseline" and args.baseline_cpu else profile
             row = trial(files[key], key == "firecracker", boot, args.vcpus, args.memory_mib,
                         args.schedstat, args.hold_ms, args.background_load, args.settle_ms)
             if i:
@@ -175,7 +181,8 @@ def main():
         names = names[1:] + names[:1]
     medians = {k: {field: statistics.median(r[field] for r in rows)
                    for field in rows[0] if field.endswith("_ms")} for k, rows in samples.items()}
-    print(json.dumps(dict(host_kernel=platform.release(), cpu_vendor=vendor(), cpu_profile=os.getenv("BLOODBOXER_CPU", "host"),
+    print(json.dumps(dict(host_kernel=platform.release(), cpu_vendor=vendor(), cpu_profile=profile,
+          baseline_cpu=args.baseline_cpu or (profile if args.baseline else None),
           vcpus=args.vcpus, hold_ms=args.hold_ms, worker_nice=10 if args.background_load else 0,
           settle_ms=args.settle_ms, memory_mib=args.memory_mib, cmdline=boot["boot_args"],
           sha256={k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in files.items()},

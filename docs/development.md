@@ -108,7 +108,7 @@ flushes the disk and takes the vsock lock before acknowledging pause.
 On shutdown, it wakes parked workers, kicks running CPUs and joins all
 threads before releasing the run pages and closing the shared descriptors.
 
-Version 2 keeps one fixed-size native record per CPU, ordered by APIC ID.
+Versions 2 and 3 keep one fixed-size record per CPU, ordered by APIC ID.
 The upper 32 bits of the version word carry the count. Only record zero
 stores the shared clock, PIT, IRQ chips and devices. The reader checks the
 record count against both headers and the file length. Restore creates
@@ -148,6 +148,23 @@ host profile preserves those entries. The Intel profile checks the vendor
 and clears only the four output registers of PMU leaf 0xA. The CPU model
 and mask retain their version 1 snapshot meanings. The SMP path also sets the guest
 core count, APIC IDs and cache-sharing fields.
+
+[Portable snapshots](portable.md) require a fixed CPUID layout from the
+first boot. [Blood](../portable.blood) checks the source or destination's
+KVM features and supplies a fixed register list. Version 3 binds the
+profile ID at offset 60 to the version in the state and memory headers.
+The first CPU's saved kHz value selects the rate on restore. The KVM
+boundary checks every record against the configured model, profile,
+rate and MSR order before applying that CPU's state. No vCPU runs until
+all records load successfully.
+
+The second portable profile advertises the TSC deadline timer only
+after `KVM_CREATE_IRQCHIP` and a successful
+[`KVM_CAP_TSC_DEADLINE_TIMER` check](https://docs.kernel.org/virt/kvm/api.html).
+The supported CPUID table alone can omit that bit on AMD. The additional
+MSR, `IA32_TSC_DEADLINE`, is restored after the TSC. This preserves
+the original twelve-register contract for `portable-v1`. The two profiles
+use the same version 3 container and reject each other's records.
 
 | Linux boundary | Why it stays in C | Decisions still coupled to the ABI |
 | --- | --- | --- |
