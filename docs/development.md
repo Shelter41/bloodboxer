@@ -132,16 +132,27 @@ the transition back to KVM. A Blood test drains all 255 nonempty CPU masks.
 ## Guest memory
 
 [Blood owns the memory map](../memory.blood). One linear mapping backs up
-to two KVM slots. The first starts at zero and covers up to 3 GiB. Additional
+to two boot RAM slots and the optional hotplug pool. The first starts at zero and covers up to 3 GiB. Additional
 RAM starts at physical address 4 GiB, leaving a gap for virtio MMIO, the
 APICs and the Intel TSS. A 16 GiB guest ends at 17 GiB, well within the
-39-bit physical address space on the test CPU. Future memory growth must
-stay within the host and guest address widths.
+39-bit physical address space on the test CPU. The optional [virtio-mem device](../hotplug.blood) uses a separate guest
+range starting at 32 GiB. KVM slots 2 and above cover 128 MiB each.
+No hotplug pages appear in the boot E820 map.
+
+The device loop owns a fixed bitmap and changes protection on validated
+2 MiB blocks. Unplug removes access and discards pages before the reply.
+KVM enforces protection for vCPUs. Device copies in the pool use checked
+Linux process_vm calls so an unplug race cannot turn a guest address into
+an unchecked memcpy. Boot RAM keeps its existing copy path. A supervisor
+request wakes the loop without forcing a CPU pause or flushing storage.
+Status reads use the same serialized device state while paused.
+Dirty tracking and snapshot commands reject hotplug until the image format
+can preserve the device, block map and memory contents together.
 
 The [loader](../linux.blood) identity maps low RAM for early Linux startup.
 It describes the high slot through E820. [Virtio](../virtio.blood) accepts
 both halves of a queue address in either order, validates the complete
-ring when it becomes ready and checks each DMA range against one slot.
+ring when it becomes ready and checks each DMA range against the boot or hotplug region.
 [Device services](../device_io.blood) translate to packed offsets before
 calling Linux. A buffer cannot cross the gap.
 

@@ -4,7 +4,48 @@
     "/",
     200,
     {
+      "id": "anonymous-instance",
       "state": "Not started"
+    }
+  ],
+  [
+    "GET",
+    "/version",
+    200,
+    {
+      "firecracker_version": "1.19.0"
+    }
+  ],
+  [
+    "GET",
+    "/vm/config",
+    200,
+    {
+      "balloon": null,
+      "boot-source": {
+        "boot_args": null,
+        "initrd_path": null,
+        "kernel_image_path": ""
+      },
+      "cpu-config": null,
+      "device-passthrough": [],
+      "drives": [],
+      "entropy": null,
+      "logger": null,
+      "machine-config": {
+        "huge_pages": "None",
+        "mem_size_mib": 128,
+        "pcie_hotplug_ports": 0,
+        "smt": false,
+        "track_dirty_pages": false,
+        "vcpu_count": 1
+      },
+      "memory-hotplug": null,
+      "metrics": null,
+      "mmds-config": null,
+      "network-interfaces": [],
+      "pmem": [],
+      "vsock": null
     }
   ],
   [
@@ -22,6 +63,67 @@
   ],
   [
     "GET",
+    "/machine-config/",
+    200,
+    {
+      "huge_pages": "None",
+      "mem_size_mib": 128,
+      "pcie_hotplug_ports": 0,
+      "smt": false,
+      "track_dirty_pages": false,
+      "vcpu_count": 1
+    }
+  ],
+  [
+    "GET",
+    "/version",
+    400,
+    {
+      "fault_message": "GET request cannot have a body."
+    }
+  ],
+  [
+    "GET",
+    "/unknown",
+    400,
+    {
+      "fault_message": "Invalid request method and/or path: GET unknown."
+    }
+  ],
+  [
+    "GET",
+    "/enclave",
+    400,
+    {
+      "fault_message": "Enclave config error: No enclave has been configured"
+    }
+  ],
+  [
+    "GET",
+    "/balloon",
+    400,
+    {
+      "fault_message": "Balloon config error: No balloon device found."
+    }
+  ],
+  [
+    "GET",
+    "/balloon/statistics",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "GET",
+    "/balloon/hinting/status",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "GET",
     "/hotplug/memory",
     400,
     {
@@ -30,6 +132,62 @@
   ],
   [
     "PATCH",
+    "/hotplug/memory",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PATCH",
+    "/balloon",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PATCH",
+    "/balloon/statistics",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PATCH",
+    "/drives/rootfs",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PATCH",
+    "/network-interfaces/eth0",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "DELETE",
+    "/drives/rootfs",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "DELETE",
+    "/network-interfaces/eth0",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PATCH",
     "/vm",
     400,
     {
@@ -39,6 +197,14 @@
   [
     "PATCH",
     "/vm",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PUT",
+    "/snapshot/create",
     400,
     {
       "fault_message": "The requested operation is not supported before starting the microVM."
@@ -54,15 +220,486 @@
   ],
   [
     "PUT",
+    "/actions",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "PUT",
+    "/actions",
+    400,
+    {
+      "fault_message": "Start microvm error: Cannot start microvm without kernel configuration."
+    }
+  ],
+  [
+    "GET",
+    "/mmds",
+    200,
+    {}
+  ],
+  [
+    "PATCH",
+    "/mmds",
+    400,
+    {
+      "fault_message": "MMDS error: The MMDS data store is not initialized."
+    }
+  ],
+  [
+    "PUT",
+    "/mmds",
+    204,
+    null
+  ],
+  [
+    "PATCH",
     "/mmds",
     204,
     null
   ],
   [
     "GET",
+    "/mmds",
+    200,
+    {
+      "meta-data": {
+        "hostname": "fixture",
+        "n": 2
+      },
+      "new": {},
+      "tags": [
+        3
+      ]
+    }
+  ],
+  [
+    "PATCH",
+    "/mmds",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/mmds",
+    200,
+    [
+      false,
+      3
+    ]
+  ],
+  [
+    "PATCH",
+    "/mmds",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/mmds",
+    200,
+    {
+      "nested": {
+        "value": "ready"
+      }
+    }
+  ],
+  [
+    "PUT",
+    "/mmds",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/mmds",
+    200,
+    {}
+  ],
+  [
+    "PATCH",
+    "/machine-config",
+    400,
+    {
+      "fault_message": "Empty PATCH request."
+    }
+  ],
+  [
+    "PATCH",
+    "/machine-config",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/machine-config",
+    200,
+    {
+      "huge_pages": "None",
+      "mem_size_mib": 128,
+      "pcie_hotplug_ports": 0,
+      "smt": false,
+      "track_dirty_pages": false,
+      "vcpu_count": 2
+    }
+  ],
+  [
+    "PATCH",
+    "/machine-config",
+    204,
+    null
+  ],
+  [
+    "PATCH",
+    "/machine-config",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/machine-config",
+    200,
+    {
+      "huge_pages": "Transparent",
+      "mem_size_mib": 512,
+      "pcie_hotplug_ports": 0,
+      "smt": false,
+      "track_dirty_pages": true,
+      "vcpu_count": 4
+    }
+  ],
+  [
+    "PATCH",
+    "/machine-config",
+    400,
+    {
+      "fault_message": "Machine config error: The number of vCPUs must be greater than 0 and must be 1 or an even number if SMT is enabled."
+    }
+  ],
+  [
+    "PATCH",
+    "/machine-config",
+    400,
+    {
+      "fault_message": "Machine config error: The memory size (MiB) is either 0, not a multiple of the configured page size, or exceeds the architectural maximum."
+    }
+  ],
+  [
+    "GET",
+    "/machine-config",
+    200,
+    {
+      "huge_pages": "Transparent",
+      "mem_size_mib": 512,
+      "pcie_hotplug_ports": 0,
+      "smt": false,
+      "track_dirty_pages": true,
+      "vcpu_count": 4
+    }
+  ],
+  [
+    "PUT",
+    "/machine-config",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/machine-config",
+    200,
+    {
+      "huge_pages": "None",
+      "mem_size_mib": 256,
+      "pcie_hotplug_ports": 0,
+      "smt": false,
+      "track_dirty_pages": false,
+      "vcpu_count": 1
+    }
+  ],
+  [
+    "PUT",
+    "/boot-source",
+    400,
+    {
+      "fault_message": "Boot source error: The kernel file cannot be opened: No such file or directory (os error 2)"
+    }
+  ],
+  [
+    "PUT",
+    "/boot-source",
+    400,
+    {
+      "fault_message": "Boot source error: The initrd file cannot be opened due to invalid path or invalid permissions. No such file or directory (os error 2)"
+    }
+  ],
+  [
+    "PUT",
+    "/boot-source",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/vm/config",
+    200,
+    {
+      "balloon": null,
+      "boot-source": {
+        "boot_args": null,
+        "initrd_path": "init.cpio",
+        "kernel_image_path": "kernel"
+      },
+      "cpu-config": null,
+      "device-passthrough": [],
+      "drives": [],
+      "entropy": null,
+      "logger": null,
+      "machine-config": {
+        "huge_pages": "None",
+        "mem_size_mib": 256,
+        "pcie_hotplug_ports": 0,
+        "smt": false,
+        "track_dirty_pages": false,
+        "vcpu_count": 1
+      },
+      "memory-hotplug": null,
+      "metrics": null,
+      "mmds-config": null,
+      "network-interfaces": [],
+      "pmem": [],
+      "vsock": null
+    }
+  ],
+  [
+    "PUT",
+    "/boot-source",
+    204,
+    null
+  ],
+  [
+    "PUT",
+    "/vsock",
+    204,
+    null
+  ],
+  [
+    "PUT",
+    "/drives/system",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/vm/config",
+    200,
+    {
+      "balloon": null,
+      "boot-source": {
+        "boot_args": "console=ttyS0 quiet",
+        "initrd_path": null,
+        "kernel_image_path": "kernel"
+      },
+      "cpu-config": null,
+      "device-passthrough": [],
+      "drives": [
+        {
+          "blk_size": 512,
+          "cache_type": "Writeback",
+          "discard": false,
+          "drive_id": "system",
+          "io_engine": "Sync",
+          "is_read_only": false,
+          "is_root_device": true,
+          "num_queues": null,
+          "partuuid": null,
+          "path_on_host": "root.img",
+          "rate_limiter": null,
+          "socket": null,
+          "topology": {
+            "alignment_offset": 0,
+            "min_io_size": 0,
+            "opt_io_size": 128,
+            "physical_block_exp": 0
+          }
+        }
+      ],
+      "entropy": null,
+      "logger": null,
+      "machine-config": {
+        "huge_pages": "None",
+        "mem_size_mib": 256,
+        "pcie_hotplug_ports": 0,
+        "smt": false,
+        "track_dirty_pages": false,
+        "vcpu_count": 1
+      },
+      "memory-hotplug": null,
+      "metrics": null,
+      "mmds-config": null,
+      "network-interfaces": [],
+      "pmem": [],
+      "vsock": {
+        "guest_cid": 3,
+        "uds_path": "test.sock"
+      }
+    }
+  ],
+  [
+    "PUT",
+    "/hotplug/memory",
+    204,
+    null
+  ],
+  [
+    "GET",
+    "/hotplug/memory",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "GET",
+    "/vm/config",
+    200,
+    {
+      "balloon": null,
+      "boot-source": {
+        "boot_args": "console=ttyS0 quiet",
+        "initrd_path": null,
+        "kernel_image_path": "kernel"
+      },
+      "cpu-config": null,
+      "device-passthrough": [],
+      "drives": [
+        {
+          "blk_size": 512,
+          "cache_type": "Writeback",
+          "discard": false,
+          "drive_id": "system",
+          "io_engine": "Sync",
+          "is_read_only": false,
+          "is_root_device": true,
+          "num_queues": null,
+          "partuuid": null,
+          "path_on_host": "root.img",
+          "rate_limiter": null,
+          "socket": null,
+          "topology": {
+            "alignment_offset": 0,
+            "min_io_size": 0,
+            "opt_io_size": 128,
+            "physical_block_exp": 0
+          }
+        }
+      ],
+      "entropy": null,
+      "logger": null,
+      "machine-config": {
+        "huge_pages": "None",
+        "mem_size_mib": 256,
+        "pcie_hotplug_ports": 0,
+        "smt": false,
+        "track_dirty_pages": false,
+        "vcpu_count": 1
+      },
+      "memory-hotplug": {
+        "block_size_mib": 2,
+        "slot_size_mib": 128,
+        "total_size_mib": 1024
+      },
+      "metrics": null,
+      "mmds-config": null,
+      "network-interfaces": [],
+      "pmem": [],
+      "vsock": {
+        "guest_cid": 3,
+        "uds_path": "test.sock"
+      }
+    }
+  ],
+  [
+    "PUT",
+    "/hotplug/memory",
+    204,
+    null
+  ],
+  [
+    "PATCH",
+    "/hotplug/memory",
+    400,
+    {
+      "fault_message": "The requested operation is not supported before starting the microVM."
+    }
+  ],
+  [
+    "GET",
+    "/vm/config",
+    200,
+    {
+      "balloon": null,
+      "boot-source": {
+        "boot_args": "console=ttyS0 quiet",
+        "initrd_path": null,
+        "kernel_image_path": "kernel"
+      },
+      "cpu-config": null,
+      "device-passthrough": [],
+      "drives": [
+        {
+          "blk_size": 512,
+          "cache_type": "Writeback",
+          "discard": false,
+          "drive_id": "system",
+          "io_engine": "Sync",
+          "is_read_only": false,
+          "is_root_device": true,
+          "num_queues": null,
+          "partuuid": null,
+          "path_on_host": "root.img",
+          "rate_limiter": null,
+          "socket": null,
+          "topology": {
+            "alignment_offset": 0,
+            "min_io_size": 0,
+            "opt_io_size": 128,
+            "physical_block_exp": 0
+          }
+        }
+      ],
+      "entropy": null,
+      "logger": null,
+      "machine-config": {
+        "huge_pages": "None",
+        "mem_size_mib": 256,
+        "pcie_hotplug_ports": 0,
+        "smt": false,
+        "track_dirty_pages": false,
+        "vcpu_count": 1
+      },
+      "memory-hotplug": {
+        "block_size_mib": 2,
+        "slot_size_mib": 128,
+        "total_size_mib": 14336
+      },
+      "metrics": null,
+      "mmds-config": null,
+      "network-interfaces": [],
+      "pmem": [],
+      "vsock": {
+        "guest_cid": 3,
+        "uds_path": "test.sock"
+      }
+    }
+  ],
+  [
+    "GET",
     "/",
     200,
     {
+      "id": "anonymous-instance",
       "state": "Not started"
     }
   ]

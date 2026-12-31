@@ -1,0 +1,209 @@
+namespace bloodboxer
+
+// Advertise the API contract separately from the VMM's own identity.
+priv const API_TARGET: str = "1.19.0"
+priv const POSTBOOT: str = "The requested operation is not supported after starting the microVM."
+priv const DEFAULT_ARGS: str = "reboot=k panic=1 nomodule 8250.nr_uarts=0 i8042.noaux i8042.nomux i8042.dumbkbd swiotlb=noforce"
+
+priv fn machine_json(vm: ApiState) -> str {
+    "{\"vcpu_count\":${vm.cpus},\"mem_size_mib\":${vm.memory},\"huge_pages\":\"${vm.huge}\",\"smt\":false,\"track_dirty_pages\":${vm.dirty},\"pcie_hotplug_ports\":0}"
+}
+
+priv fn optional_string(value: str) -> str {
+    if value == "" { "null" } else { std.json.encode(value) }
+}
+
+// Rebuild from committed state. Never return the last unvalidated request,
+// drive data from an unsuccessful restore, or the MMDS contents.
+priv fn export_config(vm: ApiState) -> str {
+    let machine = machine_json(vm)
+    let hot = if vm.hot == 0 { "null" } else {
+        "{\"total_size_mib\":${vm.hot},\"block_size_mib\":2,\"slot_size_mib\":128}"
+    }
+    let kernel = std.json.encode(vm.kernel)
+    let initrd = optional_string(vm.initrd)
+    let args = if vm.custom_args { std.json.encode(vm.cmd) } else { "null" }
+    let boot = "{\"kernel_image_path\":$kernel,\"initrd_path\":$initrd,\"boot_args\":$args}"
+    let drives = if vm.disk == "" { "[]" } else {
+        let path = std.json.encode(vm.disk)
+        let id = std.json.encode(vm.drive_id)
+        let topology = "{\"physical_block_exp\":0,\"alignment_offset\":0,\"min_io_size\":0,\"opt_io_size\":128}"
+        "[{\"drive_id\":$id,\"path_on_host\":$path,\"is_root_device\":true,\"is_read_only\":false,\"partuuid\":null,\"cache_type\":\"${vm.cache}\",\"discard\":false,\"num_queues\":null,\"rate_limiter\":null,\"io_engine\":\"Sync\",\"blk_size\":512,\"topology\":$topology,\"socket\":null}]"
+    }
+    let net = if vm.tap == "" { "[]" } else {
+        let tap = std.json.encode(vm.tap)
+        let id = std.json.encode(vm.iface)
+        "[{\"iface_id\":$id,\"host_dev_name\":$tap,\"guest_mac\":null,\"mtu\":null,\"rx_rate_limiter\":null,\"tx_rate_limiter\":null}]"
+    }
+    let vsock = if vm.vsock == "" { "null" } else {
+        let uds = std.json.encode(vm.vsock)
+        "{\"guest_cid\":3,\"uds_path\":$uds}"
+    }
+    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":null,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":null,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":$hot,\"device-passthrough\":[]}"
+}
+
+priv fn present(doc: std.json.Value, key: str) -> bool {
+    let v = doc.get(key) ?? return false
+    !(v is .Null)
+}
+
+priv fn update_machine(mut vm: ApiState, doc: std.json.Value, patch: bool) -> Reply {
+    let allowed: [str; 6] = ["vcpu_count", "mem_size_mib", "smt", "track_dirty_pages", "pcie_hotplug_ports", "huge_pages"]
+    if !fields(doc, allowed) { return bad(INVALID) }
+    let changed = false
+    for key in allowed {
+        if present(doc, key) { changed = true }
+        else if !patch && has(doc, key) { return bad(INVALID) }
+    }
+    if patch && !changed { return bad("Empty PATCH request.") }
+    let cpus = vm.cpus
+    let mib = vm.memory
+    if !patch || present(doc, "vcpu_count") {
+        let n = std.json.encode(doc.get("vcpu_count") ?? return bad(INVALID))
+        if n == "0" { return bad("Machine config error: The number of vCPUs must be greater than 0 and must be 1 or an even number if SMT is enabled.") }
+        cpus = cpu_count(n) ?? return bad(INVALID)
+    }
+    if !patch || present(doc, "mem_size_mib") {
+        let n = std.json.encode(doc.get("mem_size_mib") ?? return bad(INVALID))
+        if n == "0" { return bad("Machine config error: The memory size (MiB) is either 0, not a multiple of the configured page size, or exceeds the architectural maximum.") }
+        mib = memory_mib(n) ?? return bad(INVALID)
+    }
+    if present(doc, "smt") && (doc.get("smt") ?? return bad(INVALID)) != (std.json.Value.Bool { value: false }) { return bad(INVALID) }
+    if present(doc, "pcie_hotplug_ports") && std.json.encode(doc.get("pcie_hotplug_ports") ?? return bad(INVALID)) != "0" { return bad(INVALID) }
+    let dirty = if present(doc, "track_dirty_pages") {
+        let .Bool { value } = doc.get("track_dirty_pages") ?? return bad(INVALID) else { return bad(INVALID) }
+        value
+    } else { patch && vm.dirty }
+    let huge = if present(doc, "huge_pages") { string_field(doc, "huge_pages") ?? return bad(INVALID) }
+        else if patch { vm.huge.clone() } else { "None" }
+    if huge != "None" && huge != "Transparent" { return bad(INVALID) }
+    // PUT resets omitted options. PATCH preserves them. Validate before
+    // publishing any field so failed multi-field updates are atomic.
+    if vm.hot != 0 && (dirty || !valid_hotplug(if mib == 128 { 256 } else { mib }, vm.hot)) { return bad(INVALID) }
+    vm.cpus = cpus
+    vm.memory = mib
+    vm.dirty = dirty
+    vm.huge = huge
+    done()
+}
+
+// JSON merge patch. Arrays and scalars replace the entire target. A null
+// object member deletes the key, including inside newly created objects.
+priv fn merge_metadata(old: std.json.Value, patch: std.json.Value) -> std.json.Value {
+    let .Object { keys, values } = patch else { return patch.clone() }
+    let result = std.json.object()
+    if old is .Object { keys: names, values: entries } {
+        for i in 0..names.len() {
+            if !has(patch, names.get(i)) { result.push(names.get(i), entries.get(i)) }
+        }
+    }
+    for i in 0..keys.len() {
+        let key = keys.get(i)
+        let value = values.get(i)
+        if value is .Null { continue }
+        let prior = old.get(key) ?? std.json.Value.Null
+        result.push(key, merge_metadata(prior, value))
+    }
+    result.finish()
+}
+
+priv const NO_METADATA: str = "MMDS error: The MMDS data store is not initialized."
+
+priv fn write_metadata(mut vm: ApiState, doc: std.json.Value, patch: bool) -> Reply {
+    if patch && vm.metadata == "" { return bad(NO_METADATA) }
+    let data = if patch {
+        let old = std.json.decode_value_bytes(vm.metadata, 32) ?? return bad(INVALID)
+        std.json.encode(merge_metadata(old, doc))
+    } else { std.json.encode(doc) }
+    if data.len > 51200 {
+        return Reply { status: 413, body: "{\"fault_message\":\"MMDS limit exceeded error: The MMDS patch request doesn't fit.\"}" }
+    }
+    vm.metadata = data
+    done()
+}
+
+priv fn valid_id(id: str) -> bool {
+    if id == "" || id.len > 64 { return false }
+    let bytes: [u8] = id
+    for c in bytes {
+        if !(c >= 48 && c <= 57) && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122) && c != 45 && c != 95 { return false }
+    }
+    true
+}
+
+priv fn invalid_route(method: str, route: str) -> Reply {
+    let path = std.text.strip_prefix(route, "/") ?? route.clone()
+    let prefix = std.text.split(path, "/")
+    bad("Invalid request method and/or path: $method ${prefix[0]}.")
+}
+
+priv fn default_topology(doc: std.json.Value) -> bool {
+    if !fields(doc, ["physical_block_exp", "alignment_offset", "min_io_size", "opt_io_size"]) { return false }
+    for key in ["physical_block_exp", "alignment_offset", "min_io_size", "opt_io_size"] {
+        let n = std.json.encode(doc.get(key) ?? return false)
+        if n != (if key == "opt_io_size" { "128" } else { "0" }) { return false }
+    }
+    true
+}
+
+// Reuse the pause barrier for an acknowledged capacity refresh. The
+// supervisor processes one request at a time. Never resume a caller-paused
+// guest, and always release our own pause after a rejected refresh.
+priv fn refresh_drive(mut vm: ApiState, route: str, doc: std.json.Value) -> Reply needs { Supervisor } {
+    if vm.disk == "" || !fields(doc, ["drive_id", "path_on_host"]) ||
+        route != "/drives/${vm.drive_id}" || (string_field(doc, "drive_id") ?? "") != vm.drive_id ||
+        (path_field(doc, "path_on_host") ?? "") != vm.disk { return bad(INVALID) }
+    let running = vm.phase == "Running"
+    if running && control_request(mut vm, "") < 0 { return bad("Cannot pause for drive refresh") }
+    let rc = control_request(mut vm, "G${vm.disk}")
+    if running && !vm.lost && control_request(mut vm, "R") < 0 {
+        vm.lost = true
+        return bad("Cannot resume after drive refresh")
+    }
+    if rc < 0 { return bad("Drive refresh failed ($rc)") }
+    done()
+}
+
+test "machine PATCH is atomic and PUT resets optional fields" {
+    let vm = ApiState { memory: 512, cpus: 2, dirty: true, huge: "Transparent" }
+    let invalid = std.json.decode_value_bytes("{\"vcpu_count\":4,\"huge_pages\":\"invalid\"}", 32) ?? std.json.Value.Null
+    let before = machine_json(vm)
+    assert update_machine(mut vm, invalid, true).status == 400
+    assert machine_json(vm) == before
+    let change = std.json.decode_value_bytes("{\"vcpu_count\":4}", 32) ?? std.json.Value.Null
+    assert update_machine(mut vm, change, true).status == 204
+    assert vm.cpus == 4 && vm.memory == 512 && vm.dirty && vm.huge == "Transparent"
+    let replace = std.json.decode_value_bytes("{\"vcpu_count\":1,\"mem_size_mib\":256}", 32) ?? std.json.Value.Null
+    assert update_machine(mut vm, replace, false).status == 204
+    assert vm.cpus == 1 && vm.memory == 256 && !vm.dirty && vm.huge == "None"
+}
+
+test "metadata merge deletes members, replaces arrays and stays out of configuration" {
+    let vm = ApiState { metadata: "{\"a\":{\"keep\":1,\"del\":1},\"b\":[1]}" }
+    let change = std.json.decode_value_bytes("{\"a\":{\"del\":null},\"b\":{\"x\":null,\"y\":\"private\"}}", 32) ?? std.json.Value.Null
+    assert write_metadata(mut vm, change, true).status == 204
+    assert vm.metadata == "{\"a\":{\"keep\":1},\"b\":{\"y\":\"private\"}}"
+    assert !std.text.contains(export_config(vm), "private")
+}
+
+priv fn configure_hotplug(mut vm: ApiState, doc: std.json.Value) -> bool {
+    if vm.dirty || !fields(doc, ["total_size_mib", "block_size_mib", "slot_size_mib"]) { return false }
+    let total = positive_decimal(std.json.encode(doc.get("total_size_mib") ?? return false)) ?? return false
+    if !valid_hotplug(if vm.memory == 128 { 256 } else { vm.memory }, total) { return false }
+    if has(doc, "block_size_mib") && std.json.encode(doc.get("block_size_mib") ?? return false) != "2" { return false }
+    if has(doc, "slot_size_mib") && std.json.encode(doc.get("slot_size_mib") ?? return false) != "128" { return false }
+    vm.hot = total
+    true
+}
+
+priv fn live_hotplug(mut vm: ApiState, mib: u64) -> Reply needs { Supervisor } {
+    let msg: [u8; 3] = ['M', 0, 0]
+    std.bytes.store_u16_le_slice(mut msg, 1, mib.to_u16())
+    let plugged = control_request(mut vm, msg)
+    if plugged < 0 { return bad("Memory hotplug request failed ($plugged)") }
+    if mib != 65535 {
+        vm.target = mib
+        return done()
+    }
+    ok("{\"total_size_mib\":${vm.hot},\"block_size_mib\":2,\"slot_size_mib\":128,\"requested_size_mib\":${vm.target},\"plugged_size_mib\":$plugged}")
+}

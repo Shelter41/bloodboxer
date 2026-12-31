@@ -131,10 +131,10 @@ priv fn load_linux(ram: Ram, args: Vec<str>, cmd: str, net: bool, hardware: Mach
     let entry = std.bytes.load_u64_le(header, 24)
     let .Some(kernel) = parse_segments(table, entry, size, address) else { return .None }
     let .Some(low) = low_memory(cmd, if disk { 0 } else { address }, length, ram.bytes) else { return .None }
-    if count > 1 && std.text.contains(cmd, "acpi=off") { return .None }
-    if count > 1 || disk || net || args.len() == 5 {
+    if (count > 1 || ram.hot != 0) && std.text.contains(cmd, "acpi=off") { return .None }
+    if ram.hot != 0 || count > 1 || disk || net || args.len() == 5 {
         low.put_u64_le(PARAMS + 0x70, RSDP)
-        let tables = device_tables(args.len() == 5, disk, net, hardware, count)
+        let tables = machine_tables(args.len() == 5, disk, net, hardware, count, ram.hot != 0)
         if HostIo.load(ram.base, ram.bytes, RSDP, tables) < 0 { return .None }
     }
     if HostIo.load(ram.base, ram.bytes, 0, low) < 0 || (!disk && HostIo.disk_io(init, ram.base, ram.bytes, address, length, 0, 0) < 0) {
@@ -207,11 +207,14 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
     let disk = Disk { bus: transport(1, BLOCK_FEATURES, ram.bytes), fd, sectors: bytes / 512, generation: 0 }
     let vsock = new_vsock(ram.bytes)
     let nic = transport(2, 0, ram.bytes)
+    let mem = memory_device(ram)
+    disk.bus.hot = ram.hot
+    vsock.bus.hot = ram.hot
+    nic.hot = ram.hot
     if devices.block is .Some(image) && !apply_block(mut disk, image) { return error("restore block queue", -22) }
     let regs = devices.uart
     let rx = receiver()
     let ctl = devices.controller
-    let state = Vec.filled<u8>(DEVICE_BYTES, 0)
     let event = Exit { reason: 0, port: 0, value: 0, direction: 0 }
     let mode = Kvm.control_mode()
     let smp = cpus.total > 1
@@ -243,6 +246,18 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
             let .Some(wake) = next_wake(mut pending) else { return error("unknown wake source", -22) }
             match wake {
                 .Pause => {
+                    // A live memory query or update wakes the device loop
+                    // without draining the vCPUs or synchronizing the disk.
+                    if ram.hot != 0 && parked == 0 && !initial {
+                        let msg: [u8; 3] = [0; 3]
+                        let n = Kvm.control_try(mut msg)
+                        if n < 0 { return error("memory control", n) }
+                        if n > 0 {
+                            let rc = memory_control(mut mem, vm, msg[0..n.to_u64()])
+                            if rc == -5 || Kvm.ack(rc) < 0 { return error("memory control", -5) }
+                            continue
+                        }
+                    }
                     // KVM commits pending port and MMIO instructions on
                     // reentry. Drain those exits before acknowledging pause.
                     if smp && !initial && parked == 0 {
@@ -261,12 +276,11 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                         continue
                     }
                     if fd >= 0 && HostIo.disk_sync(fd) < 0 { return error("pause disk sync", -5) }
-                    save_devices(regs, ctl, disk, mut state)
                     // Hold the device lock through the pause acknowledgement
                     // and resume. The worker cannot DMA while the guest sleeps.
                     let result = if route.worker {
-                        shared.with { mut _device => paused_vm(vm, mut log, cpus, ram, state, initial, false) }
-                    } else { paused_vm(vm, mut log, cpus, ram, state, initial, stdin && !socket && !net) }
+                        shared.with { mut _device => paused_vm(vm, mut log, cpus, ram, regs, ctl, mut disk, mut mem, initial, false) }
+                    } else { paused_vm(vm, mut log, cpus, ram, regs, ctl, mut disk, mut mem, initial, stdin && !socket && !net) }
                     initial = false
                     if result >= 0 && smp && !release_cpus(cpus.total) { return error("resume CPUs", -5) }
                     parked = 0
@@ -329,6 +343,18 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
             let value: u32 = 0
             let write = Kvm.mmio(area, mut addr, mut value)
             if write < 0 { return error("decode MMIO", write) }
+            // Linux reads the virtio-mem configuration as a byte array.
+            // Keep transport accesses and all writes strictly 32-bit.
+            if write == 2 {
+                let width = value.to_u64()
+                if ram.hot == 0 || addr < MEM_MMIO + 0x100 || addr > MEM_MMIO + 0x138 - width || addr % width != 0 {
+                    return error("invalid MMIO read", -22)
+                }
+                let base = (addr - MEM_MMIO) & 0xfffffffffffffff8
+                let field = mem_config(mem, base).to_u64() | (mem_config(mem, base + 4).to_u64() << 32)
+                Kvm.config_reply(area, field >> ((addr % 8) * 8))
+                continue
+            }
             let .Some(target) = mmio_target(addr) else { return error("invalid MMIO", -22) }
             let io = Mmio { reg: addr % 4096, value, write: write != 0 }
             let ok = match target {
@@ -336,6 +362,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                     shared.with { mut device => socket_exit(mut device, vm, area, route, .Some(io)) }
                 } else { socket && socket_exit(mut vsock, vm, area, route, .Some(io)) },
                 .Network => net && net_exit(mut nic, vm, area, .Some(io)),
+                .Memory => ram.hot != 0 && memory_exit(mut mem, vm, area, io),
                 .Disk => fd >= 0 && disk_exit(mut disk, vm, area, .Some(io)),
             }
             if !ok { return error("device MMIO", -5) }

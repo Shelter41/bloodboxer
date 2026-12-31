@@ -146,7 +146,9 @@ priv fn socket_write(mut v: Vsock, reg: u64, value: u32) -> bool {
     if reg == 0x70 && value == 0 {
         let concurrent = v.concurrent
         let used = v.connected_once
+        let hot = v.bus.hot
         v = new_vsock(v.bus.ram_bytes)
+        v.bus.hot = hot
         v.concurrent = concurrent
         v.connected_once = used
         return true

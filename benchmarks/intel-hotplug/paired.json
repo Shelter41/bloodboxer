@@ -1,0 +1,766 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "host",
+  "vcpus": 2,
+  "runs": 8,
+  "sha256": {
+    "bloodboxer": "fb5ad7862c1e745f95ff27075eb5092357b5fe98448c31e12400bd4763327cec",
+    "firecracker": "6bb187643140d7ccfc7cdc3d8c1edb92afd6f38081238977d3206531e1c8e3e6",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "c70bfe133272cdf6a893501c7753d8b055d3add87ff7d1f4b79816c19113f9e7",
+    "cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4"
+  },
+  "median_plugged_ms": {
+    "bloodboxer": {
+      "direct": 115.87263999999999,
+      "pressure": 117.85796450000001
+    },
+    "firecracker": {
+      "direct": 133.5115275,
+      "pressure": 140.7864075
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 235,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.158492,
+            "plugged_ms": 114.514711,
+            "guest_check_ms": 121.310185,
+            "guest": {
+              "pid": 235,
+              "ticks": 113,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 236,
+          "ticks": 1490,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.321022,
+            "plugged_ms": 117.670664,
+            "guest_check_ms": 124.588067,
+            "guest": {
+              "pid": 236,
+              "ticks": 1606,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 236,
+          "ticks": 2,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.206129,
+            "plugged_ms": 143.173292,
+            "guest_check_ms": 149.570782,
+            "guest": {
+              "pid": 236,
+              "ticks": 139,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 235,
+          "ticks": 1478,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.375213,
+            "plugged_ms": 122.650175,
+            "guest_check_ms": 129.091347,
+            "guest": {
+              "pid": 235,
+              "ticks": 1597,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 237,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.193987,
+            "plugged_ms": 106.248314,
+            "guest_check_ms": 112.368519,
+            "guest": {
+              "pid": 237,
+              "ticks": 105,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 236,
+          "ticks": 1476,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.272505,
+            "plugged_ms": 112.467417,
+            "guest_check_ms": 118.911686,
+            "guest": {
+              "pid": 236,
+              "ticks": 1586,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 235,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.132314,
+            "plugged_ms": 116.651513,
+            "guest_check_ms": 122.959498,
+            "guest": {
+              "pid": 235,
+              "ticks": 114,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 235,
+          "ticks": 1483,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.390591,
+            "plugged_ms": 116.137589,
+            "guest_check_ms": 122.497158,
+            "guest": {
+              "pid": 235,
+              "ticks": 1596,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 237,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.138509,
+            "plugged_ms": 110.152974,
+            "guest_check_ms": 116.424916,
+            "guest": {
+              "pid": 237,
+              "ticks": 108,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 236,
+          "ticks": 1484,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.315816,
+            "plugged_ms": 122.921968,
+            "guest_check_ms": 129.521795,
+            "guest": {
+              "pid": 236,
+              "ticks": 1603,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 238,
+          "ticks": 2,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.215814,
+            "plugged_ms": 118.693226,
+            "guest_check_ms": 124.865297,
+            "guest": {
+              "pid": 238,
+              "ticks": 118,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 235,
+          "ticks": 1474,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.312176,
+            "plugged_ms": 119.48859,
+            "guest_check_ms": 126.005438,
+            "guest": {
+              "pid": 235,
+              "ticks": 1590,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 235,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.135732,
+            "plugged_ms": 115.093767,
+            "guest_check_ms": 121.427704,
+            "guest": {
+              "pid": 235,
+              "ticks": 113,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 237,
+          "ticks": 1475,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.314849,
+            "plugged_ms": 117.247416,
+            "guest_check_ms": 123.8854,
+            "guest": {
+              "pid": 237,
+              "ticks": 1589,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 236,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.262354,
+            "plugged_ms": 121.920358,
+            "guest_check_ms": 128.032064,
+            "guest": {
+              "pid": 236,
+              "ticks": 119,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 234,
+          "ticks": 1465,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.245935,
+            "plugged_ms": 118.045265,
+            "guest_check_ms": 124.752905,
+            "guest": {
+              "pid": 234,
+              "ticks": 1580,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      }
+    ],
+    "firecracker": [
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 246,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.217388,
+            "plugged_ms": 134.931645,
+            "guest_check_ms": 140.676951,
+            "guest": {
+              "pid": 246,
+              "ticks": 131,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 242,
+          "ticks": 1464,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.470801,
+            "plugged_ms": 149.233929,
+            "guest_check_ms": 155.142479,
+            "guest": {
+              "pid": 242,
+              "ticks": 1607,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 246,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.273755,
+            "plugged_ms": 149.088207,
+            "guest_check_ms": 154.858513,
+            "guest": {
+              "pid": 246,
+              "ticks": 144,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 246,
+          "ticks": 1471,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.405283,
+            "plugged_ms": 140.952224,
+            "guest_check_ms": 146.903663,
+            "guest": {
+              "pid": 246,
+              "ticks": 1606,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 245,
+          "ticks": 2,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.257991,
+            "plugged_ms": 132.09141,
+            "guest_check_ms": 137.927444,
+            "guest": {
+              "pid": 245,
+              "ticks": 129,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 243,
+          "ticks": 1438,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.381948,
+            "plugged_ms": 136.985889,
+            "guest_check_ms": 142.872181,
+            "guest": {
+              "pid": 243,
+              "ticks": 1570,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 244,
+          "ticks": 2,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.210705,
+            "plugged_ms": 130.20919,
+            "guest_check_ms": 132.07345,
+            "guest": {
+              "pid": 244,
+              "ticks": 124,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 245,
+          "ticks": 1448,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.410279,
+            "plugged_ms": 142.110972,
+            "guest_check_ms": 148.070458,
+            "guest": {
+              "pid": 245,
+              "ticks": 1585,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 244,
+          "ticks": 2,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.225386,
+            "plugged_ms": 123.829018,
+            "guest_check_ms": 129.677482,
+            "guest": {
+              "pid": 244,
+              "ticks": 121,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 244,
+          "ticks": 1450,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.41439,
+            "plugged_ms": 141.675642,
+            "guest_check_ms": 147.605649,
+            "guest": {
+              "pid": 244,
+              "ticks": 1586,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 244,
+          "ticks": 2,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.21009,
+            "plugged_ms": 126.590646,
+            "guest_check_ms": 132.435975,
+            "guest": {
+              "pid": 244,
+              "ticks": 124,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 244,
+          "ticks": 1438,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.442186,
+            "plugged_ms": 133.708279,
+            "guest_check_ms": 139.65046,
+            "guest": {
+              "pid": 244,
+              "ticks": 1566,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 246,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.278519,
+            "plugged_ms": 143.922915,
+            "guest_check_ms": 145.804704,
+            "guest": {
+              "pid": 246,
+              "ticks": 135,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 245,
+          "ticks": 1442,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.526545,
+            "plugged_ms": 140.620591,
+            "guest_check_ms": 146.844951,
+            "guest": {
+              "pid": 245,
+              "ticks": 1577,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      },
+      {
+        "case": "direct",
+        "initial": {
+          "pid": 245,
+          "ticks": 2,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.312429,
+            "plugged_ms": 213.778946,
+            "guest_check_ms": 219.71161,
+            "guest": {
+              "pid": 245,
+              "ticks": 202,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            }
+          }
+        ]
+      },
+      {
+        "case": "pressure",
+        "initial": {
+          "pid": 245,
+          "ticks": 1453,
+          "mem_total_mib": 1991,
+          "held_mib": 1408
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.43909,
+            "plugged_ms": 124.086039,
+            "guest_check_ms": 129.941907,
+            "guest": {
+              "pid": 245,
+              "ticks": 1573,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "bloodboxer_rollback": null
+}

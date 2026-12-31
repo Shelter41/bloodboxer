@@ -8,6 +8,8 @@ priv const DISK_MMIO: u64 = 0xd0001000
 priv const TAP_MMIO: u64 = 0xd0002000
 priv const TAP_IRQ: u32 = 7
 priv const DISK_IRQ: u32 = 6
+priv const MEM_MMIO: u64 = 0xd0003000
+priv const MEM_IRQ: u32 = 10
 
 priv fn checksum(data: [u8]) -> u8 {
     let total: u64 = 0
@@ -24,6 +26,10 @@ priv fn table(mut buf: Vec<u8>, at: u64, signature: [u8], length: u64, revision:
 }
 
 priv fn device_tables(socket: bool, disk: bool, net: bool, hardware: Machine, count: u64) -> Vec<u8> requires count >= 1 && count <= MAX_CPUS {
+    machine_tables(socket, disk, net, hardware, count, false)
+}
+
+priv fn machine_tables(socket: bool, disk: bool, net: bool, hardware: Machine, count: u64, hot: bool) -> Vec<u8> requires count >= 1 && count <= MAX_CPUS {
     let b = Vec.filled<u8>(1024, 0)
     b.copy_from_slice(0, "RSD PTR ", 0, 8)
     b.copy_from_slice(9, "BOXER ", 0, 6)
@@ -82,16 +88,17 @@ priv fn device_tables(socket: bool, disk: bool, net: bool, hardware: Machine, co
         b.copy_from_slice(640 + length, aml, 0, aml.len())
         length += aml.len()
     }
-    if net {
-        aml.copy_from_slice(9, "NET0", 0, 4)
+    for id in 2u64..4 {
+        if (id == 2 && !net) || (id == 3 && !hot) { continue }
+        aml.copy_from_slice(9, if id == 2 { "NET0" } else { "MEM0" }, 0, 4)
         // AML has single-byte Zero and One opcodes. UID 2 needs BytePrefix.
-        aml[1] += 1
-        aml[8] += 1
+        aml[1] = 60
+        aml[8] = 53
         aml[33] = 0x0a
-        aml.put_u32_le(47, TAP_MMIO.to_u32())
-        aml.put_u16_le(56, (1u32 << TAP_IRQ).to_u16())
+        aml.put_u32_le(47, if id == 2 { TAP_MMIO.to_u32() } else { MEM_MMIO.to_u32() })
+        aml.put_u16_le(56, (1u32 << (if id == 2 { TAP_IRQ } else { MEM_IRQ })).to_u16())
         b.copy_from_slice(640 + length, aml, 0, 34)
-        b[640 + length + 34] = 2
+        b[640 + length + 34] = id.to_u8()
         b.copy_from_slice(640 + length + 35, aml, 34, aml.len() - 34)
         length += aml.len() + 1
     }

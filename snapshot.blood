@@ -243,13 +243,14 @@ priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: Pau
 
 // The vCPU is the only serial reader. While paused, input stays in the
 // host pipe and cannot change the saved UART or its interrupt line.
-priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: [u8], initial: bool, allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
+priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 11], ctl: Controller, mut disk: Disk, mut mem: MemDevice, initial: bool, allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
     let stamp = PauseClock { ns: 0, ticks: [0; 8], offsets: [0; 8] }
     if cpus.freeze {
         let rc = pause_time(vm, cpus, mut stamp)
         if rc < 0 { return rc }
     }
     if Kvm.ack(if initial { launch_status(ram.bytes, cpus.total) } else { 0 }) < 0 { return -32 }
+    let serial: Vec<u8> = []
     let msg: [u8; 8193] = [0; 8193]
     loop {
         let n = Kvm.control_recv(mut msg)
@@ -261,6 +262,22 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: [u8]
             }
             return Kvm.ack(0)
         }
+        if n == 3 && msg[0] == 'M' {
+            let rc = memory_control(mut mem, vm, msg[0..3])
+            if rc == -5 || Kvm.ack(rc) < 0 { return -5 }
+            continue
+        }
+        if n > 1 && msg[0] == 'G' {
+            let rc = refresh_capacity(vm, mut disk, msg[1..n.to_u64()])
+            if Kvm.ack(rc) < 0 { return -32 }
+            continue
+        }
+        if ram.hot != 0 {
+            if Kvm.ack(-95) < 0 { return -32 }
+            continue
+        }
+        // A paused drive refresh can change capacity and IRQ state between saves.
+        save_devices(regs, ctl, disk, mut serial)
         let status = handle_save(vm, mut log, cpus, ram, stamp, serial, msg[0..n.to_u64()], allowed)
         if Kvm.ack(status) < 0 { return -32 }
     }

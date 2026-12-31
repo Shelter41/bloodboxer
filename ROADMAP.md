@@ -50,7 +50,7 @@ should run independently against the same test fixtures.
 - [x] Pin Blood and build an executable that talks to Linux KVM.
 - [x] Generate an x86 guest, register RAM, initialize one vCPU and handle OUT and HLT.
 - [x] Exercise Linux ABI calls with a simulated device and negative cases.
-- [x] Record eight normalized pre-boot API responses on fresh reference processes.
+- [x] Record 62 normalized pre-boot API responses on fresh reference processes.
 - [x] Run the real-mode and Linux guests on Intel KVM.
 - [x] Run the real-mode and Linux guests on [AMD KVM](docs/amd-kvm.md).
 - [ ] Verify interruption and teardown with resource accounting.
@@ -60,7 +60,7 @@ should run independently against the same test fixtures.
   round trips, direct execution, shell commands and host idle CPU use.
 - [x] Boot with ACPI and a virtio-MMIO vsock device, then compare one persistent
   guest-initiated command stream against serial on both VMMs.
-- [ ] Extend the control-plane comparison to running guests on both VMMs.
+- [x] Compare [running guest API behavior](benchmarks/intel-live-api/README.md) on both VMMs.
 
 ## 2. Linux boot — in progress
 
@@ -94,8 +94,10 @@ should run independently against the same test fixtures.
 ## 3. Usable microVM
 
 4. The native Unix HTTP supervisor accepts a JSON boot configuration and
-   drives start, pause, resume, snapshot and restore. Compare running-guest
-   lifecycle errors with the reference and profile [restore latency](benchmarks/intel-api/README.md) after the socket opens.
+   drives start, pause, resume, snapshot and restore. Expand the
+   [operation inventory](docs/api-compatibility.md) tests to cover SDK clients,
+   repeated transitions, SendCtrlAltDel and metrics flushing. Track
+   [restore latency](benchmarks/intel-api/README.md) after the socket opens.
 5. Virtio-net passed a two-way UDP test over TAP in an isolated namespace.
    Add guest-visible per-instance metadata with session tokens. Test expiry,
    network isolation and metadata separation across guests.
@@ -104,9 +106,12 @@ should run independently against the same test fixtures.
 
 ## 4. Persistence and resize
 
-7. Implement virtio-mem and expose live disk capacity refresh through
-   `PATCH /drives/rootfs`. The current disk rescan uses `SIGUSR1`. Validate
-   memory and disk growth under load.
+7. Same-file disk growth via `PATCH /drives/{drive_id}` passed on running
+   and paused guests. [Live virtio-mem growth](benchmarks/intel-hotplug/README.md)
+   through `/hotplug/memory` passed from 2 to 16 GiB on Intel KVM.
+   Next, persist the device queue, block map, target and plugged memory
+   in full and incremental snapshots. Validate further growth after
+   same-host and portable restore.
 8. Full and [incremental snapshots](benchmarks/intel-dirty/README.md) for
    1–8 vCPU serial guests save CPU, interrupt, device and clock state.
    Dirty tracking covers guest and device writes. Private restore accepts
@@ -132,6 +137,7 @@ should run independently against the same test fixtures.
 12. Run upgrade and rollback drills with existing snapshots. Publish supported
     host and guest combinations, known limitations and reproducible results.
 
-The [pre-boot comparison](tests/preboot.json) covers eight normalized responses.
-Guest metadata, memory hotplug and API-driven disk growth remain open. The
-current supervisor implements a subset of the Firecracker API.
+The [pre-boot comparison](tests/preboot.json) covers 62 responses including
+error cases. The [compatibility matrix](docs/api-compatibility.md) tracks all
+45 Firecracker v1.19.0 operations. Guest metadata, hotplug snapshots and other
+device families still require VMM support.

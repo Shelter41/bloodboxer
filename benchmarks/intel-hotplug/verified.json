@@ -1,0 +1,173 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "host",
+  "vcpus": 2,
+  "runs": 1,
+  "sha256": {
+    "bloodboxer": "fb5ad7862c1e745f95ff27075eb5092357b5fe98448c31e12400bd4763327cec",
+    "firecracker": "6bb187643140d7ccfc7cdc3d8c1edb92afd6f38081238977d3206531e1c8e3e6",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "c70bfe133272cdf6a893501c7753d8b055d3add87ff7d1f4b79816c19113f9e7",
+    "cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4"
+  },
+  "median_plugged_ms": {
+    "bloodboxer": {},
+    "firecracker": {}
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "case": "steps",
+        "initial": {
+          "pid": 235,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 4096,
+            "patch_ms": 0.230931,
+            "plugged_ms": 51.226762,
+            "guest_check_ms": 57.480194,
+            "guest": {
+              "pid": 235,
+              "ticks": 51,
+              "mem_total_mib": 4039,
+              "held_mib": 0
+            }
+          },
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.142191,
+            "plugged_ms": 71.339666,
+            "guest_check_ms": 77.508259,
+            "guest": {
+              "pid": 235,
+              "ticks": 123,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "verified": {
+              "pid": 235,
+              "ticks": 6714,
+              "mem_total_mib": 8135,
+              "held_mib": 6144
+            }
+          },
+          {
+            "total_mib": 16384,
+            "patch_ms": 0.353847,
+            "plugged_ms": 172.114507,
+            "guest_check_ms": 178.51647,
+            "guest": {
+              "pid": 235,
+              "ticks": 6879,
+              "mem_total_mib": 16327,
+              "held_mib": 6144
+            },
+            "verified": {
+              "pid": 235,
+              "ticks": 6899,
+              "mem_total_mib": 16327,
+              "held_mib": 6144
+            }
+          }
+        ]
+      }
+    ],
+    "firecracker": [
+      {
+        "case": "steps",
+        "initial": {
+          "pid": 242,
+          "ticks": 2,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 4096,
+            "patch_ms": 0.286528,
+            "plugged_ms": 52.976959,
+            "guest_check_ms": 58.68903,
+            "guest": {
+              "pid": 242,
+              "ticks": 53,
+              "mem_total_mib": 4039,
+              "held_mib": 0
+            }
+          },
+          {
+            "total_mib": 8192,
+            "patch_ms": 0.139812,
+            "plugged_ms": 80.746851,
+            "guest_check_ms": 86.357225,
+            "guest": {
+              "pid": 242,
+              "ticks": 134,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "verified": {
+              "pid": 242,
+              "ticks": 6499,
+              "mem_total_mib": 8135,
+              "held_mib": 6144
+            }
+          },
+          {
+            "total_mib": 16384,
+            "patch_ms": 0.399718,
+            "plugged_ms": 197.540445,
+            "guest_check_ms": 203.455968,
+            "guest": {
+              "pid": 242,
+              "ticks": 6688,
+              "mem_total_mib": 16327,
+              "held_mib": 6144
+            },
+            "verified": {
+              "pid": 242,
+              "ticks": 6707,
+              "mem_total_mib": 16327,
+              "held_mib": 6144
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "bloodboxer_rollback": [
+    {
+      "requested_mib": 512,
+      "plugged_mib": 512,
+      "guest": {
+        "pid": 235,
+        "ticks": 31,
+        "mem_total_mib": 2503,
+        "held_mib": 0
+      }
+    },
+    {
+      "requested_mib": 0,
+      "plugged_mib": 4,
+      "guest": {
+        "pid": 235,
+        "ticks": 2615,
+        "mem_total_mib": 1995,
+        "held_mib": 0
+      }
+    },
+    {
+      "requested_mib": 1024,
+      "plugged_mib": 1024,
+      "guest": {
+        "pid": 235,
+        "ticks": 2651,
+        "mem_total_mib": 2887,
+        "held_mib": 0
+      }
+    }
+  ]
+}

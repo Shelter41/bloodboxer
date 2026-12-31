@@ -20,10 +20,16 @@ priv fn in_ram(addr: u64, size: u64, bytes: u64) -> bool {
 priv type RingSize = u32 where self > 0 && self <= RING_MAX && (self & (self - 1)) == 0
 
 priv fn valid_ring(q: Ring, bytes: u64) -> bool {
+    valid_device_ring(q, bytes, 0)
+}
+
+priv fn valid_device_ring(q: Ring, bytes: u64, hot: u64) -> bool {
     if RingSize.check(q.count) is .None { return false }
     let n = q.count.to_u64()
     q.desc % 16 == 0 && q.avail % 2 == 0 && q.used % 4 == 0
-        && in_ram(q.desc, 16 * n, bytes) && in_ram(q.avail, 6 + 2 * n, bytes) && in_ram(q.used, 6 + 8 * n, bytes)
+        && (in_ram(q.desc, 16 * n, bytes) || hot_range(q.desc, 16 * n, hot))
+        && (in_ram(q.avail, 6 + 2 * n, bytes) || hot_range(q.avail, 6 + 2 * n, hot))
+        && (in_ram(q.used, 6 + 8 * n, bytes) || hot_range(q.used, 6 + 8 * n, hot))
         && (q.desc + 16 * n <= q.avail || q.avail + 6 + 2 * n <= q.desc)
         && (q.avail + 6 + 2 * n <= q.used || q.used + 6 + 8 * n <= q.avail)
         && (q.desc + 16 * n <= q.used || q.used + 6 + 8 * n <= q.desc)
@@ -31,7 +37,7 @@ priv fn valid_ring(q: Ring, bytes: u64) -> bool {
 
 priv struct Transport {
     rings: [Ring; 3], count: u64, selected: u32, dev_sel: u32, driver_sel: u32,
-    modern: bool, status: u32, irq: bool, changed: bool, features: u32, ram_bytes: u64,
+    modern: bool, status: u32, irq: bool, changed: bool, features: u32, ram_bytes: u64, hot: u64 = 0,
 }
 
 priv fn transport(count: u64, features: u32, ram_bytes: u64) -> Transport requires count >= 1 && count <= 3 {
@@ -72,7 +78,9 @@ priv fn write_mmio(mut v: Transport, reg: u64, value: u32) -> bool {
     }
     if reg == 0x70 {
         if value == 0 {
+            let hot = v.hot
             v = transport(v.count, v.features, v.ram_bytes)
+            v.hot = hot
             return true
         }
         if (value & 8) != 0 && !v.modern { return false }
@@ -92,7 +100,7 @@ priv fn write_mmio(mut v: Transport, reg: u64, value: u32) -> bool {
     match reg {
         0x38 => { q.count = value },
         0x44 => {
-            if value != 1 || !valid_ring(q, v.ram_bytes) { return false }
+            if value != 1 || !valid_device_ring(q, v.ram_bytes, v.hot) { return false }
             q.ready = true
         },
         0x80 => { q.desc = (q.desc & 0xffffffff00000000) | value.to_u64() },
@@ -147,7 +155,7 @@ priv fn descriptor(q: Ring, index: u32) -> Option<Descriptor> needs { GuestMemor
     let addr = std.bytes.load_u64_le(raw, 0)
     let length = std.bytes.load_u32_le(raw, 8).to_u64()
     let flags = std.bytes.load_u16_le(raw, 12)
-    if !in_ram(addr, length, GuestMemory.capacity()) || flags > 3 { return .None }
+    if flags > 3 || (!in_ram(addr, length, GuestMemory.capacity()) && !hot_range(addr, length, GuestMemory.hot_capacity())) { return .None }
     .Some(Descriptor { addr, length, flags, next: std.bytes.load_u16_le(raw, 14).to_u32() })
 }
 

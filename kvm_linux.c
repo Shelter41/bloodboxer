@@ -19,6 +19,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/uio.h>
 #include <signal.h>
 #include <sched.h>
 #include <unistd.h>
@@ -70,10 +71,13 @@ static int map(int fd, uint64_t size, int flags, uint64_t offset, uint64_t *addr
     *address = (uintptr_t)p;
     return 0;
 }
+void bb_huge_hint(uint64_t address, uint64_t size) {
+    (void)madvise((void *)address, size, MADV_HUGEPAGE);
+}
 int bb_map_ram(uint64_t size, int thp, uint64_t *address) {
     int rc = map(-1, size, MAP_PRIVATE | MAP_ANONYMOUS, 0, address);
     // This is a hint. Hosts without THP still support ordinary anonymous RAM.
-    if (!rc && thp) (void)madvise((void *)*address, size, MADV_HUGEPAGE);
+    if (!rc && thp) bb_huge_hint(*address, size);
     return rc;
 }
 int bb_pagemap(void) {
@@ -131,16 +135,37 @@ int bb_dirty_log(int vm, uint32_t slot, uint8_t *bits, size_t len) {
 }
 
 int bb_register(int vm, uint32_t slot, uint64_t gpa, uint64_t address, uint64_t size, int dirty) {
-    if (slot > 1 || size % (4096 * 64)) return -EINVAL;
+    if (size % (4096 * 64) || (slot > 1 && dirty)) return -EINVAL;
     size_t bytes = size / (4096 * 8);
-    if (bytes > sizeof device_bits - (slot ? log_size[0] : 0)) return -EINVAL;
-    log_size[slot] = dirty ? bytes : 0;
+    if (slot <= 1) {
+        if (bytes > sizeof device_bits - (slot ? log_size[0] : 0)) return -EINVAL;
+        log_size[slot] = dirty ? bytes : 0;
+    }
     struct kvm_userspace_memory_region region = {
         .slot = slot, .guest_phys_addr = gpa, .flags = dirty ? KVM_MEM_LOG_DIRTY_PAGES : 0,
         .userspace_addr = address, .memory_size = size,
     };
     return result(ioctl(vm, KVM_SET_USER_MEMORY_REGION, &region));
 }
+int bb_protect(uint64_t address, uint64_t size, int enable) {
+    void *p = (void *)address;
+    if (mprotect(p, size, enable ? PROT_READ | PROT_WRITE : PROT_NONE)) return -errno;
+    // Never let a subsequent plug observe contents from an earlier use.
+    if (!enable && madvise(p, size, MADV_DONTNEED)) return -errno;
+    return 0;
+}
+
+// A malicious descriptor could target a protected block or race unplug.
+// Ask Linux to check access during the copy. Boot RAM keeps its memcpy path.
+int bb_hot_read(uint64_t address, uint8_t *dst, size_t len) {
+    struct iovec local = {dst, len}, remote = {(void *)address, len};
+    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)len ? 0 : -EFAULT;
+}
+int bb_hot_write(uint64_t address, const uint8_t *src, size_t len) {
+    struct iovec local = {(void *)src, len}, remote = {(void *)address, len};
+    return process_vm_writev(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)len ? 0 : -EFAULT;
+}
+
 int bb_load(uint64_t address, uint64_t size, uint64_t offset,
             const uint8_t *code, size_t len) {
     if (offset > size || len > size - offset) return -E2BIG;
@@ -197,6 +222,18 @@ static int wake_on(int cpu, int sig) {
     struct { uint32_t len; uint8_t mask[8]; } mask = { .len = 8 };
     memcpy(mask.mask, &old, sizeof mask.mask);
     return result(ioctl(cpu, KVM_SET_SIGNAL_MASK, &mask));
+}
+
+// A pathname may have been replaced while the guest held the file open.
+// Refresh must never claim success for a different backing file.
+int bb_disk_matches(int fd, const uint8_t *path, size_t len) {
+    char name[PATH_MAX];
+    if (!len || len >= sizeof name || memchr(path, 0, len)) return -EINVAL;
+    memcpy(name, path, len);
+    name[len] = 0;
+    struct stat current, requested;
+    if (fstat(fd, &current) || stat(name, &requested)) return -errno;
+    return current.st_dev == requested.st_dev && current.st_ino == requested.st_ino ? 0 : -ESTALE;
 }
 
 int bb_disk_size(int fd, uint64_t *bytes) {
@@ -529,10 +566,20 @@ int bb_fetch(uint64_t ram, uint64_t size, uint64_t offset, uint8_t *dst, size_t 
 
 int bb_mmio(uint64_t area, uint64_t *addr, uint32_t *value) {
     struct kvm_run *run = (void *)area;
-    if (run->mmio.len != 4) return -EINVAL;
     *addr = run->mmio.phys_addr;
+    if (run->mmio.len != 4) {
+        if (run->mmio.is_write || (run->mmio.len != 1 && run->mmio.len != 2 && run->mmio.len != 8))
+            return -EINVAL;
+        *value = run->mmio.len;
+        return 2;
+    }
     memcpy(value, run->mmio.data, sizeof *value);
     return run->mmio.is_write;
+}
+
+void bb_config_reply(uint64_t area, uint64_t value) {
+    struct kvm_run *run = (void *)area;
+    memcpy(run->mmio.data, &value, sizeof value);
 }
 
 void bb_mmio_reply(uint64_t area, uint32_t value) {

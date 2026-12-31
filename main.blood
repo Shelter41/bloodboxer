@@ -1,6 +1,6 @@
 namespace bloodboxer
 
-priv const HELP: str = "Usage: bloodboxer probe | probe-portable | hello | linux[-stdio] VMLINUX INITRAMFS CMDLINE | linux-vsock VMLINUX INITRAMFS CMDLINE UDS_BASE | linux-block[-stdio] VMLINUX ROOTFS CMDLINE [UDS_BASE] | restore STATE MEMORY [ROOTFS [DIFF...]] | --api-sock PATH [--config-file FILE] | --help\n"
+priv const HELP: str = "Usage: bloodboxer probe | probe-portable | hello | linux[-stdio] VMLINUX INITRAMFS CMDLINE | linux-vsock VMLINUX INITRAMFS CMDLINE UDS_BASE | linux-block[-stdio] VMLINUX ROOTFS CMDLINE [UDS_BASE] | restore STATE MEMORY [ROOTFS [DIFF...]] | --api-sock PATH [--config-file FILE] [--id ID] | --help\n"
 priv const GREETING: str = "Hello from Bloodboxer!\n"
 priv const DEBUG_PORT: u8 = 0xe9
 priv const ENTRY: u64 = 0x1000
@@ -14,6 +14,8 @@ priv const EXIT_HLT: u32 = 5
 shareable extern service HostIo {
     fn will_need(base: u64, bytes: u64, offset: u64, length: u64) = "bb_will_need"
     fn mark_dirty(offset: u64, length: u64) = "bb_mark_dirty"
+    fn hot_read(address: u64, mut dst: [u8]) -> i32 = "bb_hot_read"
+    fn hot_write(address: u64, data: [u8]) -> i32 = "bb_hot_write"
     fn fetch(ram: u64, size: u64, offset: u64, mut dst: [u8]) -> i32 = "bb_fetch"
     fn disk_sync(fd: i32) -> i32 = "bb_disk_sync"
     fn disk_io(fd: i32, ram: u64, size: u64, addr: u64, length: u64, offset: u64, writing: i32) -> i32 = "bb_disk_io"
@@ -40,6 +42,8 @@ extern service Kvm {
     fn map_file(fd: i32, size: u64, offset: u64, mut address: u64) -> i32 = "bb_map_file"
     fn control_open(kvm: i32, vm: i32, cpu: i32, restore: i32) -> i32 = "bb_control_open"
     fn control_mode() -> i32 = "bb_control_mode"
+    fn protect(address: u64, size: u64, enable: i32) -> i32 = "bb_protect"
+    fn control_try(mut msg: [u8]) -> i32 = "bb_control_try"
     fn control_recv(mut msg: [u8]) -> i32 = "bb_control_recv"
     fn ack(status: i32) -> i32 = "bb_ack"
     fn machine_size() -> u64 = "bb_machine_size"
@@ -51,7 +55,7 @@ extern service Kvm {
     fn read_offset(cpu: i32, mut offset: u64) -> i32 = "bb_read_offset"
     fn set_offset(cpu: i32, offset: u64) -> i32 = "bb_set_offset"
     fn capture(cpu: i32, id: u32, mut data: [u8], frozen: i32, ns: u64, ticks: u64) -> i32 = "bb_capture"
-    fn apply(cpu: i32, id: u32, data: [u8]) -> i32 = "bb_apply"
+    fn apply(cpu: i32, id: u32, data: [u8], realtime: i32) -> i32 = "bb_apply"
     fn persist(path: [u8], base: u64, bytes: u64, state: [u8], prefix: [u8], ranges: [u64], packed: i32) -> i32 = "bb_persist"
     fn persist_status(path: [u8]) -> i32 = "bb_persist_status"
     fn exclusive(path: [u8]) -> i32 = "bb_exclusive"
@@ -72,10 +76,13 @@ extern service Kvm {
     fn lapic(cpu: i32, spurious: u32, lint0: u32, lint1: u32) -> i32 = "bb_lapic"
     fn irq(vm: i32, line: u32, level: u32) -> i32 = "bb_irq"
     fn mmio(area: u64, mut addr: u64, mut value: u32) -> i32 = "bb_mmio"
+    fn config_reply(area: u64, value: u64) = "bb_config_reply"
     fn mmio_reply(area: u64, value: u32) = "bb_mmio_reply"
     fn image_open(path: [u8], mut bytes: u64) -> i32 = "bb_image_open"
     fn image_read(fd: i32, offset: u64, mut dst: [u8]) -> i32 = "bb_image_read"
     fn disk_open(cpu: i32, path: [u8]) -> i32 = "bb_disk_open"
+    fn disk_matches(fd: i32, path: [u8]) -> i32 = "bb_disk_matches"
+    fn huge_hint(address: u64, size: u64) = "bb_huge_hint"
     fn disk_size(fd: i32, mut bytes: u64) -> i32 = "bb_disk_size"
     fn tap_open(cpu: i32, name: [u8]) -> i32 = "bb_tap_open"
     fn stream_open(cpu: i32, asynchronous: i32, path: [u8]) -> i32 = "bb_stream_open"
@@ -185,14 +192,26 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         online_cmdline(args[3], count, n) ?? return error("conflicting CPU boot settings", -22)
     } else if linux_guest && !restore { args[3].clone() } else { "" }
     let image: Vec<u8> = []
-    let memory = map_guest(capacity, linux_guest && thp == "1", args, mut image) catch {
+    let hot_mib = std.os.env("BLOODBOXER_HOTPLUG_MIB") ?? "0"
+    let hot = if hot_mib == "0" { 0u64 } else {
+        let mib = positive_decimal(hot_mib) ?? return error("invalid hotplug capacity", -22)
+        if !linux_guest || restore || !valid_hotplug(capacity / MIB, mib) || std.text.contains(cmd, "acpi=off") {
+            return error("invalid hotplug configuration", -22)
+        }
+        mib * MIB
+    }
+    let memory = map_guest(capacity + hot, linux_guest && thp == "1", args, mut image) catch {
         e => return error("map guest RAM", e.rc),
     }
     defer release_mapping(move memory)
-    if restore { count = image.len() / Kvm.machine_size() }
+    if restore {
+        count = image.len() / Kvm.machine_size()
+        if thp == "1" { Kvm.huge_hint(memory.address, memory.size) }
+    }
     let tracking = linux_guest && (std.os.env("BLOODBOXER_TRACK_DIRTY") ?? "0") == "1"
     if tracking && (tap != "" || (!restore && args.len() == 5)) { return error("dirty tracking requires serial devices", -95) }
-    let ram = Ram { base: memory.address, bytes: memory.size, tracking, anonymous: !restore }
+    if tracking && hot != 0 { return error("hotplug snapshots unavailable", -95) }
+    let ram = Ram { base: memory.address, bytes: memory.size - hot, tracking, anonymous: !restore, hot }
     let profile = if restore { std.os.env("BLOODBOXER_PREFETCH") ?? "" } else { "" }
     if profile != "" {
         let data: Vec<u8> = []
@@ -325,8 +344,9 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     if restore && (devices.block is .Some(_)) != block { return error("snapshot disk mismatch", -22) }
     if restore {
         let stride = Kvm.machine_size()
+        let realtime = (std.os.env("BLOODBOXER_CLOCK_REALTIME") ?? "0") == "1"
         for i in 0..cpus.total {
-            rc = Kvm.apply(cpus.fds[i], i.to_u32(), image[i * stride..(i + 1) * stride])
+            rc = Kvm.apply(cpus.fds[i], i.to_u32(), image[i * stride..(i + 1) * stride], if realtime { 1 } else { 0 })
             if rc < 0 { return error("restore KVM state", rc) }
         }
     } else {
@@ -411,10 +431,26 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         std.sys.Stdio.write_out(HELP) ?? return 1
         return 0
     }
-    if (args.len() == 2 || (args.len() == 4 && args[2] == "--config-file" && args[3] != ""))
-        && args[0] == "--api-sock" && std.os.linux() {
+    if args.len() > 0 && args[0] == "--version" && args.len() == 1 {
+        std.sys.Stdio.write_out("Bloodboxer 0.0.0-dev (Firecracker API target $API_TARGET)\n") ?? return 1
+        return 0
+    }
+    if args.len() >= 2 && args.len() % 2 == 0 && std.os.linux() && std.text.starts_with(args[0], "--") {
+        let sock = ""
+        let config = ""
+        let id = ""
+        for i in 0..(args.len() / 2) {
+            let key = args[2 * i]
+            let value = args[2 * i + 1]
+            if value == "" { return 2 }
+            if key == "--api-sock" && sock == "" { sock = value.clone() }
+            else if key == "--config-file" && config == "" { config = value.clone() }
+            else if key == "--id" && id == "" && valid_id(value) { id = value.clone() }
+            else { return 2 }
+        }
+        if sock == "" { return 2 }
         provide { Kvm, Supervisor } {
-            return serve(args[1], if args.len() == 4 { args[3].clone() } else { "" })
+            return serve(sock, config, if id == "" { "anonymous-instance" } else { id })
         }
     }
     if !(args.len() == 4 && (args[0] == "linux" || args[0] == "linux-stdio"))

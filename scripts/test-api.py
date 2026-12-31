@@ -38,11 +38,16 @@ def main():
     binary = parser.parse_args().binary.resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         sock = Path(tmp) / "api"
-        argv = [binary, "--api-sock", sock]
+        argv = [binary, "--id", "test-7", "--api-sock", sock]
+        version = subprocess.check_output([binary, "--version"], text=True, timeout=5)
+        check(version.startswith("Bloodboxer ") and "1.19.0" in version, "CLI version")
+        for options in (["--id", "bad/id"], ["--id", "x" * 65], ["--id", "a", "--id", "b"]):
+            result = subprocess.run([binary, "--api-sock", sock, *options], timeout=5)
+            check(result.returncode == 2 and not sock.exists(), "accepted invalid instance ID")
 
-        def call(path, data=None, expected=204):
+        def call(path, data=None, expected=204, method=None):
             body = b"" if data is None else json.dumps(data).encode()
-            method = "GET" if data is None else "PUT"
+            method = method or ("GET" if data is None else "PUT")
             head = f"{method} {path} HTTP/1.1\r\ncontent-length: {len(body)}\r\n\r\n".encode()
             return exchange(sock, [head[:-2], head[-2:], body], expected)
 
@@ -60,6 +65,9 @@ def main():
                     abandoned.connect(str(sock))
                     abandoned.sendall(b"PUT /machine-config HTTP/1.1\r\n")
                 check(call("/", expected=200)["state"] == "Not started", "lost client")
+                info = call("/", expected=200)
+                check(info["id"] == "test-7" and info["app_name"] == "Bloodboxer", "wrong identity")
+                check(call("/version", expected=200) == {"firecracker_version": "1.19.0"}, "API target")
                 for header in (b"Content-Length: 65537", b"Content-Length: -1",
                                b"Content-Length: 0\r\ncontent-length: 0",
                                b"Transfer-Encoding: chunked", b"Content-Length : 0"):
@@ -81,19 +89,59 @@ def main():
                 check(call("/machine-config", expected=200)["mem_size_mib"] == 16384, "partial RAM update")
                 call("/machine-config", dict(vcpu_count=1, mem_size_mib=256, huge_pages="bad"), 400)
                 check(call("/machine-config", expected=200)["huge_pages"] == "Transparent", "partial update")
+                before = call("/vm/config", expected=200)
+                for patch in ({"mem_size_mib": 512, "vcpu_count": 9},
+                              {"vcpu_count": 3, "huge_pages": "invalid"},
+                              {"track_dirty_pages": 1}, {"unknown": 2}, {"smt": True}):
+                    call("/machine-config", patch, 400, "PATCH")
+                    check(call("/vm/config", expected=200) == before, "partial PATCH")
                 metadata = {"unicode": "⚡", "nested": [False, {}, 123], "large": "a" * 32000}
                 call("/mmds", metadata)
                 check(call("/mmds", expected=200) == metadata, "metadata round trip")
+                call("/mmds", {"extra": "b" * 25000}, 413, "PATCH")
+                check(call("/mmds", expected=200) == metadata, "failed merge replaced data")
+                call("/mmds", {"nested": {"remove": None, "keep": [1, False]}}, method="PATCH")
+                check(call("/mmds", expected=200)["nested"] == {"keep": [1, False]}, "object replaces array")
                 call("/boot-source", dict(kernel_image_path="bad\0name", boot_args=""), 400)
-                call("/snapshot/load", dict(snapshot_path="no-state", mem_backend={
-                    "backend_type": "File", "backend_path": "no-ram"}), 400)
+                load = dict(snapshot_path="no-state", mem_backend={
+                    "backend_type": "File", "backend_path": "no-ram"})
+                for change in ({"mem_file_path": "also-ram"}, {"mem_backend": None},
+                               {"clock_realtime": 1}, {"enable_diff_snapshots": "false"},
+                               {"network_overrides": [{}]}, {"pmem_overrides": [{}]},
+                               {"huge_pages": "invalid"}):
+                    reply = call("/snapshot/load", {**load, **change}, 400)
+                    check("launch" not in reply["fault_message"], "launched invalid restore")
+                call("/snapshot/load", dict(load, huge_pages="None", track_dirty_pages=True), 400)
+                check(call("/vm/config", expected=200) == before, "failed restore changed settings")
                 check(call("/", expected=200)["state"] == "Not started", "failed launch left stale state")
+                call("/machine-config", dict(vcpu_count=2, mem_size_mib=2048))
+                call("/hotplug/memory", {"total_size_mib": 14336})
+                before = call("/vm/config", expected=200)
+                check(before["memory-hotplug"] == dict(total_size_mib=14336, slot_size_mib=128,
+                                                       block_size_mib=2), "hotplug defaults")
+                for invalid in (0, -128, 1, 129, 14464, True, 128.5, None, "128"):
+                    call("/hotplug/memory", {"total_size_mib": invalid}, 400)
+                for option in ({"block_size_mib": 4}, {"slot_size_mib": 64}, {"unknown": 1}):
+                    call("/hotplug/memory", dict(total_size_mib=128, **option), 400)
+                call("/machine-config", dict(mem_size_mib=4096), 400, "PATCH")
+                call("/machine-config", dict(track_dirty_pages=True), 400, "PATCH")
+                check(call("/vm/config", expected=200) == before, "invalid config mutated hotplug or boot RAM")
                 call("/drives/rootfs", dict(drive_id="rootfs", is_read_only=False,
                                             is_root_device=True, path_on_host="disk"))
                 call("/network-interfaces/eth0", dict(iface_id="eth0", host_dev_name="tap0"))
                 call("/network-interfaces/eth1", dict(iface_id="eth1", host_dev_name="tap1"), 400)
                 call("/vsock", dict(guest_cid=3, uds_path="sock"))
-                call("/boot-source", dict(kernel_image_path="missing", boot_args="quiet"))
+                call("/boot-source", dict(kernel_image_path="missing", boot_args="quiet"), 400)
+                (Path(tmp) / "kernel").write_bytes(b"not an ELF")
+                call("/boot-source", dict(kernel_image_path="kernel", boot_args="quiet"))
+                config = call("/vm/config", expected=200)
+                check(config["network-interfaces"][0]["iface_id"] == "eth0", "lost network")
+                check(config["vsock"]["uds_path"] == "sock", "lost vsock")
+                check(config["drives"][0]["path_on_host"] == "disk", "lost disk")
+                call("/drives/other", dict(drive_id="other", is_read_only=False,
+                                           is_root_device=True, path_on_host="other"), 400)
+                call("/vsock", dict(guest_cid=3, uds_path='a"b'))
+                check(call("/vm/config", expected=200)["vsock"]["uds_path"] == 'a"b', "escaped path")
                 call("/actions", dict(action_type="InstanceStart"), 400)
                 check(call("/", expected=200)["state"] == "Not started", "API did not recover")
                 # A half-written body should not delay shutdown until timeout.

@@ -205,3 +205,20 @@ priv fn apply_block(mut d: Disk, image: BlockV1) -> bool {
     d.bus.rings[0] = image.ring
     true
 }
+
+// Commit the capacity change only after KVM accepts the interrupt.
+// Retrying a failed refresh must still notify the guest.
+priv fn refresh_capacity(vm: i32, mut d: Disk, path: [u8]) -> i32 needs { Kvm } {
+    if d.fd < 0 { return -19 }
+    let rc = Kvm.disk_matches(d.fd, path)
+    if rc < 0 { return rc }
+    let bytes = 0u64
+    rc = Kvm.disk_size(d.fd, mut bytes)
+    if rc < 0 { return rc }
+    if bytes / 512 < d.sectors { return -22 }
+    if bytes / 512 > d.sectors && !d.bus.irq && !d.bus.changed {
+        rc = Kvm.irq(vm, DISK_IRQ, 1)
+        if rc < 0 { return rc }
+    }
+    if grow(mut d, bytes) { 0 } else { -22 }
+}

@@ -164,7 +164,6 @@ static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load, uin
         if (list.index[i] != s->msrs[i].index) return -EXDEV;
     if (!id) {
         CHECK_IOCTL(vm, KVM_SET_PIT2, &s->pit);
-        s->clock.flags = 0;
         CHECK_IOCTL(vm, KVM_SET_CLOCK, &s->clock);
         for (unsigned i = 0; i < 3; i++) CHECK_IOCTL(vm, KVM_SET_IRQCHIP, &s->chips[i]);
     }
@@ -202,7 +201,9 @@ int bb_capture(int cpu, uint32_t id, uint8_t *data, size_t len,
     if (!rc && frozen) {
         // Serialize the pause boundary without changing the source VM
         // during repeated saves, including failed file transactions.
-        if (!id) image.clock = (struct kvm_clock_data){.clock = ns};
+        // Preserve the host realtime sample from capture for opt-in
+        // wall-time advancement on restore. Default restores ignore it.
+        if (!id) image.clock.clock = ns;
         unsigned i = 0;
         while (i < image.nmsrs && image.msrs[i].index != 0x10) ++i;
         if (i == image.nmsrs) return -ENOTSUP;
@@ -212,10 +213,15 @@ int bb_capture(int cpu, uint32_t id, uint8_t *data, size_t len,
     return rc;
 }
 
-int bb_apply(int cpu, uint32_t id, const uint8_t *data, size_t len) {
+int bb_apply(int cpu, uint32_t id, const uint8_t *data, size_t len, int realtime) {
     struct machine image;
     if (len != sizeof image) return -EINVAL;
     memcpy(&image, data, len);
+    if (!id) {
+        if (realtime && (!(image.clock.flags & KVM_CLOCK_REALTIME) || !image.clock.realtime))
+            return -ENOTSUP;
+        image.clock.flags = realtime ? KVM_CLOCK_REALTIME : 0;
+    }
     return machine_io(host_kvm, host_vm, cpu, &image, 1, id);
 }
 
@@ -255,6 +261,13 @@ int bb_control_mode(void) {
 
 int bb_ack(int rc) {
     return send(control, &rc, sizeof rc, MSG_NOSIGNAL) == sizeof rc ? 0 : -EPIPE;
+}
+
+// SIGUSR2 with no queued command still means pause.
+int bb_control_try(uint8_t *msg, size_t len) {
+    ssize_t n = recv(control, msg, len, MSG_DONTWAIT | MSG_TRUNC);
+    if (n < 0 && errno == EAGAIN) return 0;
+    return n <= 0 || (size_t)n > len ? -EPIPE : (int)n;
 }
 
 int bb_control_recv(uint8_t *msg, size_t len) {

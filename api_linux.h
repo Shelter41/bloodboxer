@@ -107,7 +107,7 @@ int bb_wait_ack(int timeout, int *status) {
 }
 
 int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
-              int paused, int thp, uint32_t mib, uint32_t cpus, int dirty,
+              int paused, int thp, uint32_t mib, uint32_t cpus, int dirty, int realtime, uint32_t hot_mib,
               const uint8_t *profile, size_t nprofile) {
     if (guest_pid > 0 || !len || len > 65536 || args[len-1] ||
         nprofile >= PATH_MAX || (nprofile && memchr(profile, 0, nprofile)) ||
@@ -128,8 +128,9 @@ int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
     if (!pid) {
         // The supervisor is single threaded. Only the control socket and
         // standard streams are needed after exec. Keep the VMM tied to us.
-        char number[32], memory[16], count[16], path[PATH_MAX] = {0};
+        char number[32], hot[16], memory[16], count[16], path[PATH_MAX] = {0};
         if (nprofile) memcpy(path, profile, nprofile);
+        snprintf(hot, sizeof hot, "%u", hot_mib);
         snprintf(count, sizeof count, "%u", cpus);
         snprintf(memory, sizeof memory, "%u", mib);
         snprintf(number, sizeof number, "%d", pair[1]);
@@ -139,8 +140,10 @@ int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
             setenv("BLOODBOXER_CONTROL_FD", number, 1) ||
             setenv("BLOODBOXER_TAP", name, 1) ||
             setenv("BLOODBOXER_VCPUS", count, 1) ||
+            setenv("BLOODBOXER_HOTPLUG_MIB", hot, 1) ||
             setenv("BLOODBOXER_MEMORY_MIB", memory, 1) ||
             setenv("BLOODBOXER_TRACK_DIRTY", dirty ? "1" : "0", 1) ||
+            setenv("BLOODBOXER_CLOCK_REALTIME", realtime ? "1" : "0", 1) ||
             setenv("BLOODBOXER_PREFETCH", path, 1) ||
             setenv("BLOODBOXER_THP", thp ? "1" : "0", 1) ||
             (paused ? setenv("BLOODBOXER_PAUSED", "1", 1) : unsetenv("BLOODBOXER_PAUSED")))

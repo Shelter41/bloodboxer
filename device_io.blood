@@ -4,17 +4,27 @@ namespace bloodboxer
 // The live layer keeps the existing checked copies at the Linux boundary.
 priv service GuestMemory {
     fn capacity() -> u64
+    fn hot_capacity() -> u64
     fn read(addr: u64, mut dst: [u8]) -> bool
     fn write(addr: u64, src: [u8]) -> bool
 }
 
 priv layer GuestMemory.Live(ram: Ram): GuestMemory needs { HostIo } {
     fn capacity() -> u64 { ram.bytes }
+    fn hot_capacity() -> u64 { ram.hot }
     fn read(addr: u64, mut dst: [u8]) -> bool {
+        if addr >= MEM_BASE {
+            if !hot_range(addr, dst.len, ram.hot) { return false }
+            return HostIo.hot_read(ram.base + ram.bytes + (addr - MEM_BASE), mut dst) == 0
+        }
         let off = ram_offset(ram.bytes, addr, dst.len) ?? return false
         HostIo.fetch(ram.base, ram.bytes, off, mut dst) == 0
     }
     fn write(addr: u64, src: [u8]) -> bool {
+        if addr >= MEM_BASE {
+            if !hot_range(addr, src.len, ram.hot) { return false }
+            return HostIo.hot_write(ram.base + ram.bytes + (addr - MEM_BASE), src) == 0
+        }
         let off = ram_offset(ram.bytes, addr, src.len) ?? return false
         if ram.tracking { HostIo.mark_dirty(off, src.len) }
         HostIo.load(ram.base, ram.bytes, off, src) == 0
@@ -36,6 +46,10 @@ priv service DeviceIo {
 priv layer DeviceIo.Live(ram: Ram, input: i32, stream: i32, tap: i32): DeviceIo needs { HostIo } {
     fn disk_sync(fd: i32) -> i32 { HostIo.disk_sync(fd) }
     fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32 {
+        if addr >= MEM_BASE {
+            if !hot_range(addr, length, ram.hot) { return -14 }
+            return HostIo.disk_io(fd, ram.base + ram.bytes, ram.hot, addr - MEM_BASE, length, offset, writing)
+        }
         let off = ram_offset(ram.bytes, addr, length) ?? return -14
         // A short or failed pread can still have modified guest memory.
         if ram.tracking && writing == 0 { HostIo.mark_dirty(off, length) }
@@ -59,6 +73,7 @@ priv fn socket_worker(shared: std.sync.Mutex<Vsock>, ram: Ram, stream: i32, kick
 
 priv fn run_linux(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: i32, ram: Ram, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
     let socket = new_vsock(ram.bytes)
+    socket.bus.hot = ram.hot
     socket.concurrent = mode is .Eventfd
     let shared = std.sync.Mutex.new(move socket)
     defer { let _ = std.sync.Mutex.into_inner(move shared) }

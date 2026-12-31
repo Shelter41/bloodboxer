@@ -125,7 +125,7 @@ BLOODBOXER_MEMORY_MIB=4096 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat
 ```
 
 Size the host for the guest working set plus VMM overhead. RAM is mapped
-on demand. Boot capacity is fixed until shutdown. The kernel and initramfs
+on demand. Boot capacity stays fixed. An optional [virtio-mem pool](#grow-guest-memory-live) can add memory later. The kernel and initramfs
 must fit below the [3 GiB device boundary](development.md#guest-memory).
 
 The kernel needs a physical ELF entry inside a file-backed executable segment,
@@ -156,6 +156,60 @@ emulated CPU to long mode using the supplied GDT, page tables, entry and
 boot parameters. QEMU provides CPU execution and devices in this test.
 The separate hardware test exercises Bloodboxer's own KVM and serial paths.
 
+## Grow guest memory live
+
+Enable [virtio-mem](../hotplug.blood) before starting a VM. Use a Linux
+kernel with ACPI, virtio-MMIO and `CONFIG_VIRTIO_MEM`. The pinned x86-64
+Linux 6.1.155 test kernel includes the driver. Add `memhp_default_state=online`
+to the kernel command line so Linux brings new memory online automatically.
+Leave enough physical memory on the host for the intended working set.
+The API does not enforce host admission or cgroup limits.
+
+For a 2 GiB boot and a 16 GiB ceiling, include these fields alongside
+`boot-source` in the boot configuration.
+
+```json
+{
+  "machine-config": {"vcpu_count": 2, "mem_size_mib": 2048},
+  "memory-hotplug": {"total_size_mib": 14336, "block_size_mib": 2, "slot_size_mib": 128}
+}
+```
+
+With the [HTTP API](#snapshots-and-the-control-api), send the inner
+`memory-hotplug` object to `PUT /hotplug/memory` before `InstanceStart`.
+The two optional size fields default to the only supported values, 2 MiB
+blocks and 128 MiB slots. The pool must be a positive multiple of 128 MiB.
+Boot RAM plus the pool cannot exceed 16384 MiB. Without this configuration
+the VM has no hotplug device.
+
+After the driver starts, request a total of 8 GiB by setting the pool
+target to 8192 minus the 2048 MiB returned by `GET /machine-config`.
+
+```sh
+curl --fail-with-body --unix-socket ./api.sock -X PATCH http://localhost/hotplug/memory \
+  -H 'Content-Type: application/json' -d '{"requested_size_mib":6144}'
+curl --fail-with-body --unix-socket ./api.sock http://localhost/hotplug/memory
+```
+
+A 204 accepts the target. Repeating the same request is safe. Poll GET until
+`plugged_size_mib` reaches the requested amount or a caller-defined timeout
+expires. Linux may take longer to online the last memory section. Verify
+guest capacity before assigning work that depends on it. `GET /machine-config`
+always reports the original boot memory. Targets are absolute within the
+pool and must be multiples of 2 MiB. A lower target requests best-effort
+unplug. Linux can retain blocks containing non-movable pages. Only reduce
+host reservations after checking actual progress.
+
+Pause and resume work with this device. **Snapshot creation, dirty tracking
+and working set capture are unavailable for hotplug-enabled VMs**, including
+when the target is zero. Existing snapshots cannot gain a device on restore.
+
+Run `./scripts/prepare-hotplug.sh` with Docker, curl and cpio. On a dedicated
+Linux x86-64 KVM machine run `./scripts/test-hotplug.py` from the generated
+`build/boot-fixture` directory. The test guest writes and verifies 6 GiB of
+memory. See the [benchmark report](../benchmarks/intel-hotplug/README.md)
+for reference builds and timings.
+
 ## Boot a writable root disk
 
 Use a trusted, disposable raw filesystem image or an unmounted Linux block
@@ -173,11 +227,16 @@ initramfs. The guest must provide its own init.
 read, write and flush. It validates descriptor chains and sector bounds
 before transferring data between guest RAM and the opened disk. Storage
 provisioning and copy-on-write snapshots belong to the host. After growing
-the backing store, the host can send `SIGUSR1` to the VMM to recheck its
-capacity. A configuration interrupt announces growth to Linux. The guest
-can then expand ext4 with `resize2fs /dev/vda`. Shrinking the live disk or
-replacing its backing file is unsupported. A failed rescan stops the VM.
-The Firecracker HTTP drive refresh endpoint is still pending.
+the backing store, send `PATCH /drives/system` with the original ID and path,
+for example `{"drive_id":"system","path_on_host":"/path/to/root.img"}`.
+Use the ID configured during boot. The supervisor briefly pauses a running
+guest and leaves an already paused guest paused. It checks the original
+open file against the supplied path and rejects replacement or shrinkage.
+Never shrink the backing file. The API cannot undo host writes.
+
+A configuration interrupt announces growth to Linux. The guest can then
+expand ext4 with `resize2fs /dev/vda`. For a directly launched CLI guest,
+`SIGUSR1` still requests a rescan. A failed signal-driven rescan stops the VM.
 
 ### Reproduce the disk checks
 
@@ -302,7 +361,8 @@ bloodboxer --api-sock ./api.sock
 ```
 
 For a local build the executable is `./build/bloodboxer`. Add
-`--config-file FILE` after the socket path to boot immediately from JSON.
+`--config-file FILE` to boot immediately from JSON. Set `--id ID` to override
+`anonymous-instance`. Use 1–64 ASCII letters, digits, hyphens or underscores.
 The supervisor starts a separate copy of the executable via /proc/self/exe.
 The child inherits standard streams and exits with the supervisor. The
 supervisor exits after guest shutdown. Only trusted callers should have
@@ -318,12 +378,29 @@ ends the instance because the supervisor cannot establish its state.
 
 | Operation | Current subset |
 | --- | --- |
-| Configure | PUT /machine-config with 1–8 vCPUs and 256–16384 MiB, PUT /boot-source with a kernel and boot arguments, plus an initrd or one writable /drives/rootfs |
+| Inspect | GET / for instance details, GET /version for the API target and GET /vm/config for the current configuration |
+| Configure | PUT /machine-config with 1–8 vCPUs and 256–16384 MiB. PATCH changes individual fields before boot. PUT /boot-source takes a kernel and optional boot arguments. Choose an initrd or one writable root drive. |
+| Memory | PUT /hotplug/memory before boot. PATCH updates the [pool target](#grow-guest-memory-live) and GET reports progress. |
+| Disk | PUT /drives/{drive_id} before boot. PATCH the same ID and path to [refresh capacity](#boot-a-writable-root-disk). |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
 | Save | Pause, then PUT /snapshot/create with Full or [Diff](#incremental-snapshots), snapshot_path and mem_file_path. Choose two unused paths. |
 | Load | On a fresh instance, PUT /snapshot/load with snapshot_path, a File mem_backend and optional resume_vm. Pass a private rootfs copy in drive_overrides for disk guests. |
-| Metadata | PUT and GET /mmds store JSON in the supervisor for host access only. |
+| Metadata | Before boot, PUT /mmds replaces host metadata, PATCH applies a JSON merge patch and GET reads it. The serialized store is limited to 51200 bytes. |
+
+The [compatibility matrix](api-compatibility.md) lists the restrictions for each
+operation. Without a guest metadata interface, all three MMDS operations
+return HTTP 400 after launch. This changes previous host-only behavior.
+Metadata is excluded from configuration export and snapshots.
+
+`PUT /snapshot/load` accepts either a File `mem_backend` or the legacy
+`mem_file_path`. Either `enable_diff_snapshots` or `track_dirty_pages`
+can enable tracking. Use `huge_pages: "Transparent"` for a host memory hint.
+`"Snapshot"` leaves the existing hint unchanged. The image does not record
+the original hint. With `clock_realtime: true`, KVM advances the saved
+kvm-clock by elapsed wall time since capture. This requires a snapshot with
+a host realtime sample. The option defaults to false. It does not advance
+the guest TSC or change the separate [pause policy](#guest-time-while-paused).
 
 See [the integration test](../scripts/test-snapshot.py) for complete requests.
 For HTTP or JSON launches, use `"machine-config": {"vcpu_count": 4, "mem_size_mib": 4096}`
@@ -558,11 +635,11 @@ limitations](../benchmarks/intel-prefetch/README.md) before enabling it.
 
 With Python 3 and a local Firecracker v1.19.0 binary, run
 `./scripts/check-reference.py /path/to/firecracker`. It starts two disposable
-instances, sends [eight pre-boot requests](../tests/preboot.json) over Unix sockets
+instances, sends [62 pre-boot requests](../tests/preboot.json) over Unix sockets
 and compares the normalized results with [the fixture](../tests/firecracker-1.19.0.json).
 Repeat with `./scripts/check-reference.py ./build/bloodboxer`.
 Run `./scripts/test-api.py ./build/bloodboxer` to check HTTP framing,
 validation, failed launches and socket cleanup on Linux without KVM.
-The test never boots a guest or opens a disk. Matching these eight cases
-covers a small part of the Firecracker API. Unsupported configurations and
-endpoints can return different errors.
+These pre-boot checks use disposable fixture paths. See the [live API
+comparison](../benchmarks/intel-live-api/README.md) to test running guests,
+snapshot restore and disk growth on KVM.

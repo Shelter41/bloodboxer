@@ -10,6 +10,7 @@ priv fn test_memory(src: [u8]) -> Vec<std.cell.Cell<u8>> {
 
 priv layer GuestMemory.Test(move bytes: Vec<std.cell.Cell<u8>>): GuestMemory {
     fn capacity() -> u64 { DEFAULT_RAM }
+    fn hot_capacity() -> u64 { 0 }
     fn read(addr: u64, mut dst: [u8]) -> bool {
         if addr > bytes.len() || dst.len > bytes.len() - addr { return false }
         for i in 0..dst.len { dst[i] = bytes[addr + i].get() }
@@ -379,4 +380,96 @@ test "a zero prefix requires the full scan even with a populated tail" {
         assert populated_prefix(0, 16384) is .None
     }
     assert page_has_data(mem[8192..12288])
+}
+
+priv layer MemAccess.Test: MemAccess {
+    fn change(address: u64, bytes: u64, enable: bool) -> bool {
+        address >= DEFAULT_RAM && address % MEM_BLOCK == 0 && bytes % MEM_BLOCK == 0
+            && (enable || bytes > 0) && address + bytes <= DEFAULT_RAM + 2 * MEM_SLOT
+    }
+}
+
+priv fn test_mem_device() -> MemDevice {
+    memory_device(Ram { base: 0, bytes: DEFAULT_RAM, hot: 2 * MEM_SLOT, tracking: false, anonymous: true })
+}
+
+test "hotplug aperture is separate from boot RAM and fits the portable profile" {
+    assert MEM_BASE > guest_address(MAX_RAM - 1) && MEM_BASE + MAX_RAM < (1u64 << 39)
+    assert valid_hotplug(2048, 14336)
+    assert !valid_hotplug(2048, 14337) && !valid_hotplug(2048, 14464)
+    assert !valid_hotplug(2048, 0) && !valid_hotplug(2048, 127)
+    assert !hot_range(MEM_BASE - 1, 2, MEM_SLOT)
+    assert hot_range(MEM_BASE + MEM_SLOT - 1, 1, MEM_SLOT)
+    assert !hot_range(MEM_BASE + MEM_SLOT - 1, 2, MEM_SLOT)
+    assert !hot_range(0xffffffffffffffff, 1, MEM_SLOT)
+    let tables = machine_tables(true, true, true, .Compatible, 8, true)
+    let length = std.bytes.load_u32_le(tables, 644).to_u64()
+    assert length <= 384 && checksum(tables[640..640 + length]) == 0
+    assert std.bytes.load_u32_le(tables, 676 + 60 + 60 + 61 + 48) == MEM_MMIO.to_u32()
+}
+
+test "virtio-mem target, mixed ranges, duplicate plug and guest rollback" {
+    let d = test_mem_device()
+    assert !mem_target(mut d, MEM_SLOT)
+    d.bus.status = 15
+    assert !mem_target(mut d, MEM_BLOCK + 1) && !mem_target(mut d, 3 * MEM_SLOT)
+    assert mem_target(mut d, MEM_SLOT + MEM_BLOCK) && d.usable == d.total
+    assert mem_config(d, 8) == 24 && mem_config(d, 0x114) == 8
+    let state: u16 = 0
+    provide { MemAccess.Test } {
+        assert mem_request(mut d, 0, MEM_BASE, 0, mut state) == 3
+        assert mem_request(mut d, 0, MEM_BASE + 1, 1, mut state) == 3
+        assert mem_request(mut d, 0, MEM_BASE + d.total, 1, mut state) == 3
+        assert mem_request(mut d, 0, MEM_BASE, 66, mut state) == 1
+        assert mem_request(mut d, 0, MEM_BASE, 64, mut state) == 0
+        assert d.plugged == MEM_SLOT
+        assert mem_request(mut d, 0, MEM_BASE, 1, mut state) == 3
+        assert mem_request(mut d, 3, MEM_BASE, 65, mut state) == 0 && state == 2
+        assert mem_request(mut d, 0, MEM_BASE + MEM_SLOT, 1, mut state) == 0
+        assert mem_target(mut d, 0) && d.usable == d.total && d.plugged != 0
+        assert mem_request(mut d, 1, MEM_BASE, 65, mut state) == 0
+        assert mem_request(mut d, 3, MEM_BASE, 65, mut state) == 0 && state == 1
+        assert mem_request(mut d, 1, MEM_BASE, 1, mut state) == 3
+        assert mem_request(mut d, 2, 0, 0, mut state) == 0
+        assert d.plugged == 0 && d.usable == 0
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn checked_memory(mut d: MemDevice) -> bool needs { GuestMemory, MemAccess } {
+    service_memory(mut d)
+}
+
+test "memory request uses bounded buffers and rejects a read-only reply" {
+    let d = test_mem_device()
+    d.bus.status = 15
+    assert mem_target(mut d, MEM_SLOT)
+    let mem = Vec.filled<u8>(512, 0)
+    entry(mut mem, 0, 320, 24, 1, 1)
+    entry(mut mem, 1, 352, 10, 2, 0)
+    mem.put_u16_le(130, 1)
+    mem.put_u64_le(328, MEM_BASE)
+    mem.put_u16_le(336, 64)
+    d.bus.rings[0] = test_queue()
+    provide { GuestMemory.Test(test_memory(mem)), MemAccess.Test } {
+        assert checked_memory(mut d)
+        assert d.plugged == MEM_SLOT && d.bus.irq && d.bus.rings[0].cursor == 1
+        let used: [u8; 12] = [0; 12]
+        assert GuestMemory.read(256, mut used)
+        assert std.bytes.load_u32_le(used, 8) == 10
+    }
+    mem.put_u16_le(28, 0)
+    d.bus.rings[0] = test_queue()
+    provide { GuestMemory.Test(test_memory(mem)), MemAccess.Test } {
+        assert !checked_memory(mut d) && d.bus.rings[0].cursor == 0
+    }
+}
+
+test "memory negotiation requires inaccessible unplugged blocks and resets the feature" {
+    let d = test_mem_device()
+    assert memory_write(mut d, 0x24, 1) && memory_write(mut d, 0x20, 1)
+    assert !memory_write(mut d, 0x70, 11)
+    assert memory_write(mut d, 0x24, 0) && memory_write(mut d, 0x20, 2)
+    assert memory_write(mut d, 0x70, 11) && memory_write(mut d, 0x70, 15)
+    assert memory_write(mut d, 0x70, 0) && !d.inaccessible && d.bus.hot == d.total
 }

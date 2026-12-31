@@ -18,11 +18,12 @@ and saves or restores snapshots. No cluster or other VMM is required.
 | Component | Current support |
 | --- | --- |
 | Machine | [1–8 vCPUs and 256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Tested on Intel Core i7-7700 and [AMD Ryzen 7 3700X](docs/amd-kvm.md) with KVM. Multiple vCPUs require an SMP guest with ACPI. |
+| Live memory growth | [virtio-mem](docs/guide.md#grow-guest-memory-live) on Linux. Tested from 2 to 16 GiB while a guest process kept running. [Measurements](benchmarks/intel-hotplug/README.md). |
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
 | Networking | One [virtio-net interface](docs/guide.md#guest-networking) backed by a host TAP device. |
-| Snapshots | [Portable Intel ↔ AMD snapshots](docs/portable.md) (experimental), sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. Live TAP and vsock connections cannot be saved. |
+| Snapshots | [Portable Intel ↔ AMD snapshots](docs/portable.md) (experimental), sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. TAP, vsock and memory hotplug devices cannot be saved. |
 
 ## Quickstart
 
@@ -65,11 +66,11 @@ an SMP kernel with ACPI enabled and the following command.
 BLOODBOXER_VCPUS=4 BLOODBOXER_MEMORY_MIB=4096 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/smp-cmdline)"
 ```
 
-The API accepts `vcpu_count` and `mem_size_mib` in `PUT /machine-config`.
+The API accepts `vcpu_count` and `mem_size_mib` in `PUT /machine-config` and pre-boot `PATCH /machine-config`.
 Restore recovers both values. Set `BLOODBOXER_ONLINE_VCPUS=auto` to size
 the initial Linux CPU set from affinity and visible cgroup v2 quotas.
 A [guest helper](docs/guide.md#cpu-budgets-and-bursts) can bring existing
-CPUs online for one command. The hardware maximum and memory size stay fixed.
+CPUs online for one command. The hardware CPU maximum stays fixed. Reserve a [memory pool](docs/guide.md#grow-guest-memory-live) before boot to grow RAM later.
 
 See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.
@@ -194,7 +195,9 @@ samples, hashes and reproduction steps. Regenerate the charts with
 ## Control API
 
 The built-in HTTP server manages one VM through a Unix socket. It implements
-a [subset of the Firecracker API](docs/guide.md#snapshots-and-the-control-api).
+a [subset of the Firecracker v1.19.0 API](docs/api-compatibility.md).
+See the [request guide](docs/guide.md#snapshots-and-the-control-api) and
+[live comparison](benchmarks/intel-live-api/README.md) for tested behavior.
 Start it in a private checkout with a free socket path. Clients can supply
 host file paths, so restrict access to trusted callers.
 
@@ -209,9 +212,11 @@ curl --unix-socket ./api.sock http://localhost/
 ```
 
 ```json
-{"app_name":"Bloodboxer","state":"Not started"}
+{"id":"anonymous-instance","app_name":"Bloodboxer","vmm_version":"0.0.0-dev","state":"Not started"}
 ```
 
+Use `--id` to set the instance ID. `GET /version` reports the API target.
+`GET /vm/config` exports the configured machine and devices.
 Configure the machine and boot source, then send `InstanceStart` to
 `PUT /actions`. Use `PATCH /vm` to pause or resume. By default, Bloodboxer
 [freezes guest time](docs/guide.md#guest-time-while-paused) during pauses.

@@ -23,6 +23,9 @@ def capture(binary):
     requests = json.loads((TESTS / "preboot.json").read_text())
     results = []
     with tempfile.TemporaryDirectory() as root:
+        # Firecracker opens boot and disk paths at configuration time.
+        for name in ("kernel", "init.cpio", "root.img"):
+            (Path(root) / name).write_bytes(bytes(4096))
         path = str(Path(root) / "api.sock")
         with subprocess.Popen([binary, "--api-sock", path], cwd=root,
                               stdout=subprocess.DEVNULL) as proc:
@@ -47,7 +50,10 @@ def capture(binary):
                         body = json.loads(raw) if raw else None
                         if route == "/" and isinstance(body, dict):
                             # Implementation name, build and instance ID differ by design.
-                            body = {"state": body["state"]}
+                            if not all(isinstance(body.get(k), str) and body[k] for k in
+                                       ("id", "state", "app_name", "vmm_version")):
+                                raise RuntimeError("missing instance identity")
+                            body = {"state": body["state"], "id": body["id"]}
                         results.append([method, route, response.status, body])
                     finally:
                         conn.close()

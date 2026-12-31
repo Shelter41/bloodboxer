@@ -1,11 +1,18 @@
 namespace bloodboxer
 
 priv struct ApiState {
+    id: str = "anonymous-instance",
+    drive_id: str = "rootfs",
+    cache: str = "Unsafe",
+    iface: str = "",
+    custom_args: bool = false,
     lost: bool = false,
     dirty: bool = false,
     job: str = "",
     phase: str = "Not started",
     memory: u64 = 128,
+    hot: u64 = 0,
+    target: u64 = 0,
     cpus: u64 = 1,
     huge: str = "None",
     kernel: str = "",
@@ -14,7 +21,7 @@ priv struct ApiState {
     disk: str = "",
     tap: str = "",
     vsock: str = "",
-    metadata: str = "{}",
+    metadata: str = "",
 }
 
 priv fn fields(doc: std.json.Value, allowed: [str]) -> bool {
@@ -56,7 +63,7 @@ extern service Supervisor {
     fn now_ms() -> i64 = "bb_mono_ms"
     fn receive(mut dst: [u8], timeout: i32) -> i32 = "bb_receive"
     fn respond(data: [u8], timeout: i32) -> i32 = "bb_respond"
-    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32, dirty: i32, profile: [u8]) -> i32 = "bb_launch"
+    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32, dirty: i32, realtime: i32, hot: u32, profile: [u8]) -> i32 = "bb_launch"
     fn interrupt_child() -> i32 = "bb_interrupt_child"
     fn wait_ack(timeout: i32, mut status: i32) -> i32 = "bb_wait_ack"
     fn stop_child() = "bb_stop_child"
@@ -87,45 +94,48 @@ priv fn path_field(doc: std.json.Value, key: str) -> str fails { NotFound } {
 }
 
 priv fn configure(mut vm: ApiState, route: str, doc: std.json.Value) -> bool {
+    if route == "/hotplug/memory" { return configure_hotplug(mut vm, doc) }
     if route == "/machine-config" {
-        if !fields(doc, ["vcpu_count", "mem_size_mib", "smt", "track_dirty_pages", "pcie_hotplug_ports", "huge_pages"]) { return false }
-        let cpus = cpu_count(std.json.encode(doc.get("vcpu_count") ?? return false)) ?? return false
-        let mib = memory_mib(std.json.encode(doc.get("mem_size_mib") ?? return false)) ?? return false
-        if has(doc, "smt") && (doc.get("smt") ?? return false) != (std.json.Value.Bool { value: false }) { return false }
-        let dirty = doc.get("track_dirty_pages") ?? std.json.Value.Bool { value: false }
-        let .Bool { value } = dirty else { return false }
-        if has(doc, "pcie_hotplug_ports") && std.json.encode(doc.get("pcie_hotplug_ports") ?? return false) != "0" { return false }
-        if has(doc, "huge_pages") {
-            let huge = string_field(doc, "huge_pages") ?? return false
-            if huge != "None" && huge != "Transparent" { return false }
-            vm.huge = huge
-        }
-        vm.dirty = value
-        vm.cpus = cpus
-        vm.memory = mib
+        return update_machine(mut vm, doc, false).status == 204
     } else if route == "/boot-source" {
         if !fields(doc, ["kernel_image_path", "boot_args", "initrd_path"]) { return false }
         let kernel = path_field(doc, "kernel_image_path") ?? return false
-        let cmd = string_field(doc, "boot_args") ?? return false
-        let initrd = if has(doc, "initrd_path") { path_field(doc, "initrd_path") ?? return false } else { "" }
+        let cmd = if present(doc, "boot_args") { string_field(doc, "boot_args") ?? return false } else { DEFAULT_ARGS }
+        let initrd = if present(doc, "initrd_path") { path_field(doc, "initrd_path") ?? return false } else { "" }
         vm.kernel = kernel
+        vm.custom_args = present(doc, "boot_args")
         vm.cmd = cmd
         vm.initrd = initrd
-    } else if route == "/drives/rootfs" {
-        if !fields(doc, ["drive_id", "path_on_host", "is_root_device", "is_read_only", "cache_type"])
-            || (string_field(doc, "drive_id") ?? "") != "rootfs"
+    } else if std.text.starts_with(route, "/drives/") {
+        let id = string_field(doc, "drive_id") ?? return false
+        let path = path_field(doc, "path_on_host") ?? return false
+        let cache = if has(doc, "cache_type") { string_field(doc, "cache_type") ?? return false } else { "Unsafe" }
+        if !fields(doc, ["drive_id", "path_on_host", "is_root_device", "is_read_only", "cache_type", "io_engine", "discard", "rate_limiter", "partuuid", "socket", "num_queues", "blk_size", "topology"])
+            || !valid_id(id) || route != "/drives/$id" || (vm.disk != "" && vm.drive_id != id)
             || (doc.get("is_root_device") ?? return false) != (std.json.Value.Bool { value: true })
             || (doc.get("is_read_only") ?? return false) != (std.json.Value.Bool { value: false })
-            || (has(doc, "cache_type") && (string_field(doc, "cache_type") ?? "") != "Writeback") { return false }
-        vm.disk = path_field(doc, "path_on_host") ?? return false
+            || (cache != "Writeback" && cache != "Unsafe") { return false }
+        for key in ["rate_limiter", "partuuid", "socket", "num_queues"] {
+            if present(doc, key) { return false }
+        }
+        if has(doc, "io_engine") && (string_field(doc, "io_engine") ?? "") != "Sync" { return false }
+        if has(doc, "discard") && (doc.get("discard") ?? return false) != (std.json.Value.Bool { value: false }) { return false }
+        if has(doc, "blk_size") && std.json.encode(doc.get("blk_size") ?? return false) != "512" { return false }
+        if has(doc, "topology") && !default_topology(doc.get("topology") ?? return false) { return false }
+        vm.disk = path
+        vm.drive_id = id
+        vm.cache = cache
     } else if route == "/vsock" {
         if !fields(doc, ["guest_cid", "uds_path"]) || std.json.encode(doc.get("guest_cid") ?? return false) != "3" { return false }
         vm.vsock = path_field(doc, "uds_path") ?? return false
     } else if std.text.starts_with(route, "/network-interfaces/") {
         let id = path_field(doc, "iface_id") ?? return false
         let name = path_field(doc, "host_dev_name") ?? return false
-        if !fields(doc, ["iface_id", "host_dev_name"]) || vm.tap != "" || name.len >= 16
+        if !fields(doc, ["iface_id", "host_dev_name", "guest_mac", "mtu", "rx_rate_limiter", "tx_rate_limiter"])
+            || !valid_id(id) || (vm.tap != "" && vm.iface != id) || name.len >= 16
+            || present(doc, "guest_mac") || present(doc, "mtu") || present(doc, "rx_rate_limiter") || present(doc, "tx_rate_limiter")
             || route != "/network-interfaces/$id" { return false }
+        vm.iface = id
         vm.tap = name
     } else { return false }
     true
@@ -138,6 +148,9 @@ priv const PEER_TIMEOUT_MS: i64 = 5000
 // already have applied it. A guest rejection leaves the channel usable.
 priv fn control_request(mut vm: ApiState, msg: [u8]) -> i32 needs { Supervisor } {
     let rc = if msg.len == 0 { Supervisor.interrupt_child() } else { Supervisor.request(msg) }
+    if rc == 0 && msg.len == 3 && msg[0] == 'M' && vm.phase == "Running" {
+        rc = Supervisor.interrupt_child()
+    }
     let status: i32 = 0
     if rc == 0 { rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status) }
     if rc < 0 {
@@ -147,14 +160,14 @@ priv fn control_request(mut vm: ApiState, msg: [u8]) -> i32 needs { Supervisor }
     status
 }
 
-priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, profile: str) -> Reply needs { Supervisor } {
+priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool, profile: str) -> Reply needs { Supervisor } {
     // NUL is excluded from all argument strings before packing the argv.
     let packed = std.text.join(args, "\x00")
     packed.push("\x00")
     // The reference reports 128 MiB before configuration. Preserve our
     // historical 256 MiB launch default when machine-config is omitted.
     let mib = if vm.memory == 128 { DEFAULT_RAM / MIB } else { vm.memory }
-    let rc = Supervisor.launch(packed, vm.tap, if paused { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, profile)
+    let rc = Supervisor.launch(packed, vm.tap, if paused { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, if realtime { 1 } else { 0 }, vm.hot.to_u32(), profile)
     if rc < 0 { return bad("VMM launch failed ($rc)") }
     let status: i32 = 0
     rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status)
@@ -174,35 +187,46 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, profile: str) 
 }
 
 priv fn start_vm(mut vm: ApiState) -> Reply needs { Supervisor } {
-    if vm.kernel == "" || (vm.disk == "") == (vm.initrd == "") {
+    if vm.kernel == "" { return bad("Start microvm error: Cannot start microvm without kernel configuration.") }
+    if (vm.disk == "") == (vm.initrd == "") {
         return bad("Configure a kernel and exactly one of initrd or root disk")
     }
     let mode = if vm.disk != "" {
         if vm.vsock == "" { "linux-block-stdio" } else { "linux-block" }
     } else if vm.vsock == "" { "linux-stdio" } else { "linux-vsock" }
     let image = if vm.disk == "" { vm.initrd.clone() } else { vm.disk.clone() }
-    let args: Vec<str> = [mode, vm.kernel.clone(), image, vm.cmd.clone()]
+    let cmd = if vm.disk != "" && !std.text.contains(vm.cmd, "root=") { "${vm.cmd} root=/dev/vda rw" } else { vm.cmd.clone() }
+    let args: Vec<str> = [mode, vm.kernel.clone(), image, cmd]
     if vm.vsock != "" { args.push(vm.vsock.clone()) }
-    launch_vm(mut vm, args, false, "")
+    launch_vm(mut vm, args, false, false, "")
 }
 
 priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervisor } {
-    if vm.kernel != "" || vm.disk != "" || vm.tap != "" || vm.vsock != ""
-        || !fields(doc, ["snapshot_path", "mem_backend", "resume_vm", "drive_overrides", "track_dirty_pages"]) { return bad(INVALID) }
-    let backend = doc.get("mem_backend") ?? return bad(INVALID)
-    if !fields(backend, ["backend_type", "backend_path", "diff_paths", "prefetch_path"]) || (string_field(backend, "backend_type") ?? "") != "File" {
-        return bad(INVALID)
+    if vm.hot != 0 || vm.kernel != "" || vm.disk != "" || vm.tap != "" || vm.vsock != ""
+        || !fields(doc, ["snapshot_path", "mem_backend", "mem_file_path", "resume_vm", "drive_overrides", "track_dirty_pages", "enable_diff_snapshots", "clock_realtime", "network_overrides", "pmem_overrides", "huge_pages"]) { return bad(INVALID) }
+    for key in ["network_overrides", "pmem_overrides"] {
+        if has(doc, key) && std.json.encode(doc.get(key) ?? return bad(INVALID)) != "[]" { return bad(INVALID) }
     }
+    if present(doc, "mem_backend") == present(doc, "mem_file_path") { return bad(INVALID) }
+    let backend = doc.get("mem_backend") ?? std.json.Value.Null
+    let mem = if present(doc, "mem_backend") {
+        if !fields(backend, ["backend_type", "backend_path", "diff_paths", "prefetch_path"])
+            || (string_field(backend, "backend_type") ?? "") != "File" { return bad(INVALID) }
+        path_field(backend, "backend_path") ?? return bad(INVALID)
+    } else { path_field(doc, "mem_file_path") ?? return bad(INVALID) }
     let state = path_field(doc, "snapshot_path") ?? return bad(INVALID)
-    let mem = path_field(backend, "backend_path") ?? return bad(INVALID)
     let args: Vec<str> = ["restore", state, mem]
+    let id = "rootfs"
+    let path = ""
     if has(doc, "drive_overrides") {
         let .List { items } = doc.get("drive_overrides") ?? return bad(INVALID) else { return bad(INVALID) }
         if items.len() > 1 { return bad(INVALID) }
         if items.len() == 1 {
             let disk = items.get(0)
-            if !fields(disk, ["drive_id", "path_on_host"]) || (string_field(disk, "drive_id") ?? "") != "rootfs" { return bad(INVALID) }
-            args.push(path_field(disk, "path_on_host") ?? return bad(INVALID))
+            id = string_field(disk, "drive_id") ?? return bad(INVALID)
+            if !fields(disk, ["drive_id", "path_on_host"]) || !valid_id(id) { return bad(INVALID) }
+            path = path_field(disk, "path_on_host") ?? return bad(INVALID)
+            args.push(path.clone())
         }
     }
     if has(backend, "diff_paths") {
@@ -217,16 +241,32 @@ priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervis
     }
     let track = doc.get("track_dirty_pages") ?? std.json.Value.Bool { value: false }
     let .Bool { value } = track else { return bad(INVALID) }
-    let tracking = value
+    let saved = value
+    let legacy = doc.get("enable_diff_snapshots") ?? std.json.Value.Bool { value: false }
+    let .Bool { value } = legacy else { return bad(INVALID) }
+    let tracking = saved || value
+    let realtime = doc.get("clock_realtime") ?? std.json.Value.Bool { value: false }
+    let .Bool { value } = realtime else { return bad(INVALID) }
+    let advance = value
+    let huge = if has(doc, "huge_pages") { string_field(doc, "huge_pages") ?? return bad(INVALID) } else { "Snapshot" }
+    if huge != "Snapshot" && huge != "None" && huge != "Transparent" { return bad(INVALID) }
     let resume = doc.get("resume_vm") ?? std.json.Value.Bool { value: false }
     let .Bool { value } = resume else { return bad(INVALID) }
     let profile = if has(backend, "prefetch_path") {
         path_field(backend, "prefetch_path") ?? return bad(INVALID)
     } else { "" }
     let previous = vm.dirty
+    let previous_huge = vm.huge.clone()
+    if huge != "Snapshot" { vm.huge = huge }
     vm.dirty = tracking
-    let reply = launch_vm(mut vm, args, !value, profile)
-    if reply.status != 204 { vm.dirty = previous }
+    let reply = launch_vm(mut vm, args, !value, advance, profile)
+    if reply.status != 204 {
+        vm.dirty = previous
+        vm.huge = previous_huge
+    } else {
+        vm.disk = path
+        vm.drive_id = id
+    }
     reply
 }
 
@@ -242,17 +282,51 @@ priv fn job_status(path: str) -> Reply needs { Kvm } {
 priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply needs { Supervisor, Kvm } {
     let pre = vm.phase == "Not started"
     if method == "GET" {
-        if route == "/" { return ok("{\"app_name\":\"Bloodboxer\",\"state\":\"${vm.phase}\"}") }
+        if body.len != 0 { return bad("GET request cannot have a body.") }
+        if route == "/" { return ok("{\"id\":\"${vm.id}\",\"app_name\":\"Bloodboxer\",\"vmm_version\":\"0.0.0-dev\",\"state\":\"${vm.phase}\"}") }
+        if route == "/version" { return ok("{\"firecracker_version\":\"$API_TARGET\"}") }
+        if route == "/vm/config" { return ok(export_config(vm)) }
         if route == "/snapshot/status" { return job_status(vm.job) }
-        if route == "/machine-config" {
-            return ok("{\"vcpu_count\":${vm.cpus},\"mem_size_mib\":${vm.memory},\"huge_pages\":\"${vm.huge}\",\"smt\":false,\"track_dirty_pages\":${vm.dirty},\"pcie_hotplug_ports\":0}")
+        if route == "/machine-config" { return ok(machine_json(vm)) }
+        if !pre {
+            if route == "/hotplug/memory" && vm.hot != 0 { return live_hotplug(mut vm, 65535) }
+            if route == "/mmds" { return bad(NO_METADATA) }
+            if route == "/balloon" || route == "/balloon/statistics" || route == "/hotplug/memory" {
+                return bad("Internal VMM error: Failed perform action on device: Device not found")
+            }
+            if route == "/balloon/hinting/status" { return bad("Balloon update error: Failed perform action on device: Device not found") }
+            if route == "/enclave" { return bad("Internal VMM error: Operation not supported on Kvm VMs.") }
         }
-        if route == "/mmds" { return ok(vm.metadata) }
-        if route == "/hotplug/memory" && pre { return bad(PREBOOT) }
-        return bad("Unsupported endpoint")
+        if route == "/mmds" { return ok(if vm.metadata == "" { "{}" } else { vm.metadata.clone() }) }
+        if route == "/balloon" { return bad("Balloon config error: No balloon device found.") }
+        if route == "/enclave" { return bad("Enclave config error: No enclave has been configured") }
+        if pre && (route == "/hotplug/memory" || route == "/balloon/statistics" || route == "/balloon/hinting/status") { return bad(PREBOOT) }
+        return invalid_route(method, route)
     }
+    if method == "DELETE" && pre && (std.text.starts_with(route, "/drives/") || std.text.starts_with(route, "/network-interfaces/") || std.text.starts_with(route, "/pmem/") || std.text.starts_with(route, "/device-passthrough/")) { return bad(PREBOOT) }
+    if method != "PUT" && method != "PATCH" { return invalid_route(method, route) }
+    if body.len == 0 { return bad("Empty $method request.") }
     let doc = std.json.decode_value_bytes(body, 32) ?? return bad("Invalid JSON body")
+    if !pre && route == "/mmds" { return bad(NO_METADATA) }
+    if route == "/mmds" { return write_metadata(mut vm, doc, method == "PATCH") }
     if !(doc is .Object { .. }) { return bad(INVALID) }
+    if route == "/machine-config" {
+        if !pre { return bad(POSTBOOT) }
+        return update_machine(mut vm, doc, method == "PATCH")
+    }
+    if pre && method == "PATCH" && (route == "/balloon" || route == "/balloon/statistics" || route == "/hotplug/memory"
+        || std.text.starts_with(route, "/drives/") || std.text.starts_with(route, "/network-interfaces/") || std.text.starts_with(route, "/pmem/")) { return bad(PREBOOT) }
+    if method == "PATCH" && route == "/hotplug/memory" {
+        if vm.hot == 0 { return bad("Internal VMM error: Failed perform action on device: Device not found") }
+        if !fields(doc, ["requested_size_mib"]) { return bad(INVALID) }
+        let raw = std.json.encode(doc.get("requested_size_mib") ?? return bad(INVALID))
+        let target = if raw == "0" { 0u64 } else { positive_decimal(raw) ?? return bad(INVALID) }
+        if target > vm.hot || target % 2 != 0 { return bad(INVALID) }
+        return live_hotplug(mut vm, target)
+    }
+    if method == "PATCH" && std.text.starts_with(route, "/drives/") {
+        return refresh_drive(mut vm, route, doc)
+    }
     if method == "PATCH" && route == "/vm" {
         if pre { return bad(PREBOOT) }
         if !fields(doc, ["state"]) { return bad(INVALID) }
@@ -264,14 +338,13 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         vm.phase = if pause { "Paused" } else { "Running" }
         return done()
     }
-    if method != "PUT" { return bad(INVALID) }
-    if route == "/mmds" {
-        vm.metadata = std.json.encode(doc)
-        return done()
-    }
+    if method != "PUT" { return invalid_route(method, route) }
     if route == "/snapshot/status" {
         if !fields(doc, ["directory"]) { return bad(INVALID) }
         return job_status(path_field(doc, "directory") ?? return bad(INVALID))
+    }
+    if vm.hot != 0 && std.text.starts_with(route, "/snapshot/") {
+        return bad("Snapshots of memory hotplug devices are not supported.")
     }
     if route == "/snapshot/async" {
         if vm.phase != "Paused" || !fields(doc, ["directory", "snapshot_type"]) { return bad(INVALID) }
@@ -292,6 +365,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         return done()
     }
     if route == "/snapshot/create" {
+        if pre { return bad(PREBOOT) }
         if vm.phase != "Paused" { return bad("Pause the VM before taking a snapshot") }
         if !fields(doc, ["snapshot_type", "snapshot_path", "mem_file_path", "memory_mode"]) { return bad(INVALID) }
         let kind = if has(doc, "snapshot_type") { string_field(doc, "snapshot_type") ?? return bad(INVALID) } else { "Full" }
@@ -305,8 +379,20 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         if rc < 0 { return bad("Snapshot failed ($rc)") }
         return done()
     }
-    if !pre { return bad("Unsupported endpoint or state") }
+    if !pre { return bad(POSTBOOT) }
     if route == "/snapshot/load" { return load_vm(mut vm, doc) }
+    if route == "/boot-source" {
+        for key in ["kernel_image_path", "initrd_path"] {
+            if !present(doc, key) { continue }
+            let path = path_field(doc, key) ?? return bad(INVALID)
+            let bytes = 0u64
+            let fd = Kvm.image_open(path, mut bytes)
+            if fd == -2 && key == "kernel_image_path" { return bad("Boot source error: The kernel file cannot be opened: No such file or directory (os error 2)") }
+            if fd == -2 { return bad("Boot source error: The initrd file cannot be opened due to invalid path or invalid permissions. No such file or directory (os error 2)") }
+            if fd < 0 { return bad("Boot source error: Cannot open $key ($fd)") }
+            Kvm.close(fd)
+        }
+    }
     if route == "/actions" {
         if !fields(doc, ["action_type"]) || (string_field(doc, "action_type") ?? "") != "InstanceStart" { return bad(PREBOOT) }
         return start_vm(mut vm)
@@ -316,10 +402,19 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
 
 priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
     let doc = std.json.decode_value_bytes(src, 32) ?? return false
-    if !fields(doc, ["machine-config", "boot-source", "vsock", "drives", "network-interfaces"]) { return false }
-    for key in ["machine-config", "boot-source", "vsock"] {
-        if has(doc, key) && !configure(mut vm, "/$key", doc.get(key) ?? return false) { return false }
+    if !fields(doc, ["machine-config", "boot-source", "vsock", "drives", "network-interfaces", "balloon", "cpu-config",
+        "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "pmem", "device-passthrough"]) { return false }
+    // GET /vm/config includes null and empty placeholders for absent devices.
+    for key in ["balloon", "cpu-config", "logger", "metrics", "mmds-config", "entropy"] {
+        if present(doc, key) { return false }
     }
+    for key in ["pmem", "device-passthrough"] {
+        if has(doc, key) && std.json.encode(doc.get(key) ?? return false) != "[]" { return false }
+    }
+    for key in ["machine-config", "boot-source", "vsock"] {
+        if present(doc, key) && !configure(mut vm, "/$key", doc.get(key) ?? return false) { return false }
+    }
+    if present(doc, "memory-hotplug") && !configure_hotplug(mut vm, doc.get("memory-hotplug") ?? return false) { return false }
     for key in ["drives", "network-interfaces"] {
         if has(doc, key) {
             let .List { items } = doc.get(key) ?? return false else { return false }
@@ -409,7 +504,8 @@ priv fn transaction(mut vm: ApiState, mut buf: [u8]) -> Reply needs { Supervisor
                     if count <= 0 { return bad("Incomplete body") }
                     used += count.to_u64()
                 }
-                return dispatch(mut vm, head.method, head.route, buf[offset..end])
+                let route = if head.route == "/" { "/" } else { std.text.strip_suffix(head.route, "/") ?? head.route.clone() }
+                return dispatch(mut vm, head.method, route, buf[offset..end])
             }
             pos += 1
         }
@@ -417,12 +513,12 @@ priv fn transaction(mut vm: ApiState, mut buf: [u8]) -> Reply needs { Supervisor
     bad("Headers too large")
 }
 
-priv fn serve(path: str, config: str) -> u8 needs { Kvm, Supervisor, std.sys.Stdio } {
+priv fn serve(path: str, config: str, id: str) -> u8 needs { Kvm, Supervisor, std.sys.Stdio } {
     let rc = Supervisor.listen(path)
     defer Supervisor.cleanup()
     defer Supervisor.stop_child()
     if rc < 0 { return error("listen on API socket", rc) }
-    let vm = ApiState {}
+    let vm = ApiState { id: id.clone() }
     let buf = Vec.filled<u8>(MAX_HEAD + MAX_BODY, 0)
     if config != "" {
         let bytes: u64 = 0
@@ -438,7 +534,7 @@ priv fn serve(path: str, config: str) -> u8 needs { Kvm, Supervisor, std.sys.Std
         if ready < 0 { return error("accept API client", ready) }
         if ready == 0 { return status.to_u8() }
         let reply = transaction(mut vm, mut buf)
-        let code = if reply.status == 200 { "200 OK" } else if reply.status == 202 { "202 Accepted" } else if reply.status == 204 { "204 No Content" } else { "400 Bad Request" }
+        let code = if reply.status == 200 { "200 OK" } else if reply.status == 202 { "202 Accepted" } else if reply.status == 204 { "204 No Content" } else if reply.status == 413 { "413 Payload Too Large" } else { "400 Bad Request" }
         respond("HTTP/1.1 $code\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${reply.body.len}\r\n\r\n${reply.body}")
         if vm.lost { return error("lost guest control", -32) }
     }

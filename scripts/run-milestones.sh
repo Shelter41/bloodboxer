@@ -20,6 +20,7 @@ unset BLOODBOXER_TAP BLOODBOXER_THP
 ./scripts/check-reference.py "$fc"
 ./scripts/check-reference.py ./bloodboxer
 ./scripts/test-api.py ./bloodboxer
+./scripts/test-live-api.py --disk --firecracker "$fc" > "$out/live-api.json"
 ./scripts/test-net.sh
 KERNEL=build/vmlinux-mini ./scripts/test-net.sh
 TEST_API=1 KERNEL=build/vmlinux-mini ./scripts/test-net.sh

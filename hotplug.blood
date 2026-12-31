@@ -1,0 +1,166 @@
+namespace bloodboxer
+
+// The largest boot layout ends at 17 GiB. Keep a stable guest address
+// inside the 39 physical bits advertised by portable CPU profiles.
+priv const MEM_BASE: u64 = 32768 * MIB
+priv const MEM_SLOT: u64 = 128 * MIB
+priv const MEM_BLOCK: u64 = 2 * MIB
+
+priv fn valid_hotplug(boot_mib: u64, total_mib: u64) -> bool {
+    boot_mib <= 16384 && total_mib > 0 && total_mib <= 16384 - boot_mib && total_mib % 128 == 0
+}
+
+priv fn hot_range(addr: u64, len: u64, size: u64) -> bool {
+    addr >= MEM_BASE && addr - MEM_BASE < size && len <= size - (addr - MEM_BASE)
+}
+
+priv struct MemDevice {
+    bus: Transport, host: u64, total: u64,
+    inaccessible: bool = false,
+    usable: u64 = 0, target: u64 = 0, plugged: u64 = 0, generation: u32 = 0,
+    // One word for each 128 MiB slot. Each bit covers a 2 MiB block.
+    bits: [u64; 128] = [0; 128],
+}
+
+priv fn memory_device(ram: Ram) -> MemDevice {
+    let bus = transport(1, 2, ram.bytes) // VIRTIO_MEM_F_UNPLUGGED_INACCESSIBLE
+    bus.hot = ram.hot
+    MemDevice { bus, host: ram.base + ram.bytes, total: ram.hot }
+}
+
+priv fn mem_config(d: MemDevice, reg: u64) -> u32 {
+    if reg == 8 { return 24 } // VIRTIO_ID_MEM
+    if reg == 0xfc { return d.generation }
+    if reg < 0x100 { return read_mmio(d.bus, reg) }
+    let field: u64 = match reg & 0xfffffffffffffff8 {
+        0x100 => MEM_BLOCK,
+        0x110 => MEM_BASE,
+        0x118 => d.total,
+        0x120 => d.usable,
+        0x128 => d.plugged,
+        0x130 => d.target,
+        _ => 0,
+    }
+    if (reg & 4) == 0 { (field & 0xffffffff).to_u32() } else { (field >> 32).to_u32() }
+}
+
+priv fn mem_target(mut d: MemDevice, bytes: u64) -> bool {
+    if (d.bus.status & 4) == 0 || bytes > d.total || bytes % MEM_BLOCK != 0 { return false }
+    d.target = bytes
+    if bytes > d.usable { d.usable = ((bytes + MEM_SLOT - 1) / MEM_SLOT) * MEM_SLOT }
+    d.bus.changed = true
+    d.generation = d.generation.wrapping_add(1)
+    true
+}
+
+// M followed by the target in MiB, or 0xffff for a read. The guest
+// driver owns progress. The supervisor never estimates it from the target.
+priv fn memory_control(mut d: MemDevice, vm: i32, msg: [u8]) -> i32 needs { Kvm } {
+    if d.total == 0 || msg.len != 3 || msg[0] != 'M' { return -22 }
+    let mib = std.bytes.load_u16_le(msg, 1)
+    if mib != 65535 {
+        let asserted = d.bus.irq || d.bus.changed
+        if !mem_target(mut d, mib.to_u64() * MIB) { return -22 }
+        if !asserted && Kvm.irq(vm, MEM_IRQ, 1) < 0 { return -5 }
+    }
+    (d.plugged / MIB).to_i32()
+}
+
+// Keep mapping policy and the block bitmap in Blood. Linux enforces
+// protection even if a different CPU tries to touch a hole in a slot.
+priv service MemAccess {
+    fn change(address: u64, bytes: u64, enable: bool) -> bool
+}
+
+priv layer MemAccess.Live: MemAccess needs { Kvm } {
+    fn change(address: u64, bytes: u64, enable: bool) -> bool {
+        Kvm.protect(address, bytes, if enable { 1 } else { 0 }) == 0
+    }
+}
+
+// Virtio response and range state. A protection failure stops the device
+// because some pages may already be inaccessible after a failed discard.
+priv fn mem_request(mut d: MemDevice, op: u16, addr: u64, blocks: u64, mut state: u16) -> i32 needs { MemAccess } {
+    if op == 2 {
+        if d.plugged != 0 && !MemAccess.change(d.host, d.total, false) { return -5 }
+        d.bits = [0; 128]
+        d.plugged = 0
+        d.usable = ((d.target + MEM_SLOT - 1) / MEM_SLOT) * MEM_SLOT
+        d.generation = d.generation.wrapping_add(1)
+        return 0
+    }
+    if op > 3 || blocks == 0 || blocks > 8192 || addr % MEM_BLOCK != 0
+        || !hot_range(addr, blocks * MEM_BLOCK, d.usable) { return 3 }
+    let first = (addr - MEM_BASE) / MEM_BLOCK
+    let present: u64 = 0
+    for i in first..(first + blocks) {
+        if (d.bits[i / 64] & (1u64 << (i % 64))) != 0 { present += 1 }
+    }
+    if op == 3 {
+        state = if present == blocks { 0 } else if present == 0 { 1 } else { 2 }
+        return 0
+    }
+    let bytes = blocks * MEM_BLOCK
+    if op == 0 && d.plugged + bytes > d.target { return 1 }
+    if (op == 0 && present != 0) || (op == 1 && present != blocks) { return 3 }
+    if !MemAccess.change(d.host + (addr - MEM_BASE), bytes, op == 0) { return -5 }
+    for i in first..(first + blocks) {
+        d.bits[i / 64] = d.bits[i / 64] ^ (1u64 << (i % 64))
+    }
+    d.plugged = if op == 0 { d.plugged + bytes } else { d.plugged - bytes }
+    d.generation = d.generation.wrapping_add(1)
+    0
+}
+
+priv fn service_memory(mut d: MemDevice) -> bool needs { GuestMemory, MemAccess } {
+    if (d.bus.status & 4) == 0 { return false }
+    let q = d.bus.rings[0]
+    for _ in 0..q.count.to_u64() {
+        let item = head(q)
+        if item is .Empty { break }
+        let .Next(index) = item else { return false }
+        let req = descriptor(q, index) ?? return false
+        if req.flags != 1 || req.length != 24 { return false }
+        let reply = descriptor(q, req.next) ?? return false
+        if reply.flags != 2 || reply.length < 10 { return false }
+        let raw: [u8; 24] = [0; 24]
+        if !GuestMemory.read(req.addr, mut raw) { return false }
+        let state: u16 = 0
+        let rc = mem_request(mut d, std.bytes.load_u16_le(raw, 0), std.bytes.load_u64_le(raw, 8),
+            std.bytes.load_u16_le(raw, 16).to_u64(), mut state)
+        if rc < 0 { return false }
+        let answer: [u8; 10] = [0; 10]
+        std.bytes.store_u16_le_slice(mut answer, 0, rc.to_u16())
+        std.bytes.store_u16_le_slice(mut answer, 8, state)
+        if !GuestMemory.write(reply.addr, answer) || !complete(mut q, index, 10) { return false }
+        d.bus.irq = true
+    }
+    d.bus.rings[0] = q
+    true
+}
+
+// Drivers without UNPLUGGED_INACCESSIBLE may read unplugged memory.
+// Do not activate them against a protected host mapping.
+priv fn memory_write(mut d: MemDevice, reg: u64, value: u32) -> bool {
+    if reg == 0x70 && (value & 8) != 0 && !d.inaccessible { return false }
+    if !write_mmio(mut d.bus, reg, value) { return false }
+    if reg == 0x20 && d.bus.driver_sel == 0 { d.inaccessible = (value & 2) != 0 }
+    if reg == 0x70 && value == 0 { d.inaccessible = false }
+    true
+}
+
+priv fn memory_exit(mut d: MemDevice, vm: i32, area: u64, io: Mmio) -> bool needs { Kvm, GuestMemory } {
+    if !io.write {
+        Kvm.mmio_reply(area, mem_config(d, io.reg))
+        return true
+    }
+    let asserted = d.bus.irq || d.bus.changed
+    if !memory_write(mut d, io.reg, io.value) { return false }
+    if io.reg == 0x50 {
+        provide { MemAccess.Live } {
+            if !service_memory(mut d) { return false }
+        }
+    }
+    let active = d.bus.irq || d.bus.changed
+    asserted == active || Kvm.irq(vm, MEM_IRQ, if active { 1 } else { 0 }) >= 0
+}
