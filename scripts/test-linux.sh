@@ -38,7 +38,7 @@ if [ "$mode" = --prepare ]; then
     run_guest bloodboxer-tests:local cp /src/build/bloodboxer /work/bloodboxer
     cp "$tmp/bloodboxer" "$tmp/init.cpio" "$dest/"
     cp "build/$kernel" "$dest/vmlinux"
-    cp scripts/benchmark-boot.py scripts/test-api.py "$dest/scripts/"
+    cp scripts/detect_cpu.py scripts/benchmark-boot.py scripts/test-api.py "$dest/scripts/"
     cp tests/reference-boot.json tests/cmdline tests/quiet-cmdline tests/minimal-cmdline tests/initcalls-cmdline "$dest/tests/"
     echo "Prepared $dest"
     exit 0

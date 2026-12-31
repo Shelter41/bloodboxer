@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 import time
 
+from detect_cpu import vendor
+
 ROOT = Path(__file__).resolve().parents[1]
 fixture = runpy.run_path(str(ROOT / "scripts/test-snapshot.py"))
 api, check, elapsed, read, supervisor = (
@@ -173,7 +175,7 @@ def main():
         names = names[1:] + names[:1]
     medians = {k: {field: statistics.median(r[field] for r in rows)
                    for field in rows[0] if field.endswith("_ms")} for k, rows in samples.items()}
-    print(json.dumps(dict(host_kernel=platform.release(), cpu_profile=os.getenv("BLOODBOXER_CPU", "host"),
+    print(json.dumps(dict(host_kernel=platform.release(), cpu_vendor=vendor(), cpu_profile=os.getenv("BLOODBOXER_CPU", "host"),
           vcpus=args.vcpus, hold_ms=args.hold_ms, worker_nice=10 if args.background_load else 0,
           settle_ms=args.settle_ms, memory_mib=args.memory_mib, cmdline=boot["boot_args"],
           sha256={k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in files.items()},

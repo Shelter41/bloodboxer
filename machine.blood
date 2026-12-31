@@ -11,6 +11,27 @@ priv fn machine_profile(name: str, vsock: bool) -> Option<Machine> {
     .None
 }
 
+@derive(Copy)
+priv enum CpuVendor { Intel, Amd, Unknown }
+
+// CPUID.0 reports the vendor in EBX, EDX, ECX order.
+priv fn cpu_vendor(ids: [u8]) -> CpuVendor {
+    if ids.len < 8 { return .Unknown }
+    let n = std.bytes.load_u32_le(ids, 0).to_u64()
+    if n > (ids.len - 8) / 40 { return .Unknown }
+    for i in 0..n {
+        let at = 8 + 40 * i
+        if std.bytes.load_u32_le(ids, at) != 0 { continue }
+        let b = std.bytes.load_u32_le(ids, at + 16)
+        let d = std.bytes.load_u32_le(ids, at + 24)
+        let c = std.bytes.load_u32_le(ids, at + 20)
+        if b == 0x756e6547 && d == 0x49656e69 && c == 0x6c65746e { return .Intel }
+        if b == 0x68747541 && d == 0x69746e65 && c == 0x444d4163 { return .Amd }
+        return .Unknown
+    }
+    .Unknown
+}
+
 // Linux x86 KVM CPUID2 has an 8-byte header and 40-byte entries.
 // kvm_linux.c checks these offsets against the build host's UAPI.
 
@@ -18,21 +39,14 @@ priv fn apply_cpu_policy(mut ids: [u8], mask: bool) -> Option<u32> {
     if ids.len < 8 { return .None }
     let count = std.bytes.load_u32_le(ids, 0).to_u64()
     if count == 0 || count > (ids.len - 8) / 40 { return .None }
-    let intel = false
     let model: u32 = 0
     for i in 0..count {
         let at = 8 + i * 40
         let leaf = std.bytes.load_u32_le(ids, at)
-        if leaf == 0 {
-            // Vendor name is EBX, EDX, ECX. AMD uses different PMU leaves.
-            intel = std.bytes.load_u32_le(ids, at + 16) == 0x756e6547
-                && std.bytes.load_u32_le(ids, at + 24) == 0x49656e69
-                && std.bytes.load_u32_le(ids, at + 20) == 0x6c65746e
-        }
         if leaf == 1 { model = std.bytes.load_u32_le(ids, at + 12) }
     }
     if mask {
-        if !intel { return .None }
+        if !(cpu_vendor(ids) is .Intel) { return .None }
         for i in 0..count {
             let at = 8 + i * 40
             if std.bytes.load_u32_le(ids, at) == 10 {

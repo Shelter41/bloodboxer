@@ -1,5 +1,5 @@
 #!/bin/sh
-# Intel KVM host, prepared fixture. The snapshot comparison keeps paused guests.
+# x86-64 KVM host, prepared fixture. The snapshot comparison keeps paused guests.
 set -eu
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || [ "$1" = --help ]; then
     echo "Usage: $0 FIRECRACKER OUTPUT_DIRECTORY [PREVIOUS_BLOODBOXER]"
@@ -12,7 +12,8 @@ out=$(realpath "$2")
 previous=
 if [ "$#" = 3 ]; then previous=$(realpath "$3"); fi
 cd "$(dirname "$0")/.."
-export BLOODBOXER_CPU=intel-no-pmu BLOOD_THREADS=2
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU BLOOD_THREADS=2
 unset BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE
 kernel=build/vmlinux-mini
 for mib in 256 1024 2048 4096 8192 16384; do

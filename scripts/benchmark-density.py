@@ -14,6 +14,8 @@ import sys
 import tempfile
 import time
 
+from detect_cpu import benchmark_profile
+
 ROOT = Path(__file__).resolve().parents[1]
 commands = runpy.run_path(str(ROOT / "scripts/benchmark-commands.py"))
 read, request = commands["read_until"], commands["request"]
@@ -49,7 +51,7 @@ def guest(binary, mode, parent, maximum, quota, online, affinity=None):
         for key in list(env):
             if key.startswith("BLOODBOXER_"):
                 del env[key]
-        env.update(BLOODBOXER_CPU="intel-no-pmu", BLOODBOXER_VCPUS=str(maximum), BLOOD_THREADS="2")
+        env.update(BLOODBOXER_CPU=benchmark_profile(), BLOODBOXER_VCPUS=str(maximum), BLOOD_THREADS="2")
         if mode.startswith("firecracker"):
             if mode == "firecracker-matched" and online < maximum:
                 cmd = f"maxcpus={online} " + cmd

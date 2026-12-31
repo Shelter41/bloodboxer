@@ -52,7 +52,8 @@ should run independently against the same test fixtures.
 - [x] Exercise Linux ABI calls with a simulated device and negative cases.
 - [x] Record eight normalized pre-boot API responses on fresh reference processes.
 - [x] Run the real-mode and Linux guests on Intel KVM.
-- [ ] Repeat on AMD and verify interruption and teardown with resource accounting.
+- [x] Run the real-mode and Linux guests on [AMD KVM](docs/amd-kvm.md).
+- [ ] Verify interruption and teardown with resource accounting.
 - [x] Compare [process-to-userspace timings](benchmarks/intel-boot.json) for
   Bloodboxer and Firecracker on one host with identical guest inputs.
 - [x] Measure warm command latency with a fixed test guest, including serial
@@ -73,6 +74,9 @@ should run independently against the same test fixtures.
    now [batches exits](benchmarks/intel-scheduling/README.md). Trace the
    guest scheduler between the UART read and reply on slow restores.
    Verify clock synchronization under repeated restore, interruption and halt.
+   [AMD Zen topology](docs/development.md#multiple-vcpus) is implemented in
+   Blood. [Native AMD validation](docs/amd-kvm.md) passed for 1–8 vCPUs on
+   both VMMs, including same-host restore. Cross-vendor migration remains open.
 3. Virtio-block boots writable ext4 images and LVM thin snapshots on Intel KVM.
    Online growth, persistence and offline filesystem checks passed. The simulator
    verifies error reporting for failed flushes and out-of-range writes.

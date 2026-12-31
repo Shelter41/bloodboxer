@@ -1,8 +1,14 @@
 #!/bin/sh
 # Extra coverage for non-power-of-two CPU counts and the version 1 boundary.
 set -eu
+out=
+if [ "${1:-}" = --record ] && [ "$#" -ge 3 ]; then
+    mkdir -p "$2"
+    out=$(realpath "$2")
+    shift 2
+fi
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ "$1" = --help ]; then
-    echo "Usage: $0 FIRECRACKER [PREVIOUS_BLOODBOXER]"
+    echo "Usage: $0 [--record DIRECTORY] FIRECRACKER [PREVIOUS_BLOODBOXER]"
     if [ "${1:-}" = --help ]; then exit 0; fi
     exit 2
 fi
@@ -10,12 +16,19 @@ fc=$(realpath "$1")
 previous=
 if [ "$#" = 2 ]; then previous=$(realpath "$2"); fi
 cd "$(dirname "$0")/.."
-export BLOODBOXER_CPU=intel-no-pmu
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU BLOOD_THREADS=2
 unset BLOODBOXER_ONLINE_VCPUS BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE BLOODBOXER_VCPUS
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for count in 3 5 6 7; do
-    ./scripts/benchmark-smp.py --firecracker "$fc" --vcpus "$count" --runs 1 > "$tmp/load.json"
+set -- --runs 1
+if [ -n "$out" ]; then
+    set -- --runs 3
+    if [ -n "$previous" ]; then set -- "$@" --baseline "$previous"; fi
+fi
+for count in 1 2 3 4 5 6 7 8; do
+    ./scripts/benchmark-smp.py --firecracker "$fc" --vcpus "$count" "$@" > "$tmp/load.json"
+    if [ -n "$out" ]; then cp "$tmp/load.json" "$out/load-$count.json"; fi
     echo "Verified progress before and after restore with $count vCPUs"
 done
 BLOODBOXER_VCPUS=8 timeout 15 ./bloodboxer linux vmlinux init.cpio "$(cat tests/smp-cmdline)" > "$tmp/boot"

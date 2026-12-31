@@ -11,7 +11,8 @@ mkdir -p "$2"
 out=$(realpath "$2")
 if [ "$#" = 3 ]; then set -- --baseline "$(realpath "$3")"; else set --; fi
 cd "$(dirname "$0")/.."
-export BLOODBOXER_CPU=intel-no-pmu
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU
 unset BLOODBOXER_TAP BLOODBOXER_THP
 for gap in 0 5; do
     ./scripts/benchmark-commands.py --firecracker "$fc" "$@" --kernel build/vmlinux-mini \

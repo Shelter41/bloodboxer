@@ -18,7 +18,8 @@ test -x "$fc" && test -x ./bloodboxer && test -f "$kernel" || {
     echo "Expected a prepared fixture, Firecracker and the mini kernel" >&2
     exit 1
 }
-export BLOODBOXER_CPU=intel-no-pmu
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU
 unset BLOODBOXER_TAP BLOODBOXER_THP
 set --
 if [ -n "$previous" ]; then

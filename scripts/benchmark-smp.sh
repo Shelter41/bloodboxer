@@ -10,7 +10,8 @@ fc=$(realpath "$1")
 mkdir -p "$2"
 out=$(realpath "$2")
 cd "$(dirname "$0")/.."
-export BLOODBOXER_CPU=intel-no-pmu BLOOD_THREADS=2
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU BLOOD_THREADS=2
 unset BLOODBOXER_ONLINE_VCPUS BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE
 for n in 1 2 4 8; do
     echo "Testing $n vCPUs"

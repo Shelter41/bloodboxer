@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Exercise live guest CPU changes and paused restore on an isolated Intel KVM host."""
+"""Exercise live guest CPU changes and paused restore on an isolated x86-64 KVM host."""
 import argparse
 import os
 from pathlib import Path
 import runpy
 import tempfile
+
+from detect_cpu import benchmark_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 load = runpy.run_path(str(ROOT / "scripts/benchmark-density.py"))
@@ -72,7 +74,7 @@ def main():
     for key in list(os.environ):
         if key.startswith("BLOODBOXER_"):
             del os.environ[key]
-    os.environ.update(BLOODBOXER_CPU="intel-no-pmu", BLOOD_THREADS="2")
+    os.environ.update(BLOODBOXER_CPU=benchmark_profile(), BLOOD_THREADS="2")
     bb = args.binary.resolve(strict=True)
     load["verify"](bb, args.parent.resolve(strict=True))
     verify_quota(bb, args.parent.resolve(strict=True))

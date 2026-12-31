@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run on a dedicated Intel KVM host, keeping timed runs sequential.
+# Run on a dedicated x86-64 KVM host, keeping timed runs sequential.
 set -eu
 if [ "$#" != 2 ] || [ "$1" = --help ]; then
     echo "Usage: $0 FIRECRACKER OUTPUT_DIRECTORY"
@@ -14,7 +14,8 @@ test -x "$fc" && test -x ./bloodboxer && test -f build/vmlinux-mini || {
     echo "Expected a prepared fixture, Firecracker and the mini kernel" >&2
     exit 1
 }
-export BLOODBOXER_CPU=intel-no-pmu
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU
 unset BLOODBOXER_TAP BLOODBOXER_THP
 ./scripts/check-reference.py "$fc"
 ./scripts/check-reference.py ./bloodboxer

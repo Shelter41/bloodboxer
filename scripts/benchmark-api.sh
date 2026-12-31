@@ -14,7 +14,8 @@ test -x "$fc" && test -x ./bloodboxer && test -f build/vmlinux-mini && test -x .
     echo "Expected Firecracker, a prepared milestone fixture and the minimal kernel" >&2
     exit 1
 }
-export BLOODBOXER_CPU=intel-no-pmu
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU
 unset BLOODBOXER_THP BLOODBOXER_TAP
 ./scripts/test-snapshot.py --kernel build/vmlinux-mini --runs 30 \
     --baseline-api ./python-baseline.py > "$out/paired.json"

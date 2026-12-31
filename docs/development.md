@@ -48,6 +48,36 @@ protocol. KVM starts secondary processors when Linux sends INIT and SIPI.
 The [launcher](../main.blood) nests linear vCPU and run-page owners to
 unwind partial setup in reverse order.
 
+For AMD family 17h and later, Blood sets TOPOEXT in `0x80000001`,
+the core count and APIC ID width in `0x80000008`, cache sharing counts
+in `0x8000001d` (private L1/L2, shared L3), and the APIC, core and node
+IDs in `0x8000001e`.
+It preserves KVM's address widths and clears host-specific levels in
+`0x80000026`. [Linux KVM](https://github.com/torvalds/linux/blob/master/arch/x86/kvm/cpuid.c)
+returns a blank processor topology leaf. Blood fills it from the guest
+configuration and uses the cache entries supplied by KVM. Compare
+[Firecracker's AMD implementation](https://github.com/firecracker-microvm/firecracker/blob/v1.19.0/src/vmm/src/cpu_config/x86_64/cpuid/amd/normalize.rs),
+which reads cache topology from the physical CPU. Older AMD families
+use different compute unit fields. Single-vCPU CPUID is unchanged.
+
+Run `./scripts/prepare-milestones.sh` to build the fixture. From the
+fixture directory on an isolated Intel or AMD KVM host, run
+`./scripts/test-smp.sh --record results /path/to/firecracker`.
+The [native tests](../benchmarks/intel-topology/README.md) check
+all eight counts, worker progress and same-host restore. They select
+`intel-no-pmu` on Intel and `host` on AMD.
+
+For an additional Intel-only check, run `./scripts/prepare-amd-fixture.sh`
+after preparing the fixture, then `./scripts/test-amd-topology.py` from
+the fixture directory on the test host. The [test binary](../tests/amd-fixture.c)
+supplies synthetic AMD CPUID data to the production Blood code. Linux
+reported one package and 2–8 active CPUs. Each pinned worker checked its
+core ID and made progress across pause and resume. This test cannot
+validate AMD execution or snapshot restore. Intel KVM rejected the write
+to Intel MSR `0x345` when restoring the synthetic model. On
+[native AMD KVM](amd-kvm.md), same-host restore passed at every CPU count
+using the production binary and the host CPU profile.
+
 [CPU budget selection](../cpu_budget.blood) runs before the initial
 Linux boot. C supplies the affinity count and bounded reads of kernel
 text files. Blood resolves the cgroup path, folds visible parent quotas
@@ -128,7 +158,7 @@ core count, APIC IDs and cache-sharing fields.
 
 The CPUID buffer is borrowed for each ioctl. C validates its capacity and
 asserts the Linux layout at compile time. Blood tests cover malformed
-counts, non-Intel rejection, mask boundaries and unchanged host entries.
+counts, Intel-only PMU masking, AMD topology and unchanged host entries.
 The remaining static handles assume one VM per process. Device dispatch remains serialized across all CPUs.
 
 The sparse writer can bypass the 64 KiB staging buffer only while the

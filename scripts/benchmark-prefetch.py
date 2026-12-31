@@ -15,6 +15,8 @@ import subprocess
 import tempfile
 import time
 
+from detect_cpu import benchmark_profile
+
 ROOT = Path(__file__).resolve().parents[1]
 fixture = runpy.run_path(str(ROOT / "scripts/benchmark-dirty.py"))
 api, read, request, check, supervisor, elapsed, save, transition = (
@@ -150,7 +152,7 @@ def main():
     if args.runs < 1 or not 256 <= args.memory_mib <= 16384:
         parser.error("runs must be positive, memory 256–16384 MiB")
     os.environ.pop("BLOODBOXER_ONLINE_VCPUS", None)
-    os.environ.update(BLOODBOXER_CPU="intel-no-pmu", BLOOD_THREADS="2")
+    os.environ.update(BLOODBOXER_CPU=benchmark_profile(), BLOOD_THREADS="2")
     with tempfile.TemporaryDirectory() as tmp:
         print(json.dumps(run(args, Path(tmp)), indent=2))
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rotate three binaries on one idle Intel host. Keep each workload separate.
+# Rotate three binaries on one idle x86-64 KVM host. Keep each workload separate.
 set -eu
 if [ "$#" -ne 3 ] || [ "$1" = --help ]; then
     echo "Usage: $0 FIRECRACKER PREVIOUS_SMP_BLOODBOXER OUTPUT_DIRECTORY"
@@ -11,7 +11,8 @@ previous=$(realpath "$2")
 mkdir -p "$3"
 out=$(realpath "$3")
 cd "$(dirname "$0")/.."
-export BLOODBOXER_CPU=intel-no-pmu BLOOD_THREADS=2
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU BLOOD_THREADS=2
 unset BLOODBOXER_ONLINE_VCPUS BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE BLOODBOXER_VCPUS
 for n in 4 8; do
     echo "Testing serial and disk-backed vsock on $n vCPUs"

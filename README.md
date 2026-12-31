@@ -17,7 +17,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 
 | Component | Current support |
 | --- | --- |
-| Machine | [1–8 vCPUs and 256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Multiple vCPUs require Intel KVM and an SMP guest with ACPI. |
+| Machine | [1–8 vCPUs and 256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Tested on Intel Core i7-7700 and [AMD Ryzen 7 3700X](docs/amd-kvm.md) with KVM. Multiple vCPUs require an SMP guest with ACPI. |
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
@@ -217,6 +217,7 @@ Configure the machine and boot source, then send `InstanceStart` to
 `PUT /actions`. Use `PATCH /vm` to pause or resume. The
 [snapshot integration test](scripts/test-snapshot.py) shows a complete
 save and restore sequence. Bloodboxer uses its own snapshot format.
+Use the same host and CPU profile for restore. Intel ↔ AMD migration is unsupported.
 For disk guests, copy the backing disk while paused and give each restored
 VM a private writable copy.
 

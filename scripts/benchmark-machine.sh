@@ -12,7 +12,8 @@ out=$(realpath "$2")
 previous=
 if [ "$#" = 3 ]; then previous=$(realpath "$3"); fi
 cd "$(dirname "$0")/.."
-export BLOODBOXER_CPU=intel-no-pmu BLOOD_THREADS=2
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU BLOOD_THREADS=2
 unset BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE
 kernel=build/vmlinux-mini
 set --

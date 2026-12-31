@@ -18,7 +18,8 @@ else
     set --
 fi
 cd "$(dirname "$0")/.."
-export BLOODBOXER_CPU=intel-no-pmu BLOOD_THREADS=2
+BLOODBOXER_CPU=$(./scripts/detect_cpu.py)
+export BLOODBOXER_CPU BLOOD_THREADS=2
 unset BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK
 compare() {
     ./scripts/benchmark-commands.py --kernel build/vmlinux-mini --disk --thp \

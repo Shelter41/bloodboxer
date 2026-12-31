@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 
+from detect_cpu import benchmark_profile
+
 ROOT = Path(__file__).resolve().parents[1]
 tools = runpy.run_path(str(ROOT / "scripts/benchmark-dirty.py"))
 api, read, request, check, supervisor, save, transition = (
@@ -223,7 +225,7 @@ def main():
     args = parser.parse_args()
     args.binary = args.binary.resolve(strict=True)
     os.environ.pop("BLOODBOXER_ONLINE_VCPUS", None)
-    os.environ.update(BLOODBOXER_CPU="intel-no-pmu", BLOOD_THREADS="2")
+    os.environ.update(BLOODBOXER_CPU=benchmark_profile(), BLOOD_THREADS="2")
     with tempfile.TemporaryDirectory() as tmp:
         run(args, Path(tmp))
 

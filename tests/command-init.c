@@ -140,12 +140,48 @@ static int resize_probe(char cmd) {
     return dprintf(1, "done\n");
 }
 
+static int amd_guest(void) {
+    unsigned a, b, c, d;
+    __cpuid(0, a, b, c, d);
+    return b == 0x68747541 && d == 0x69746e65 && c == 0x444d4163;
+}
+
+static int check_core(unsigned id, unsigned count) {
+    unsigned a, b, c, d;
+    if (!amd_guest()) {
+        __cpuid_count(11, 1, a, b, c, d);
+        return (b & 0xffff) == count && (c >> 8) == 2 && d == id;
+    }
+    // Both VMMs expose one node and one thread per core. The APIC
+    // address width may be wider than the minimum needed for this VM.
+    __cpuid(0x80000000, a, b, c, d);
+    if (a < 0x8000001e) return 0;
+    __cpuid(0x80000001, a, b, c, d);
+    if (!(c & (1u << 22))) return 0;
+    __cpuid(0x80000008, a, b, c, d);
+    if ((c & 255) + 1 != count || (1u << ((c >> 12) & 15)) < count) return 0;
+    __cpuid(0x8000001e, a, b, c, d);
+    return a == id && (b & 0xffff) == id && !(c & 0x7ff);
+}
+
 static int cpu_probe(char cmd) {
     cpu_set_t mask;
     if (sched_getaffinity(0, sizeof mask, &mask)) return -1;
     int n = CPU_COUNT(&mask);
     if (n < 1 || n > 8) return -1;
     if (cmd == 'O') return dprintf(1, "%d\n", n);
+    if (cmd == 't') {
+        // Visit every CPU once without starting the benchmark's busy loops.
+        for (int i = 0; i < n; ++i) {
+            cpu_set_t one;
+            CPU_ZERO(&one);
+            CPU_SET(i, &one);
+            if (sched_setaffinity(0, sizeof one, &one) || sched_getcpu() != i) return -1;
+            if (n > 1 && !check_core(i, n)) return dprintf(1, "bad core %d\n", i);
+        }
+        if (sched_setaffinity(0, sizeof mask, &mask)) return -1;
+        return dprintf(1, "%s %d\n", amd_guest() ? "AMD" : "Intel", n);
+    }
     if (cmd == 'L' || cmd == 'N') {
         if (load) return -1;
         load = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -157,11 +193,7 @@ static int cpu_probe(char cmd) {
                 CPU_ZERO(&mask);
                 CPU_SET(i, &mask);
                 if (sched_setaffinity(0, sizeof mask, &mask) || sched_getcpu() != i) _exit(8);
-                if (n > 1) {
-                    unsigned a, b, c, d;
-                    __cpuid_count(11, 1, a, b, c, d);
-                    if ((b & 0xffff) != (unsigned)(present ? present : n) || (c >> 8) != 2 || d != (unsigned)i) _exit(9);
-                }
+                if (n > 1 && !check_core(i, present ? present : n)) _exit(9);
                 // Diagnostic only. Leave the guest agent at normal priority
                 // while keeping every CPU busy on the same counter loop.
                 if (cmd == 'N' && nice(10) != 10) _exit(10);
@@ -205,7 +237,7 @@ int main(int argc, char **argv) {
             if (resize_probe(request) < 0) return 8;
             continue;
         }
-        if (request == 'O' || request == 'L' || request == 'N' || request == 'R' || request == 'Z') {
+        if (request == 't' || request == 'O' || request == 'L' || request == 'N' || request == 'R' || request == 'Z') {
             if (cpu_probe(request) < 0) return 8;
             continue;
         }

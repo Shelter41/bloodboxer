@@ -46,7 +46,7 @@ supply its path, an initramfs containing /init and one quoted command line.
 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/cmdline)"
 ```
 
-The default is one vCPU. On Intel KVM, set `BLOODBOXER_VCPUS` to a
+The default is one vCPU. Set `BLOODBOXER_VCPUS` to a
 decimal digit from 1 through 8. For multiple vCPUs, use a kernel built
 with SMP, ACPI and enough enabled CPUs. The pinned test kernel supports
 this configuration. The mini kernel is single-CPU. The original
@@ -56,6 +56,13 @@ for a multicore guest.
 ```sh
 BLOODBOXER_VCPUS=4 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/smp-cmdline)"
 ```
+
+The 1–8 vCPU layout has been tested on an Intel Core i7-7700 and an
+[AMD Ryzen 7 3700X](amd-kvm.md). AMD SMP targets Zen and newer CPUs.
+Use the default `BLOODBOXER_CPU=host` on AMD. The `intel-no-pmu` profile
+is Intel-only. AMD needs KVM to expose extended cache and processor
+topology leaves through `0x8000001e`. Bloodboxer rejects unsupported
+multi-vCPU configurations during CPUID setup.
 
 The guest sees one package with one thread per core. SMT and adding new
 vCPU devices after boot are unsupported. The device loop shares the host
@@ -334,7 +341,8 @@ resume and is excluded from saved state.
 
 Full snapshots support a 1–8 vCPU serial guest with an initramfs or one
 virtio-block root disk. Disconnecting a live TAP or vsock stream is outside
-this format. Use the same host, VMM build and CPU profile. The native
+this format. Use the same host, VMM build and CPU profile. Snapshots
+cannot migrate between Intel and AMD. The native
 [KVM state](../snapshot.h) includes CPU, clocks, interrupt controllers, serial,
 keyboard controller and block queue state. The reader supports the original
 4 KiB XSAVE layout. These files are incompatible with Firecracker snapshots.
