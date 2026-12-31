@@ -66,12 +66,21 @@ BLOODBOXER_VCPUS=4 BLOODBOXER_MEMORY_MIB=4096 ./build/bloodboxer linux ./vmlinux
 ```
 
 The API accepts `vcpu_count` and `mem_size_mib` in `PUT /machine-config`.
-Restore recovers both values. CPU and memory hotplug remain unsupported.
+Restore recovers both values. Set `BLOODBOXER_ONLINE_VCPUS=auto` to size
+the initial Linux CPU set from affinity and visible cgroup v2 quotas.
+A [guest helper](docs/guide.md#cpu-budgets-and-bursts) can bring existing
+CPUs online for one command. The hardware maximum and memory size stay fixed.
 
 See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.
 
 ## Benchmarks
+
+In the [CPU budget and density tests](benchmarks/intel-density/README.md),
+a busy guest with a two-CPU quota ran `/bin/true` at **9.93 ms p95** with
+automatic sizing, down from 206.62 ms with all eight CPUs online.
+Firecracker with two online measured 9.92 ms. At eight concurrent VMs,
+automatic sizing increased latency for a quiet neighbour.
 
 With eight vCPUs, [batching CPU exits](benchmarks/intel-scheduling/README.md)
 cut median serial ping from **213 to 149 µs**. Firecracker measured 165 µs

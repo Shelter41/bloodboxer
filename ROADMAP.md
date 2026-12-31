@@ -41,6 +41,9 @@ should run independently against the same test fixtures.
 14. [x] Put [boot memory sizing and translation](memory.blood) in Blood.
     Compare [256 MiB through 16 GiB](benchmarks/intel-memory/README.md)
     with Firecracker and check version 1 restores.
+15. [x] Separate the configured vCPU maximum from the [Linux online
+    set](docs/guide.md#cpu-budgets-and-bursts). Compare [CPU quotas and
+    command latency](benchmarks/intel-density/README.md) at up to ten VMs.
 
 ## 1. First guest — in progress
 

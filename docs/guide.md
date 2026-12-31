@@ -57,11 +57,57 @@ for a multicore guest.
 BLOODBOXER_VCPUS=4 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/smp-cmdline)"
 ```
 
-The guest sees one package with one thread per core. SMT and live CPU
-changes are unsupported. Check the online CPU count in your guest because
-kernel limits can prevent a CPU from coming online. The host needs CPU
-time for the device loop as well as the vCPUs. See [the timing results](../benchmarks/intel-smp/README.md)
-before assigning all hardware threads to a busy VM.
+The guest sees one package with one thread per core. SMT and adding new
+vCPU devices after boot are unsupported. The device loop shares the host
+CPU budget with the vCPUs. Check the online CPU count inside the guest
+because kernel limits can prevent a CPU from coming online.
+
+### CPU budgets and bursts
+
+On an eight-vCPU VM with two CPUs of host quota, eight runnable workers
+can use a full period's allowance early. The whole VM then waits, including
+the device loop. To keep all eight vCPUs available for future use and
+start with a smaller Linux worker pool, opt in at launch.
+
+```sh
+BLOODBOXER_VCPUS=8 BLOODBOXER_ONLINE_VCPUS=auto ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/smp-cmdline)"
+```
+
+- Unset or empty keeps the original boot arguments. A number from 1
+  through the configured maximum selects the initial online count.
+- `auto` takes the smallest of the configured maximum, the calling
+  thread's CPU affinity count and each visible cgroup v2 `cpu.max` ratio.
+  It rounds down, with a minimum of one CPU. It requires procfs and a
+  unified hierarchy at `/sys/fs/cgroup`. Missing controllers have no
+  local limit. Malformed or unreadable settings fail the launch.
+- Bloodboxer prepends Linux's `maxcpus=` option on a fresh boot. Avoid
+  combining it with `maxcpus=`, `nr_cpus=` or `nosmp`. The unmodified
+  vCPU maximum remains in CPUID, ACPI and the machine API. Restore
+  retains the snapshot's online set. No host quota or affinity is changed.
+
+Automatic sizing runs once. It cannot infer an individual VM's share of
+a shared parent, see limits outside a cgroup namespace or react to later
+quota changes. Set a numeric count when you know the expected share.
+CPU availability is a scheduling hint. Use a host cgroup for enforcement.
+
+For live changes, [guest-cpus.sh](../scripts/guest-cpus.sh) runs **inside
+the guest only** as root with writable sysfs, Linux CPU hotplug and
+exclusive control of the online mask. The benchmark initramfs includes
+it in `/bin`. Run the following in a guest that includes the helper.
+
+```sh
+/bin/guest-cpus.sh 2
+/bin/guest-cpus.sh 4 /bin/uname -s
+```
+
+The first call keeps CPUs 0 and 1 online. The second runs a command
+with CPUs 0 through 3 online and restores the previous mask even if the
+command fails. The change is guest-wide. A forced kill or failed sysfs
+write can require recovery. To grant extra host capacity, raise the host
+quota before increasing the guest count and reduce it after the guest
+shrinks. See the [density tests](../benchmarks/intel-density/README.md).
+
+### Memory size
 
 A Linux guest boots with 256 MiB by default. Set `BLOODBOXER_MEMORY_MIB`
 to a whole number from 256 to 16384 for direct Linux commands. For example,
@@ -278,7 +324,9 @@ for four vCPUs and 4 GiB. The supervisor takes both values from configuration, i
 of the CLI environment. For compatibility the unconfigured pre-boot query
 reports 128 MiB. Omitting machine configuration boots with 256 MiB.
 Set it explicitly for portability. After launch or restore, `GET /machine-config`
-reports the active CPU count and RAM size.
+reports the configured vCPU maximum and RAM size. The supervisor passes
+`BLOODBOXER_ONLINE_VCPUS` to fresh Linux guests. Use the guest's
+`/sys/devices/system/cpu/online` to inspect the active set.
 
 Pause can return a busy error until the guest consumes bytes already in
 the serial receiver. Input sent while paused remains in the host pipe for

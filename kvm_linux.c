@@ -20,6 +20,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <signal.h>
+#include <sched.h>
 #include <unistd.h>
 
 #ifndef __x86_64__
@@ -182,6 +183,32 @@ int bb_disk_io(int fd, uint64_t ram, uint64_t size, uint64_t addr, uint64_t len,
         len -= n;
     }
     return 0;
+}
+
+int bb_affinity(void) {
+    cpu_set_t set;
+    if (sched_getaffinity(0, sizeof set, &set)) return -errno;
+    return CPU_COUNT(&set);
+}
+
+// procfs and cgroupfs do not report the size of their text via fstat.
+int bb_cpu_file(const uint8_t *path, size_t len, uint8_t *buf, size_t size) {
+    char name[PATH_MAX];
+    if (!len || len >= sizeof name || memchr(path, 0, len)) return -EINVAL;
+    memcpy(name, path, len);
+    name[len] = 0;
+    int fd = open(name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return -errno;
+    size_t used = 0;
+    while (used < size) {
+        ssize_t n = read(fd, buf + used, size - used);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) { int err = errno; close(fd); return -err; }
+        if (!n) break;
+        used += n;
+    }
+    close(fd);
+    return used == size ? -EOVERFLOW : (int)used;
 }
 
 // Read a stable descriptor throughout validation and load. Reject special

@@ -1,0 +1,97 @@
+namespace bloodboxer
+
+// cpu.max is CPU time per period, shared by every thread of this VM.
+// Round down to whole CPUs so that worker pools don't exhaust a fractional
+// budget early. Linux always needs the boot CPU, even below one CPU.
+priv fn cpu_number(token: str) -> Option<u64> {
+    if token.len == 0 || token.len > 20 { return .None }
+    let n: u64 = 0
+    for i in 0..token.len {
+        let c = token.byte(i)
+        if c < 48 || c > 57 { return .None }
+        let digit = (c - 48).to_u64()
+        if n > (0xffffffffffffffffu64 - digit) / 10 { return .None }
+        n = n * 10 + digit
+    }
+    if n == 0 { return .None }
+    .Some(n)
+}
+
+priv fn cpu_limit(current: u64, line: str) -> Option<u64> {
+    let pair = std.text.split_once(std.text.trim(line), " ") ?? return .None
+    let period = cpu_number(pair.after) ?? return .None
+    if pair.before == "max" { return .Some(current) }
+    let quota = cpu_number(pair.before) ?? return .None
+    .Some(std.num.min<u64>(current, std.num.max<u64>(1, quota / period)))
+}
+
+priv fn unified_path(text: str) -> Option<str> {
+    for line in std.text.split(text, "\n") {
+        if std.text.starts_with(line, "0::/") {
+            let pair = std.text.split_once(line, "0::/") ?? return .None
+            for part in std.text.split(pair.after, "/") {
+                if part == ".." || part == "." { return .None }
+            }
+            return .Some(pair.after.clone())
+        }
+    }
+    .None
+}
+
+priv fn host_budget(maximum: u64) -> Option<u64> needs { Kvm } {
+    let available = Kvm.affinity()
+    if available < 1 { return .None }
+    let count = std.num.min<u64>(maximum, available.to_u64())
+    let buf: [u8; 8192] = [0; 8192]
+    let n = Kvm.cpu_file("/proc/self/cgroup", mut buf)
+    if n <= 0 { return .None }
+    let path = unified_path(std.bytes.to_str(buf[0..n.to_u64()]) ?? return .None) ?? return .None
+    let dir = "/sys/fs/cgroup"
+    // A container can mount its own cgroup as the visible root. Check
+    // that root too. The system root itself has no cpu.max file.
+    if Kvm.cpu_file("${dir}/cgroup.controllers", mut buf) < 0 { return .None }
+    let parts = std.text.split(path, "/")
+    for i in 0..(parts.len() + 1) {
+        if i > 0 {
+            if parts[i - 1] == "" { continue }
+            dir.push("/")
+            dir.push(parts[i - 1])
+        }
+        let size = Kvm.cpu_file("${dir}/cpu.max", mut buf)
+        if size == -2 { continue }
+        if size <= 0 { return .None }
+        count = cpu_limit(count, std.bytes.to_str(buf[0..size.to_u64()]) ?? return .None) ?? return .None
+    }
+    .Some(count)
+}
+
+// Keep all CPUs in ACPI and CPUID. Only Linux's initial online set changes.
+// Place the option before a possible "--" introducing init arguments.
+priv fn online_cmdline(cmd: str, maximum: u64, online: u64) -> Option<str> {
+    if online == 0 || online > maximum || std.text.contains(cmd, "maxcpus=")
+        || std.text.contains(cmd, "nr_cpus=") || std.text.contains(cmd, "nosmp") { return .None }
+    .Some("maxcpus=${online} ${cmd}")
+}
+
+test "visible CPU quotas narrow the affinity mask without removing CPU zero" {
+    assert cpu_limit(8, "max 100000\n") is .Some(8)
+    assert cpu_limit(4, "250000 100000") is .Some(2)
+    assert cpu_limit(2, "400000 100000") is .Some(2)
+    assert cpu_limit(8, "50000 100000") is .Some(1)
+    for invalid in ["", "max", "0 1", "3 0", "1a 2", "18446744073709551616 10"] {
+        assert cpu_limit(8, invalid) is .None
+    }
+    assert unified_path("0::/\n") is .Some("")
+    assert unified_path("1:name:/foo\n0::/vm/a\n") is .Some("vm/a")
+    assert unified_path("0::/../a\n") is .None
+    assert unified_path("1:name:/foo\n") is .None
+}
+
+test "online count preserves kernel and init arguments" {
+    assert online_cmdline("quiet -- vsock", 8, 2) is .Some("maxcpus=2 quiet -- vsock")
+    assert online_cmdline("", 4, 5) is .None
+    assert online_cmdline("", 4, 0) is .None
+    for bad in ["nosmp", "nr_cpus=2", "maxcpus=1"] {
+        assert online_cmdline(bad, 4, 2) is .None
+    }
+}

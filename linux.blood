@@ -109,7 +109,7 @@ priv fn low_memory(cmd: [u8], initrd: u64, length: u64, bytes: u64) -> Option<Ve
     .Some(move mem)
 }
 
-priv fn load_linux(ram: Ram, args: Vec<str>, net: bool, hardware: Machine, count: u64) -> Option<u64> needs { Kvm, HostIo } {
+priv fn load_linux(ram: Ram, args: Vec<str>, cmd: str, net: bool, hardware: Machine, count: u64) -> Option<u64> needs { Kvm, HostIo } {
     // Read only ELF metadata into Blood. After validation, pread the payloads
     // directly into fresh guest memory without staging a second kernel image.
     let size: u64 = 0
@@ -130,8 +130,8 @@ priv fn load_linux(ram: Ram, args: Vec<str>, net: bool, hardware: Machine, count
     let address = (low_bytes(ram.bytes) - length) / 4096 * 4096
     let entry = std.bytes.load_u64_le(header, 24)
     let .Some(kernel) = parse_segments(table, entry, size, address) else { return .None }
-    let .Some(low) = low_memory(args[3], if disk { 0 } else { address }, length, ram.bytes) else { return .None }
-    if count > 1 && std.text.contains(args[3], "acpi=off") { return .None }
+    let .Some(low) = low_memory(cmd, if disk { 0 } else { address }, length, ram.bytes) else { return .None }
+    if count > 1 && std.text.contains(cmd, "acpi=off") { return .None }
     if count > 1 || disk || net || args.len() == 5 {
         low.put_u64_le(PARAMS + 0x70, RSDP)
         let tables = device_tables(args.len() == 5, disk, net, hardware, count)

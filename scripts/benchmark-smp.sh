@@ -11,7 +11,7 @@ mkdir -p "$2"
 out=$(realpath "$2")
 cd "$(dirname "$0")/.."
 export BLOODBOXER_CPU=intel-no-pmu BLOOD_THREADS=2
-unset BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE
+unset BLOODBOXER_ONLINE_VCPUS BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE
 for n in 1 2 4 8; do
     echo "Testing $n vCPUs"
     ./scripts/benchmark-smp.py --firecracker "$fc" --vcpus "$n" --runs 3 > "$out/load-$n.json"

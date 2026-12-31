@@ -11,7 +11,7 @@ previous=
 if [ "$#" = 2 ]; then previous=$(realpath "$2"); fi
 cd "$(dirname "$0")/.."
 export BLOODBOXER_CPU=intel-no-pmu
-unset BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE BLOODBOXER_VCPUS
+unset BLOODBOXER_ONLINE_VCPUS BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE BLOODBOXER_VCPUS
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for count in 3 5 6 7; do

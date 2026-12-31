@@ -12,7 +12,7 @@ mkdir -p "$3"
 out=$(realpath "$3")
 cd "$(dirname "$0")/.."
 export BLOODBOXER_CPU=intel-no-pmu BLOOD_THREADS=2
-unset BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE BLOODBOXER_VCPUS
+unset BLOODBOXER_ONLINE_VCPUS BLOODBOXER_TAP BLOODBOXER_THP BLOODBOXER_VSOCK BLOODBOXER_MACHINE BLOODBOXER_VCPUS
 for n in 4 8; do
     echo "Testing serial and disk-backed vsock on $n vCPUs"
     ./scripts/benchmark-commands.py --firecracker "$fc" --baseline "$previous" --vcpus "$n" \

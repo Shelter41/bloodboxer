@@ -48,6 +48,14 @@ protocol. KVM starts secondary processors when Linux sends INIT and SIPI.
 The [launcher](../main.blood) nests linear vCPU and run-page owners to
 unwind partial setup in reverse order.
 
+[CPU budget selection](../cpu_budget.blood) runs before the initial
+Linux boot. C supplies the affinity count and bounded reads of kernel
+text files. Blood resolves the cgroup path, folds visible parent quotas
+into the count and constructs the kernel arguments. A lower initial
+online count leaves all KVM vCPUs and worker threads in place. Linux can
+start secondary CPUs later. The VMM never suspends a running CPU behind
+the guest kernel's back, which could strand locks or interrupt handlers.
+
 One vCPU runs directly in the device loop. For multiple vCPUs,
 [Linux workers](../smp_linux.h) run one blocking KVM ioctl per thread.
 Each worker publishes its KVM result and writes its CPU bit to one shared

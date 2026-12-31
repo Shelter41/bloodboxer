@@ -17,6 +17,7 @@ docker run --rm --platform linux/amd64 --network none -v "$tmp:/work" -w /work \
     cp /tmp/baseline/build/bloodboxer /work/serial-baseline
     clang -Wall -Wextra -Werror -static -Os /src/tests/command-init.c -o init
     mkdir -p bin lib/x86_64-linux-gnu lib64
+    cp /src/scripts/guest-cpus.sh bin/
     cp -L /bin/true /bin/sh /bin/uname bin/
     cp -L /lib/x86_64-linux-gnu/libc.so.6 lib/x86_64-linux-gnu/
     cp -L /lib64/ld-linux-x86-64.so.2 lib64/

@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -104,6 +105,41 @@ struct progress { _Alignas(64) _Atomic uint64_t ticks; };
 static struct progress *load;
 static pid_t workers[8];
 
+// Mount only for the CPU budget fixture. The command workload and the
+// guest helper both use the same kernel's view of possible and online CPUs.
+static int present;
+static int topology(void) {
+    if (!present) {
+        mkdir("/sys", 0755);
+        if (mount("sysfs", "/sys", "sysfs", 0, NULL)) return -1;
+        FILE *f = fopen("/sys/devices/system/cpu/present", "r");
+        if (!f) return -1;
+        int last = 0;
+        int n = fscanf(f, "0-%d", &last);
+        fclose(f);
+        if (n < 0 || last < 0 || last >= 8) return -1;
+        present = last + 1;
+    }
+    return dprintf(1, "%d\n", present);
+}
+
+static int resize_probe(char cmd) {
+    if (!present || load) return -1;
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (!pid) {
+        if (cmd == 'G' || cmd == 'K')
+            execl("/bin/sh", "sh", "/bin/guest-cpus.sh", "8", "/bin/sh", "-c",
+                  cmd == 'G' ? "read -r n < /sys/devices/system/cpu/online; echo $n" : "exit 17", NULL);
+        else execl("/bin/sh", "sh", "/bin/guest-cpus.sh", cmd == 'J' ? "4" : "2", NULL);
+        _exit(127);
+    }
+    int status;
+    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) ||
+        WEXITSTATUS(status) != (cmd == 'K' ? 17 : 0)) return -1;
+    return dprintf(1, "done\n");
+}
+
 static int cpu_probe(char cmd) {
     cpu_set_t mask;
     if (sched_getaffinity(0, sizeof mask, &mask)) return -1;
@@ -124,7 +160,7 @@ static int cpu_probe(char cmd) {
                 if (n > 1) {
                     unsigned a, b, c, d;
                     __cpuid_count(11, 1, a, b, c, d);
-                    if ((b & 0xffff) != (unsigned)n || (c >> 8) != 2 || d != (unsigned)i) _exit(9);
+                    if ((b & 0xffff) != (unsigned)(present ? present : n) || (c >> 8) != 2 || d != (unsigned)i) _exit(9);
                 }
                 // Diagnostic only. Leave the guest agent at normal priority
                 // while keeping every CPU busy on the same counter loop.
@@ -160,6 +196,14 @@ int main(int argc, char **argv) {
     unsigned char *area = NULL;
     const unsigned mib = 1024 * 1024;
     while (read(channel, &request, 1) == 1) {
+        if (request == 'I') {
+            if (topology() < 0) return 8;
+            continue;
+        }
+        if (request == 'G' || request == 'K' || request == 'J' || request == 'j') {
+            if (resize_probe(request) < 0) return 8;
+            continue;
+        }
         if (request == 'O' || request == 'L' || request == 'N' || request == 'R' || request == 'Z') {
             if (cpu_probe(request) < 0) return 8;
             continue;

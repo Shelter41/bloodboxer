@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 sim=$1
-unset BB_TEST_FAULT BLOODBOXER_MEMORY_MIB
+unset BB_TEST_FAULT BLOODBOXER_MEMORY_MIB BLOODBOXER_VCPUS BLOODBOXER_ONLINE_VCPUS
 timeout 10 "$sim" probe
 test "$(timeout 10 "$sim" hello)" = "Hello from Bloodboxer!"
 check_failure() {
@@ -27,6 +27,16 @@ for image in tests/no-fifo.patch /dev/null; do
     test "$status" = 1
     printf '%s\n' "$diagnostic" | grep -F "could not prepare Linux boot memory"
 done
+for invalid in 0 01 9 AUTO; do
+    status=0
+    diagnostic=$(BLOODBOXER_ONLINE_VCPUS="$invalid" timeout 10 "$sim" linux tests/no-fifo.patch tests/cmdline quiet 2>&1) || status=$?
+    test "$status" = 1
+    printf '%s\n' "$diagnostic" | grep -F "invalid or unavailable BLOODBOXER_ONLINE_VCPUS"
+done
+status=0
+diagnostic=$(BLOODBOXER_ONLINE_VCPUS=2 timeout 10 "$sim" linux tests/no-fifo.patch tests/cmdline quiet 2>&1) || status=$?
+test "$status" = 1
+printf '%s\n' "$diagnostic" | grep -F "conflicting CPU boot settings"
 for invalid in 0 255 16385 512M -1; do
     status=0
     diagnostic=$(BLOODBOXER_MEMORY_MIB="$invalid" timeout 10 "$sim" linux tests/no-fifo.patch tests/cmdline quiet 2>&1) || status=$?

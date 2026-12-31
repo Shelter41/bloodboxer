@@ -6,6 +6,7 @@
 """Regenerate the README charts from the checked-in Intel runs."""
 
 import json
+import runpy
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
@@ -67,6 +68,38 @@ def chart(name, title, subtitle, rows, boot=False, *, unit="ms", savings=False):
                         (7, 0), textcoords="offset points", va="center",
                         color=TEXT, fontsize=11, family="DejaVu Sans Mono")
     fig.savefig(ASSETS / f"intel-{name}.png", dpi=180)
+
+
+def density():
+    summarize = runpy.run_path(str(ROOT / "scripts/summarize-density.py"))["summary"]
+    rows = summarize(load("density/density"))
+    fig = Figure(figsize=(10, 5), facecolor=BG)
+    fig.text(.035, .90, "Command latency and background work", fontsize=19, weight="bold", color=TEXT)
+    fig.text(.035, .82, "Intel i7-7700   /   Two CPUs per VM by quota   /   Online counts apply to busy neighbours",
+             fontsize=11.5, color=MUTED)
+    modes = [
+        ("auto", "Bloodboxer · auto", RED, "o", "-"),
+        ("fixed", "Bloodboxer · 8 online", RED, "s", "--"),
+        ("firecracker-matched", "Firecracker · 2 online", BLUE, "o", "-"),
+        ("firecracker", "Firecracker · 8 online", BLUE, "s", "--"),
+    ]
+    for left, field, title in [(.085, "p95_ms", "p95 /bin/true (ms) · lower is better"),
+                                (.58, "million_increments_per_second", "Million increments/s · higher is better")]:
+        ax = fig.add_axes([left, .24, .38, .45], facecolor=BG)
+        for key, label, color, marker, style in modes:
+            series = [r for r in rows if r["mode"] == key]
+            ax.plot([r["vms"] for r in series], [r[field] for r in series], color=color, label=label,
+                    marker=marker, linestyle=style, lw=2, markeredgecolor=BG)
+        ax.set_title(title, fontsize=11.5, loc="left", color=TEXT, pad=10)
+        ax.set_xticks([r["vms"] for r in series])
+        ax.set_ylim(bottom=0)
+        ax.tick_params(colors=MUTED, length=0, pad=6)
+        ax.set_xlabel("Total VMs", color=MUTED)
+        ax.grid(axis="y", color="#3a4556")
+        ax.spines[:].set_visible(False)
+    fig.legend(*ax.get_legend_handles_labels(), loc="lower center", ncols=4,
+               frameon=False, labelcolor=TEXT, fontsize=10, columnspacing=1.2, borderaxespad=1.2)
+    fig.savefig(ASSETS / "intel-density.png", dpi=180)
 
 
 def scheduling():
@@ -140,6 +173,7 @@ def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     highlights()
     scheduling()
+    density()
     boot = load("boot")
     times = boot["median_ms"]
     count = len(boot["process_to_init_ms"]["baseline"])

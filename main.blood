@@ -75,6 +75,8 @@ extern service Kvm {
     fn map_run(cpu: i32, size: u64, mut address: u64) -> i32 = "bb_map_run"
     fn set_cs(cpu: i32, selector: u16, base: u64) -> i32 = "bb_set_cs"
     fn set_regs(cpu: i32, ip: u64, flags: u64) -> i32 = "bb_set_regs"
+    fn affinity() -> i32 = "bb_affinity"
+    fn cpu_file(path: [u8], mut buf: [u8]) -> i32 = "bb_cpu_file"
     fn runners_open() -> i32 = "bb_runners_open"
     fn runner_add(cpu: i32) -> i32 = "bb_runner_add"
     fn runner_go(id: u32) -> i32 = "bb_runner_go"
@@ -157,6 +159,12 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     let count = if linux_guest && !restore {
         cpu_count(std.os.env("BLOODBOXER_VCPUS") ?? "1") ?? return error("invalid BLOODBOXER_VCPUS", -22)
     } else { 1u64 }
+    let setting = std.os.env("BLOODBOXER_ONLINE_VCPUS") ?? ""
+    let cmd = if linux_guest && !restore && setting != "" {
+        let online = if setting == "auto" { host_budget(count) } else { cpu_count(setting) }
+        let .Some(n) = online else { return error("invalid or unavailable BLOODBOXER_ONLINE_VCPUS", -22) }
+        online_cmdline(args[3], count, n) ?? return error("conflicting CPU boot settings", -22)
+    } else if linux_guest && !restore { args[3].clone() } else { "" }
     let image: Vec<u8> = []
     let memory = map_guest(capacity, linux_guest && thp == "1", args, mut image) catch {
         e => return error("map guest RAM", e.rc),
@@ -178,7 +186,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         rc = Kvm.pit(vm)
         if rc < 0 { return error("KVM_CREATE_PIT2", rc) }
         if restore { 0u64 } else {
-            load_linux(ram, args, tap != "", hardware, count) ?? {
+            load_linux(ram, args, cmd, tap != "", hardware, count) ?? {
                 std.sys.Stdio.eprintln("bloodboxer: could not prepare Linux boot memory")
                 return 1
             }
