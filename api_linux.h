@@ -108,11 +108,16 @@ int bb_wait_ack(int timeout, int *status) {
 
 int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
               int paused, int thp, uint32_t mib, uint32_t cpus, int dirty, int realtime, uint32_t hot_mib,
-              const uint8_t *profile, size_t nprofile) {
+              const uint8_t *profile, size_t nprofile, const uint8_t *iface, size_t nid, int mmds, const uint8_t *mac, size_t nmac) {
     if (guest_pid > 0 || !len || len > 65536 || args[len-1] ||
         nprofile >= PATH_MAX || (nprofile && memchr(profile, 0, nprofile)) ||
+        nmac > 17 || (nmac && memchr(mac, 0, nmac)) ||
+        nid > 64 || (nid && memchr(iface, 0, nid)) ||
         ntap >= IFNAMSIZ || (ntap && memchr(tap, 0, ntap))) return -EINVAL;
     char name[IFNAMSIZ] = {0}, packed[65536];
+    char id[65] = {0}, address[18] = {0};
+    if (nmac) memcpy(address, mac, nmac);
+    if (nid) memcpy(id, iface, nid);
     if (ntap) memcpy(name, tap, ntap);
     memcpy(packed, args, len);
     char *argv[70] = {"bloodboxer"};
@@ -138,6 +143,9 @@ int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
             sigprocmask(SIG_SETMASK, &saved_mask, NULL) ||
             fcntl(pair[1], F_SETFD, 0) ||
             setenv("BLOODBOXER_CONTROL_FD", number, 1) ||
+            setenv("BLOODBOXER_MAC", address, 1) ||
+            setenv("BLOODBOXER_IFACE", id, 1) ||
+            setenv("BLOODBOXER_MMDS", mmds ? "V2" : "", 1) ||
             setenv("BLOODBOXER_TAP", name, 1) ||
             setenv("BLOODBOXER_VCPUS", count, 1) ||
             setenv("BLOODBOXER_HOTPLUG_MIB", hot, 1) ||

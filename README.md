@@ -25,8 +25,8 @@ For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
-| Networking | One [virtio-net interface](docs/guide.md#guest-networking) backed by a host TAP device. |
-| Snapshots | [Portable Intel ↔ AMD snapshots](docs/portable.md) (experimental), sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. [Resized VMs](benchmarks/intel-hotplug-snapshots/README.md) support synchronous saves. TAP and vsock cannot be saved. |
+| Networking | One [virtio-net interface](docs/guide.md#guest-networking) with a host TAP, optional fixed MAC and [V2 guest metadata](docs/guide.md#networked-clones). |
+| Snapshots | [Portable Intel ↔ AMD snapshots](docs/portable.md) (experimental), sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. [Resized VMs](benchmarks/intel-hotplug-snapshots/README.md) support synchronous saves. Networked guests support synchronous Full saves with a replacement TAP on restore. Vsock saves remain unsupported. |
 
 ## Quickstart
 
@@ -82,6 +82,14 @@ See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.
 
 ## Benchmarks
+
+![Time from VMM launch to the first network command reply for 1, 10 and 25 simultaneous restores](.github/assets/intel-clones.png)
+
+With 25 [networked clones](benchmarks/intel-clones/README.md) starting together,
+the median time from VMM launch to first command reply was **51.33 ms**
+for Bloodboxer and **72.29 ms** for Firecracker. Each guest fetched fresh
+metadata before running a fixed executable. Firecracker ran the command
+itself slightly faster. These results cover a warm template on one Intel host.
 
 In the [CPU budget and density tests](benchmarks/intel-density/README.md),
 a busy guest with a two-CPU quota ran `/bin/true` at **9.93 ms p95** with

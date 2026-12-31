@@ -60,9 +60,18 @@ priv fn checked_vsock(mut v: Vsock) -> bool needs { GuestMemory, DeviceIo } {
     pump(mut v, true)
 }
 
+priv layer MetaRuntime.Test: MetaRuntime {
+    fn now() -> u64 { 100 }
+    fn entropy(mut bytes: [u8]) -> bool {
+        for i in 0..bytes.len { bytes[i] = i.to_u8() }
+        true
+    }
+}
+
 @budget(max_heap_allocs: 0)
 priv fn checked_net(mut bus: Transport, tx: bool) -> bool needs { GuestMemory, DeviceIo } {
-    net_pump(mut bus, tx)
+    let meta = Metadata {}
+    provide { MetaRuntime.Test } { net_pump(mut bus, mut meta, tx) }
 }
 
 priv fn test_queue() -> Ring {
@@ -545,4 +554,92 @@ test "unplug masks dirty holes and replug preserves the reset until a successful
     let first_hole = (DEFAULT_RAM + MEM_BLOCK) / (8 * SNAP_PAGE)
     assert log.bits[first_hole - 1] == 255 && log.bits[first_hole] == 0
     assert log.bits[log.bits.len() - 1] == 0
+}
+
+test "network snapshot binds interface and validates both live rings" {
+    let mem = memory_device(Ram { base: 0, bytes: DEFAULT_RAM, tracking: false, anonymous: true, hot: 0 })
+    let nic = Nic { bus: transport(2, 0, DEFAULT_RAM), id: "guest0", mmds: true }
+    nic.bus.rings[0] = test_queue()
+    nic.bus.rings[1] = test_queue()
+    nic.bus.rings[1].cursor = 65535
+    nic.bus.modern = true
+    nic.bus.irq = true
+    nic.bus.status = 15
+    let raw: Vec<u8> = []
+    append_net(nic, mut raw)
+    let .Some(restored) = decode_net(raw, "guest0", mem) else { assert false; return }
+    assert restored.bus.rings[1].cursor == 65535 && restored.bus.irq && restored.mmds
+    assert decode_net(raw, "guest1", mem) is .None
+    assert decode_net(raw[0..NET_RECORD-1], "guest0", mem) is .None
+    for i in 0..2 {
+        raw.put_u64_le(84 + 32 * i, DEFAULT_RAM)
+        assert decode_net(raw, "guest0", mem) is .None
+        raw.put_u64_le(84 + 32 * i, 0)
+    }
+}
+
+test "guest metadata requires a fresh unexpired V2 token" {
+    let m = Metadata { enabled: true }
+    assert metadata_control(mut m, "N{\"meta-data\":{\"id\":42}}") == 0
+    let token = "PUT /latest/api/token HTTP/1.1\r\nX-metadata-token-ttl-seconds: "
+    let get = "GET /meta-data HTTP/1.1\r\nx-metadata-token: 000102030405060708090a0b0c0d0e0f"
+    provide { MetaRuntime.Test } {
+        assert meta_request(mut m, "${token}0") is .None
+        assert meta_request(mut m, "${token}21601") is .None
+        assert meta_request(mut m, "${token}3\r\nX-Forwarded-For: x") is .None
+        assert std.text.contains(meta_request(mut m, get) ?? "", "401 Unauthorized")
+        assert std.text.contains(meta_request(mut m, "${token}60") ?? "", "200 OK")
+        assert m.expires == 60100
+        assert std.text.contains(meta_request(mut m, get) ?? "", "{\"id\":42}")
+        m.expires = 100
+        assert std.text.contains(meta_request(mut m, get) ?? "", "401 Unauthorized")
+    }
+}
+
+test "metadata packets stay local even for unsupported protocols and truncated TCP" {
+    let input: [u8; 64] = [0; 64]
+    let output: [u8; 1518] = [0; 1518]
+    let m = Metadata { enabled: true }
+    put16(mut input, 12, 0x0800)
+    put32(mut input, 30, META_IP)
+    assert !for_metadata(input[0..33])
+    assert for_metadata(input)
+    provide { MetaRuntime.Test } {
+        assert meta_packet(mut m, input[0..34], mut output) == 0
+        put16(mut input, 12, 0x0806)
+        put32(mut input, 14, 0x00010800)
+        put32(mut input, 18, 0x06040001)
+        put32(mut input, 38, META_IP)
+        assert for_metadata(input)
+        assert meta_packet(mut m, input, mut output) == 42
+        assert wire32(output, 28) == META_IP && wire16(output, 20) == 2
+    }
+}
+
+test "link-local ARP uses both virtqueues without writing a packet to TAP" {
+    let mem = Vec.filled<u8>(4096, 0)
+    // TX descriptor at zero, RX descriptor at 16 in a separate ring.
+    entry(mut mem, 0, 512, 54, 0, 0)
+    entry(mut mem, 1, 1024, 1530, 2, 0)
+    mem.put_u16_le(130, 1)
+    mem.put_u16_le(194, 1)
+    let at = 512u64 + NET_HEADER
+    put16(mut mem, at + 12, 0x0806)
+    put32(mut mem, at + 14, 0x00010800)
+    put32(mut mem, at + 18, 0x06040001)
+    put32(mut mem, at + 28, 0xa9fea902)
+    put32(mut mem, at + 38, META_IP)
+    let bus = transport(2, 0, DEFAULT_RAM)
+    bus.status = 15
+    bus.rings[1] = Ring { desc: 0, avail: 128, used: 256, count: 1, cursor: 0, ready: true }
+    bus.rings[0] = Ring { desc: 16, avail: 192, used: 384, count: 1, cursor: 0, ready: true }
+    let meta = Metadata { enabled: true }
+    provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test, MetaRuntime.Test } {
+        assert net_pump(mut bus, mut meta, true)
+        assert bus.irq && bus.rings[0].cursor == 1 && bus.rings[1].cursor == 1
+        let packet: [u8; 42] = [0; 42]
+        assert GuestMemory.read(1024 + NET_HEADER, mut packet)
+        assert wire16(packet, 20) == 2 && wire32(packet, 28) == META_IP
+        assert wire32(packet, 38) == 0xa9fea902
+    }
 }

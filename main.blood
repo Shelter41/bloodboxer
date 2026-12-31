@@ -182,7 +182,6 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         return error("invalid BLOODBOXER_MACHINE or minimal without vsock", -22)
     }
     let tap = std.os.env("BLOODBOXER_TAP") ?? ""
-    if restore && tap != "" { return error("restore with network", -22) }
     let count = if linux_guest && !restore {
         cpu_count(std.os.env("BLOODBOXER_VCPUS") ?? "1") ?? return error("invalid BLOODBOXER_VCPUS", -22)
     } else { 1u64 }
@@ -208,6 +207,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     if restore {
         count = image.len() / Kvm.machine_size()
         hot = saved_hot(image)
+        if (net_size(image) != 0) != (tap != "") { return error("snapshot TAP mismatch", -22) }
         if thp == "1" { Kvm.huge_hint(memory.address, memory.size) }
     }
     let tracking = linux_guest && (std.os.env("BLOODBOXER_TRACK_DIRTY") ?? "0") == "1"
@@ -215,7 +215,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     let ram = Ram { base: memory.address, bytes: memory.size - hot, tracking, anonymous: !restore, hot }
     let profile = if restore { std.os.env("BLOODBOXER_PREFETCH") ?? "" } else { "" }
     if profile != "" {
-        if hot != 0 { return error("hotplug prefetch unavailable", -95) }
+        if hot != 0 || tap != "" { return error("prefetch unavailable", -95) }
         let data: Vec<u8> = []
         let rc = read_work(ram, image[24..40], profile, mut data)
         if rc < 0 { return error("load working set", rc) }
@@ -342,13 +342,25 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
         let start = Kvm.device_offset()
         let decoded = decode_devices_at(image[start..start + DEVICE_BYTES], ram.bytes, ram.hot) ?? return error("snapshot devices", -22)
         if ram.hot != 0 {
-            let mem = decode_memory(image[cpus.total * Kvm.machine_size()..image.len], ram) ?? return error("hotplug device", -22)
+            let mem = decode_memory(image[cpus.total * Kvm.machine_size()..image.len - net_size(image)], ram) ?? return error("hotplug device", -22)
             if decoded.block is .Some(disk) && !ring_accessible(disk.ring, mem) { return error("unplugged disk queue", -22) }
             decoded.memory = .Some(mem)
         }
         decoded
     }
         else { reset_devices() }
+    if tap != "" {
+        let iface = std.os.env("BLOODBOXER_IFACE") ?? "eth0"
+        if !valid_id(iface) { return error("invalid interface ID", -22) }
+        let nic = if restore {
+            decode_net(image[image.len - NET_RECORD..image.len], iface, devices.memory ?? memory_device(ram)) ?? return error("snapshot interface", -22)
+        } else {
+            let raw = std.os.env("BLOODBOXER_MAC") ?? ""
+            let mac = if raw == "" { 0u64 } else { parse_mac(raw) ?? return error("invalid MAC", -22) }
+            Nic { bus: transport(2, if mac == 0 { 0 } else { 32 }, ram.bytes), mac, id: iface, mmds: (std.os.env("BLOODBOXER_MMDS") ?? "") == "V2" }
+        }
+        devices.nic = .Some(nic)
+    }
     if restore && (devices.block is .Some(_)) != block { return error("snapshot disk mismatch", -22) }
     if restore {
         let stride = Kvm.machine_size()

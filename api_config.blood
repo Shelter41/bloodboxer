@@ -31,16 +31,20 @@ priv fn export_config(vm: ApiState) -> str {
         let topology = "{\"physical_block_exp\":0,\"alignment_offset\":0,\"min_io_size\":0,\"opt_io_size\":128}"
         "[{\"drive_id\":$id,\"path_on_host\":$path,\"is_root_device\":true,\"is_read_only\":false,\"partuuid\":null,\"cache_type\":\"${vm.cache}\",\"discard\":false,\"num_queues\":null,\"rate_limiter\":null,\"io_engine\":\"Sync\",\"blk_size\":512,\"topology\":$topology,\"socket\":null}]"
     }
+    let mmds = if vm.mmds {
+        "{\"version\":\"V2\",\"network_interfaces\":[\"${vm.iface}\"],\"ipv4_address\":\"169.254.169.254\"}"
+    } else { "null" }
     let net = if vm.tap == "" { "[]" } else {
         let tap = std.json.encode(vm.tap)
+        let mac = optional_string(vm.mac)
         let id = std.json.encode(vm.iface)
-        "[{\"iface_id\":$id,\"host_dev_name\":$tap,\"guest_mac\":null,\"mtu\":null,\"rx_rate_limiter\":null,\"tx_rate_limiter\":null}]"
+        "[{\"iface_id\":$id,\"host_dev_name\":$tap,\"guest_mac\":$mac,\"mtu\":null,\"rx_rate_limiter\":null,\"tx_rate_limiter\":null}]"
     }
     let vsock = if vm.vsock == "" { "null" } else {
         let uds = std.json.encode(vm.vsock)
         "{\"guest_cid\":3,\"uds_path\":$uds}"
     }
-    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":null,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":null,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":${hot}${scaling},\"device-passthrough\":[]}"
+    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":null,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":$mmds,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":${hot}${scaling},\"device-passthrough\":[]}"
 }
 
 priv fn present(doc: std.json.Value, key: str) -> bool {

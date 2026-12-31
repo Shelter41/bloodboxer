@@ -144,7 +144,17 @@ def main():
                 check(call("/vm/config", expected=200) == before, "invalid config mutated hotplug or boot RAM")
                 call("/drives/rootfs", dict(drive_id="rootfs", is_read_only=False,
                                             is_root_device=True, path_on_host="disk"))
-                call("/network-interfaces/eth0", dict(iface_id="eth0", host_dev_name="tap0"))
+                mmds = dict(version="V2", network_interfaces=["eth0"])
+                call("/mmds/config", mmds, 400)
+                nic = dict(iface_id="eth0", host_dev_name="tap0")
+                for mac in ["", "bad", "01:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"]:
+                    call("/network-interfaces/eth0", dict(nic, guest_mac=mac), 400)
+                call("/network-interfaces/eth0", nic)
+                call("/network-interfaces/eth0", dict(nic, guest_mac="02:00:00:11:22:44"))
+                for bad in [dict(version="V1"), dict(network_interfaces=["other"]),
+                            dict(ipv4_address="192.0.2.1"), dict(network_interfaces=[])]:
+                    call("/mmds/config", dict(mmds, **bad), 400)
+                call("/mmds/config", mmds)
                 call("/network-interfaces/eth1", dict(iface_id="eth1", host_dev_name="tap1"), 400)
                 call("/vsock", dict(guest_cid=3, uds_path="sock"))
                 call("/boot-source", dict(kernel_image_path="missing", boot_args="quiet"), 400)
@@ -152,6 +162,8 @@ def main():
                 call("/boot-source", dict(kernel_image_path="kernel", boot_args="quiet"))
                 config = call("/vm/config", expected=200)
                 check(config["network-interfaces"][0]["iface_id"] == "eth0", "lost network")
+                check(config["mmds-config"]["version"] == "V2", "lost MMDS")
+                check(config["network-interfaces"][0]["guest_mac"] == "02:00:00:11:22:44", "lost MAC")
                 check(config["vsock"]["uds_path"] == "sock", "lost vsock")
                 check(config["drives"][0]["path_on_host"] == "disk", "lost disk")
                 call("/drives/other", dict(drive_id="other", is_read_only=False,

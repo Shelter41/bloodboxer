@@ -21,6 +21,8 @@ priv struct ApiState {
     disk: str = "",
     tap: str = "",
     vsock: str = "",
+    mac: str = "",
+    mmds: bool = false,
     metadata: str = "",
 }
 
@@ -63,7 +65,7 @@ extern service Supervisor {
     fn now_ms() -> i64 = "bb_mono_ms"
     fn receive(mut dst: [u8], timeout: i32) -> i32 = "bb_receive"
     fn respond(data: [u8], timeout: i32) -> i32 = "bb_respond"
-    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32, dirty: i32, realtime: i32, hot: u32, profile: [u8]) -> i32 = "bb_launch"
+    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32, dirty: i32, realtime: i32, hot: u32, profile: [u8], iface: [u8], mmds: i32, mac: [u8]) -> i32 = "bb_launch"
     fn interrupt_child() -> i32 = "bb_interrupt_child"
     fn wait_ack(timeout: i32, mut status: i32) -> i32 = "bb_wait_ack"
     fn stop_child() = "bb_stop_child"
@@ -131,10 +133,12 @@ priv fn configure(mut vm: ApiState, route: str, doc: std.json.Value) -> bool {
     } else if std.text.starts_with(route, "/network-interfaces/") {
         let id = path_field(doc, "iface_id") ?? return false
         let name = path_field(doc, "host_dev_name") ?? return false
+        let mac = if present(doc, "guest_mac") { string_field(doc, "guest_mac") ?? return false } else { "" }
         if !fields(doc, ["iface_id", "host_dev_name", "guest_mac", "mtu", "rx_rate_limiter", "tx_rate_limiter"])
             || !valid_id(id) || (vm.tap != "" && vm.iface != id) || name.len >= 16
-            || present(doc, "guest_mac") || present(doc, "mtu") || present(doc, "rx_rate_limiter") || present(doc, "tx_rate_limiter")
+            || (present(doc, "guest_mac") && parse_mac(mac) is .None) || present(doc, "mtu") || present(doc, "rx_rate_limiter") || present(doc, "tx_rate_limiter")
             || route != "/network-interfaces/$id" { return false }
+        vm.mac = mac
         vm.iface = id
         vm.tap = name
     } else { return false }
@@ -148,7 +152,7 @@ priv const PEER_TIMEOUT_MS: i64 = 5000
 // already have applied it. A guest rejection leaves the channel usable.
 priv fn control_request(mut vm: ApiState, msg: [u8]) -> i32 needs { Supervisor } {
     let rc = if msg.len == 0 { Supervisor.interrupt_child() } else { Supervisor.request(msg) }
-    if rc == 0 && msg.len != 0 && (msg[0] == 'M' || msg[0] == 'A') && vm.phase == "Running" {
+    if rc == 0 && msg.len != 0 && (msg[0] == 'M' || msg[0] == 'A' || msg[0] == 'N') && vm.phase == "Running" {
         rc = Supervisor.interrupt_child()
     }
     let status: i32 = 0
@@ -167,12 +171,23 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     // The reference reports 128 MiB before configuration. Preserve our
     // historical 256 MiB launch default when machine-config is omitted.
     let mib = if vm.memory == 128 { DEFAULT_RAM / MIB } else { vm.memory }
-    let rc = Supervisor.launch(packed, vm.tap, if paused { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, if realtime { 1 } else { 0 }, vm.hot.to_u32(), profile)
+    // Install preloaded metadata over the private channel before any
+    // guest instruction. Never put secrets in argv or the environment.
+    let hold = paused || (vm.metadata != "" && (vm.mmds || (args[0] == "restore" && vm.tap != "")))
+    let rc = Supervisor.launch(packed, vm.tap, if hold { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, if realtime { 1 } else { 0 }, vm.hot.to_u32(), profile, vm.iface, if vm.mmds { 1 } else { 0 }, vm.mac)
     if rc < 0 { return bad("VMM launch failed ($rc)") }
     let status: i32 = 0
     rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status)
+    let mac = ""
+    if rc == 0 && status >= 0 && (status & MAC_READY) != 0 {
+        let low: i32 = 0
+        let high: i32 = 0
+        if Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut low) != 0 || Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut high) != 0
+            || low < 0 || high < 0 || low > 0xffffff || high > 0xffffff { rc = -32 }
+        else { mac = mac_text(low.to_u64() | (high.to_u64() << 24)) }
+    }
     let active = status & 0xffff
-    let hot = (status >> 19) * 128
+    let hot = ((status >> 19) & 255) * 128
     if rc < 0 || status < 0 || active < 256 || active > 16384 || hot > 16384 - active {
         // A failed start can be retried on this same API socket.
         Supervisor.stop_child()
@@ -186,19 +201,28 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     vm.memory = active.to_u64()
     vm.cpus = ((status >> 16) & 7).to_u64() + 1
     vm.hot = hot.to_u64()
-    vm.phase = if paused { "Paused" } else { "Running" }
-    if vm.hot != 0 {
+    vm.phase = if hold { "Paused" } else { "Running" }
+    let failure = ""
+    if (status & MMDS_READY) != 0 && vm.metadata != "" && control_request(mut vm, "N${vm.metadata}") != 0 {
+        failure = "Metadata initialization failed"
+    }
+    if failure == "" && vm.hot != 0 {
         let ready = if args[0] == "restore" { restored_scale(mut vm) }
             else { vm.policy.ceiling == 0 || send_scale(mut vm, vm.policy) }
-        if !ready {
-            Supervisor.stop_child()
-            vm.phase = "Not started"
-            vm.memory = before
-            vm.cpus = original_cpus
-            if args[0] == "restore" { vm.hot = 0 }
-            return bad("Memory policy initialization failed")
-        }
+        if !ready { failure = "Memory policy initialization failed" }
     }
+    if failure == "" && hold && !paused && control_request(mut vm, "R") != 0 { failure = "Resume failed" }
+    if failure != "" {
+        Supervisor.stop_child()
+        vm.phase = "Not started"
+        vm.memory = before
+        vm.cpus = original_cpus
+        if args[0] == "restore" { vm.hot = 0 }
+        return bad(failure)
+    }
+    vm.phase = if paused { "Paused" } else { "Running" }
+    vm.mac = mac
+    vm.mmds = (status & MMDS_READY) != 0
     done()
 }
 
@@ -220,8 +244,18 @@ priv fn start_vm(mut vm: ApiState) -> Reply needs { Supervisor } {
 priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervisor } {
     if vm.hot != 0 || vm.kernel != "" || vm.disk != "" || vm.tap != "" || vm.vsock != ""
         || !fields(doc, ["snapshot_path", "mem_backend", "mem_file_path", "resume_vm", "drive_overrides", "track_dirty_pages", "enable_diff_snapshots", "clock_realtime", "network_overrides", "pmem_overrides", "huge_pages"]) { return bad(INVALID) }
-    for key in ["network_overrides", "pmem_overrides"] {
-        if has(doc, key) && std.json.encode(doc.get(key) ?? return bad(INVALID)) != "[]" { return bad(INVALID) }
+    if has(doc, "pmem_overrides") && std.json.encode(doc.get("pmem_overrides") ?? return bad(INVALID)) != "[]" { return bad(INVALID) }
+    let iface = ""
+    let tap = ""
+    if has(doc, "network_overrides") {
+        let .List { items } = doc.get("network_overrides") ?? return bad(INVALID) else { return bad(INVALID) }
+        if items.len() > 1 { return bad(INVALID) }
+        if items.len() == 1 {
+            let nic = items.get(0)
+            iface = path_field(nic, "iface_id") ?? return bad(INVALID)
+            tap = path_field(nic, "host_dev_name") ?? return bad(INVALID)
+            if !fields(nic, ["iface_id", "host_dev_name"]) || !valid_id(iface) || tap.len >= 16 { return bad(INVALID) }
+        }
     }
     if present(doc, "mem_backend") == present(doc, "mem_file_path") { return bad(INVALID) }
     let backend = doc.get("mem_backend") ?? std.json.Value.Null
@@ -274,9 +308,13 @@ priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervis
     let previous = vm.dirty
     let previous_huge = vm.huge.clone()
     if huge != "Snapshot" { vm.huge = huge }
+    vm.tap = tap
+    vm.iface = iface
     vm.dirty = tracking
     let reply = launch_vm(mut vm, args, !value, advance, profile)
     if reply.status != 204 {
+        vm.tap = ""
+        vm.iface = ""
         vm.dirty = previous
         vm.huge = previous_huge
     } else {
@@ -307,7 +345,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         if route == "/machine-config" { return ok(machine_json(vm)) }
         if !pre {
             if route == "/hotplug/memory" && vm.hot != 0 { return live_hotplug(mut vm, 65535) }
-            if route == "/mmds" { return bad(NO_METADATA) }
+            if route == "/mmds" && !vm.mmds { return bad(NO_METADATA) }
             if route == "/balloon" || route == "/balloon/statistics" || route == "/hotplug/memory" {
                 return bad("Internal VMM error: Failed perform action on device: Device not found")
             }
@@ -325,8 +363,21 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     if body.len == 0 { return bad("Empty $method request.") }
     let doc = std.json.decode_value_bytes(body, 32) ?? return bad("Invalid JSON body")
     if method == "PUT" && route == "/memory-autoscaling" { return configure_scale(mut vm, doc) }
-    if !pre && route == "/mmds" { return bad(NO_METADATA) }
-    if route == "/mmds" { return write_metadata(mut vm, doc, method == "PATCH") }
+    if route == "/mmds/config" && method == "PUT" {
+        if !pre { return bad(POSTBOOT) }
+        if !configure_mmds(mut vm, doc) { return bad(INVALID) }
+        return done()
+    }
+    if route == "/mmds" {
+        if !pre && !vm.mmds { return bad(NO_METADATA) }
+        let prior = vm.metadata.clone()
+        let reply = write_metadata(mut vm, doc, method == "PATCH")
+        if !pre && reply.status == 204 && control_request(mut vm, "N${vm.metadata}") != 0 {
+            vm.metadata = prior
+            return bad("Metadata update failed")
+        }
+        return reply
+    }
     if !(doc is .Object { .. }) { return bad(INVALID) }
     if route == "/machine-config" {
         if !pre { return bad(POSTBOOT) }
@@ -424,7 +475,7 @@ priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
     if !fields(doc, ["machine-config", "boot-source", "vsock", "drives", "network-interfaces", "balloon", "cpu-config",
         "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "memory-autoscaling", "pmem", "device-passthrough"]) { return false }
     // GET /vm/config includes null and empty placeholders for absent devices.
-    for key in ["balloon", "cpu-config", "logger", "metrics", "mmds-config", "entropy"] {
+    for key in ["balloon", "cpu-config", "logger", "metrics", "entropy"] {
         if present(doc, key) { return false }
     }
     for key in ["pmem", "device-passthrough"] {
@@ -446,6 +497,7 @@ priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
             }
         }
     }
+    if present(doc, "mmds-config") && !configure_mmds(mut vm, doc.get("mmds-config") ?? return false) { return false }
     start_vm(mut vm).status == 204
 }
 

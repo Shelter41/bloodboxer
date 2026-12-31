@@ -1,0 +1,86 @@
+namespace bloodboxer
+
+// A private endpoint on the guest NIC. Only policy is persistent. No
+// document, token, connection or host file descriptor enters the NIC record.
+priv struct Metadata {
+    enabled: bool = false,
+    data: str = "{}",
+    token: str = "",
+    expires: u64 = 0,
+    tcp: MetaStream = MetaStream {},
+}
+
+priv service MetaRuntime {
+    fn now() -> u64
+    fn entropy(mut bytes: [u8]) -> bool
+}
+
+priv fn configure_mmds(mut vm: ApiState, doc: std.json.Value) -> bool {
+    if !fields(doc, ["version", "network_interfaces", "ipv4_address"]) || vm.tap == ""
+        || (string_field(doc, "version") ?? "") != "V2"
+        || (present(doc, "ipv4_address") && (string_field(doc, "ipv4_address") ?? "") != "169.254.169.254") { return false }
+    let .List { items } = doc.get("network_interfaces") ?? return false else { return false }
+    if items.len() != 1 { return false }
+    let .Str { value } = items.get(0) else { return false }
+    if value != vm.iface { return false }
+    vm.mmds = true
+    true
+}
+
+priv fn metadata_control(mut m: Metadata, msg: [u8]) -> i32 {
+    if !m.enabled || msg.len < 2 || msg.len > 51201 { return -22 }
+    let data = std.bytes.to_str(msg[1..msg.len]) ?? return -22
+    m.data = data.clone()
+    0
+}
+
+priv fn meta_response(status: str, kind: str, body: str) -> str {
+    "HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: $kind\r\nContent-Length: ${body.len}\r\n\r\n$body"
+}
+
+priv fn meta_request(mut m: Metadata, raw: str) -> Option<str> needs { MetaRuntime } {
+    let head = parse_head(raw) ?? return .None
+    if head.length != 0 { return .None }
+    let ttl = 0u64
+    let token = ""
+    let lines = std.text.split(raw, "\r\n")
+    for i in 1..lines.len() {
+        let pair = std.text.split_once(lines[i], ":") ?? return .None
+        let key = pair.before
+        let value = std.text.trim(pair.after)
+        if std.text.eq_ignore_ascii_case(key, "X-Forwarded-For") { return .None }
+        if std.text.eq_ignore_ascii_case(key, "X-metadata-token-ttl-seconds") || std.text.eq_ignore_ascii_case(key, "X-aws-ec2-metadata-token-ttl-seconds") {
+            if ttl != 0 { return .None }
+            ttl = positive_decimal(value) ?? return .None
+        }
+        if std.text.eq_ignore_ascii_case(key, "X-metadata-token") || std.text.eq_ignore_ascii_case(key, "X-aws-ec2-metadata-token") {
+            if token != "" || value == "" { return .None }
+            token = value.clone()
+        }
+    }
+    let now = MetaRuntime.now()
+    if head.method == "PUT" && head.route == "/latest/api/token" {
+        if ttl == 0 || ttl > 21600 { return .None }
+        let bytes: [u8; 16] = [0; 16]
+        if !MetaRuntime.entropy(mut bytes) { return .None }
+        let digits = "0123456789abcdef"
+        let hex: [u8; 32] = [0; 32]
+        for i in 0..16 {
+            hex[2*i] = digits.byte((bytes[i] >> 4).to_u64())
+            hex[2*i + 1] = digits.byte((bytes[i] & 15).to_u64())
+        }
+        m.token = std.bytes.to_str(hex) ?? return .None
+        m.expires = now + ttl * 1000
+        return .Some(meta_response("200 OK", "text/plain", m.token))
+    }
+    if head.method != "GET" || !std.text.starts_with(head.route, "/") { return .None }
+    if token == "" || token != m.token || now >= m.expires {
+        return .Some(meta_response("401 Unauthorized", "text/plain", ""))
+    }
+    let value = std.json.decode_value_bytes(m.data, 32) ?? return .None
+    for part in std.text.split(head.route, "/") {
+        if part == "" { continue }
+        value = value.get(part) ?? return .Some(meta_response("404 Not Found", "text/plain", ""))
+    }
+    .Some(meta_response("200 OK", "application/json", std.json.encode(value)))
+}

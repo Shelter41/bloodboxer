@@ -10,3 +10,7 @@ docker run --rm --network none --platform linux/amd64 -v "$tmp:/out" \
 (cd "$tmp" && printf 'init\n' | cpio -o -H newc) > "$dest/net.cpio"
 cp tests/command-cmdline tests/net.env tests/net-peer.py "$dest/tests/"
 cp scripts/test-net.sh "$dest/scripts/"
+docker run --rm --network none --platform linux/amd64 -v "$tmp:/out" \
+    bloodboxer-tests:local clang -Wall -Wextra -Werror -Os -static /src/tests/clone-init.c -o /out/init
+(cd "$tmp" && printf 'init\n' | cpio -o -H newc) > "$dest/clone.cpio"
+cp scripts/benchmark-clones.py scripts/test-snapshot.py "$dest/scripts/"

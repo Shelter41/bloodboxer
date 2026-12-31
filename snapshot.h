@@ -256,7 +256,7 @@ static int control = -1;
 static int restoring;
 int bb_control_mode(void) {
     if (control < 0) return 0;
-    return restoring && getenv("BLOODBOXER_PAUSED") ? 2 : 1;
+    return (restoring || (getenv("BLOODBOXER_MMDS") && *getenv("BLOODBOXER_MMDS"))) && getenv("BLOODBOXER_PAUSED") ? 2 : 1;
 }
 
 int bb_ack(int rc) {

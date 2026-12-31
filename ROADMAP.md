@@ -98,9 +98,10 @@ should run independently against the same test fixtures.
    [operation inventory](docs/api-compatibility.md) tests to cover SDK clients,
    repeated transitions, SendCtrlAltDel and metrics flushing. Track
    [restore latency](benchmarks/intel-api/README.md) after the socket opens.
-5. Virtio-net passed a two-way UDP test over TAP in an isolated namespace.
-   Add guest-visible per-instance metadata with session tokens. Test expiry,
-   network isolation and metadata separation across guests.
+5. [Networked restore](benchmarks/intel-clones/README.md) passed with up to
+   25 concurrent guests in separate network namespaces, a fixed MAC, TAP
+   overrides and fresh V2 guest metadata. Token expiry has a Blood unit test.
+   Test concurrent metadata clients, packet loss and cross-host networking.
 6. Failed launches, retry, termination while paused and a TAP boot passed.
    Extend the supervisor tests to cover disconnects and high load.
 
@@ -127,10 +128,10 @@ should run independently against the same test fixtures.
    [Asynchronous persistence](benchmarks/intel-persist/README.md)
    passed writer and supervisor kill tests on RAM-backed filesystems.
    Test power loss and writeback errors on persistent media, then measure
-   peak memory during heavy writes. Quiescing TAP and vsock remains open.
+   peak memory during heavy writes. TAP supports synchronous Full saves. Vsock remains open.
 9. Private file-backed restore passed [clock, counter and independent disk
    tests](benchmarks/intel-milestones/README.md) on one Intel host. Refresh
-   identity before resume and validate resized guests. Direct Firecracker state interchange remains an open question.
+   identity before resume through [V2 metadata](docs/guide.md#networked-clones). Test disk, network and memory growth together. Direct Firecracker state interchange remains an open question.
 
 ## 5. Release criteria
 
@@ -145,5 +146,5 @@ should run independently against the same test fixtures.
 
 The [pre-boot comparison](tests/preboot.json) covers 62 responses including
 error cases. The [compatibility matrix](docs/api-compatibility.md) tracks all
-45 Firecracker v1.19.0 operations. Guest metadata and other
-device families still require VMM support.
+45 Firecracker v1.19.0 operations. Guest metadata covers the V2 bootstrap
+flow. Additional device families still require VMM support.

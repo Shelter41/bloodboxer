@@ -1,0 +1,207 @@
+{
+  "host_kernel": "7.1.6",
+  "vcpus": 2,
+  "memory_mib": 256,
+  "cpu_profile": "intel-no-pmu",
+  "rounds": 2,
+  "sha256": {
+    "bloodboxer": "c4b5e50ce7504618a0b2eab0b33d34971536907f8c30f6342b7182cd84e7f2f6",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "417c1c8d1bbbc9374d816652fa0d902a85c714d58b6f9612009fbec3234a351c"
+  },
+  "save_ms": {
+    "bloodboxer": 79.731,
+    "firecracker": 135.74
+  },
+  "samples": {
+    "1": {
+      "bloodboxer": [
+        [
+          {
+            "startup_ms": 3.101,
+            "load_ms": 12.308,
+            "network_ms": 32.32,
+            "exec_ms": 4.546,
+            "first_command_ms": 36.923,
+            "pss_kib": 18393
+          }
+        ],
+        [
+          {
+            "startup_ms": 3.194,
+            "load_ms": 9.756,
+            "network_ms": 29.631,
+            "exec_ms": 4.621,
+            "first_command_ms": 34.296,
+            "pss_kib": 17760
+          }
+        ]
+      ],
+      "firecracker": [
+        [
+          {
+            "startup_ms": 3.164,
+            "load_ms": 9.217,
+            "network_ms": 32.39,
+            "exec_ms": 4.354,
+            "first_command_ms": 36.806,
+            "pss_kib": 25452
+          }
+        ],
+        [
+          {
+            "startup_ms": 3.188,
+            "load_ms": 14.56,
+            "network_ms": 38.078,
+            "exec_ms": 4.522,
+            "first_command_ms": 42.647,
+            "pss_kib": 25544
+          }
+        ]
+      ]
+    },
+    "4": {
+      "bloodboxer": [
+        [
+          {
+            "startup_ms": 3.941,
+            "load_ms": 16.943,
+            "network_ms": 37.466,
+            "exec_ms": 2.662,
+            "first_command_ms": 40.16,
+            "pss_kib": 7070
+          },
+          {
+            "startup_ms": 4.025,
+            "load_ms": 13.994,
+            "network_ms": 34.138,
+            "exec_ms": 3.609,
+            "first_command_ms": 37.787,
+            "pss_kib": 7272
+          },
+          {
+            "startup_ms": 3.585,
+            "load_ms": 13.376,
+            "network_ms": 32.956,
+            "exec_ms": 4.593,
+            "first_command_ms": 37.61,
+            "pss_kib": 8264
+          },
+          {
+            "startup_ms": 3.547,
+            "load_ms": 13.375,
+            "network_ms": 34.261,
+            "exec_ms": 3.035,
+            "first_command_ms": 37.333,
+            "pss_kib": 7161
+          }
+        ],
+        [
+          {
+            "startup_ms": 3.321,
+            "load_ms": 11.19,
+            "network_ms": 34.468,
+            "exec_ms": 7.29,
+            "first_command_ms": 41.832,
+            "pss_kib": 7449
+          },
+          {
+            "startup_ms": 3.25,
+            "load_ms": 16.439,
+            "network_ms": 39.462,
+            "exec_ms": 5.948,
+            "first_command_ms": 45.471,
+            "pss_kib": 7223
+          },
+          {
+            "startup_ms": 3.282,
+            "load_ms": 15.037,
+            "network_ms": 38.319,
+            "exec_ms": 6.304,
+            "first_command_ms": 44.672,
+            "pss_kib": 7434
+          },
+          {
+            "startup_ms": 3.382,
+            "load_ms": 16.45,
+            "network_ms": 40.159,
+            "exec_ms": 5.47,
+            "first_command_ms": 45.684,
+            "pss_kib": 7414
+          }
+        ]
+      ],
+      "firecracker": [
+        [
+          {
+            "startup_ms": 3.993,
+            "load_ms": 13.6,
+            "network_ms": 32.311,
+            "exec_ms": 2.203,
+            "first_command_ms": 34.542,
+            "pss_kib": 9541
+          },
+          {
+            "startup_ms": 3.559,
+            "load_ms": 9.832,
+            "network_ms": 28.67,
+            "exec_ms": 2.834,
+            "first_command_ms": 31.54,
+            "pss_kib": 9375
+          },
+          {
+            "startup_ms": 3.581,
+            "load_ms": 9.936,
+            "network_ms": 31.923,
+            "exec_ms": 2.355,
+            "first_command_ms": 34.299,
+            "pss_kib": 9440
+          },
+          {
+            "startup_ms": 3.535,
+            "load_ms": 9.518,
+            "network_ms": 28.955,
+            "exec_ms": 2.548,
+            "first_command_ms": 31.529,
+            "pss_kib": 9407
+          }
+        ],
+        [
+          {
+            "startup_ms": 3.633,
+            "load_ms": 12.306,
+            "network_ms": 43.09,
+            "exec_ms": 6.029,
+            "first_command_ms": 49.172,
+            "pss_kib": 9406
+          },
+          {
+            "startup_ms": 4.294,
+            "load_ms": 16.828,
+            "network_ms": 48.435,
+            "exec_ms": 4.435,
+            "first_command_ms": 52.912,
+            "pss_kib": 9420
+          },
+          {
+            "startup_ms": 4.033,
+            "load_ms": 13.768,
+            "network_ms": 42.731,
+            "exec_ms": 5.033,
+            "first_command_ms": 47.834,
+            "pss_kib": 9421
+          },
+          {
+            "startup_ms": 3.363,
+            "load_ms": 12.11,
+            "network_ms": 40.934,
+            "exec_ms": 5.385,
+            "first_command_ms": 46.396,
+            "pss_kib": 9468
+          }
+        ]
+      ]
+    }
+  }
+}

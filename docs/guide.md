@@ -326,7 +326,7 @@ wait for the guest to online the memory before pausing.
 
 A fixed-memory snapshot cannot gain a pool at restore. Asynchronous saves,
 working set capture and prefetch are unavailable with a pool, even at a
-zero target. TAP and vsock remain outside the snapshot format.
+zero target. With TAP, use a synchronous Full save. Vsock saves are unsupported.
 
 Run `./scripts/prepare-hotplug.sh` with Docker, curl and cpio. On a dedicated
 Linux x86-64 KVM machine run `./scripts/test-hotplug.py` from the generated
@@ -468,7 +468,8 @@ Set `BLOODBOXER_TAP` to the name of a dedicated TAP device for a Linux
 guest with ACPI, virtio-MMIO and virtio-net. The caller provides permissions,
 addressing, routes and isolation. The device uses one receive and one
 transmit queue, a standard Ethernet MTU and no offloads. There is no built-in
-DHCP, NAT or metadata server.
+DHCP or NAT. Set `BLOODBOXER_MAC` at boot for a fixed unicast MAC.
+The API can also enable guest metadata.
 
 Run `./scripts/prepare-net.sh` on the Docker build machine. From the resulting
 `build/boot-fixture` directory on the KVM test host, run
@@ -476,6 +477,60 @@ Run `./scripts/prepare-net.sh` on the Docker build machine. From the resulting
 permission to create a network namespace and TAP. The test exchanges 256
 checked UDP datagrams in each direction without an external route. Set
 `TEST_API=1` to configure the guest through the native API instead of the CLI.
+
+### Networked clones
+
+Use a separate, isolated network for each copy. Clones inherit the guest
+network configuration, including its IP address, MAC and neighbour cache.
+Provide a consistent gateway or refresh neighbour entries in the guest.
+Bloodboxer attaches the TAP you name. The caller provides network isolation.
+
+1. Before boot, PUT `{"iface_id":"eth0","host_dev_name":"seed0","guest_mac":"02:00:00:11:22:44"}`
+   to `/network-interfaces/eth0`. The unicast MAC is optional.
+2. To enable guest metadata, PUT `{"version":"V2","network_interfaces":["eth0"]}`
+   to `/mmds/config`. Configuration files use the same object under
+   `mmds-config`. Boot a template that waits for a signal before requesting
+   its identity. Avoid secrets in the template. Guest RAM and disk retain
+   anything the guest already received, including cached metadata.
+3. Quiesce applications, pause and create a synchronous Full snapshot.
+   Use private disk copies for writable guests. The snapshot captures the
+   virtqueues and device interrupt state. Frames pending on the host TAP
+   and MMDS connections are discarded. Reconnect external sessions.
+4. Start a fresh API process per clone. PUT a request like this one to
+   `/snapshot/load` with the original interface ID and a dedicated TAP.
+   A missing or mismatched override fails before any vCPU runs.
+
+```json
+{
+  "snapshot_path": "template.state",
+  "mem_backend": {"backend_type": "File", "backend_path": "template.ram"},
+  "network_overrides": [{"iface_id": "eth0", "host_dev_name": "clone0"}],
+  "resume_vm": false
+}
+```
+
+5. With MMDS enabled, PUT a fresh document such as
+   `{"meta-data":{"id":"clone-0"}}` to `/mmds` while paused.
+   PATCH `/vm` with `{"state":"Resumed"}` and let the guest fetch its identity.
+   A new supervisor starts with an empty store. Tokens from the template
+   are invalid. Guest processes must refresh any identity they cached.
+
+The guest needs an IPv4 source address and a route to `169.254.169.254`
+on this interface. Request a token with HTTP PUT to `/latest/api/token`
+using `X-metadata-token-ttl-seconds` (1–21600 seconds). GET `/meta-data`
+with `X-metadata-token` and `Accept: application/json`. The
+[example guest](../tests/clone-init.c) exercises both requests.
+
+This experimental V2 subset serves one bootstrap connection at a time.
+Issuing a token replaces the previous one. It serves JSON at the root and
+object paths, accepts up to 4096 bytes of HTTP request headers and closes
+after each response. It has no V1 mode, custom metadata address, directory
+listing, keep-alive or TCP retransmission timer. Retry interrupted requests
+on a new connection. TAP snapshots do not support dirty tracking, async
+saves, working set training or prefetch. For a direct CLI restore, supply
+`BLOODBOXER_TAP` and the saved `BLOODBOXER_IFACE` (default `eth0`).
+Use the API to supply metadata. See the [clone comparison](../benchmarks/intel-clones/README.md)
+for test setup and timings.
 
 ## Snapshots and the control API
 
@@ -513,12 +568,12 @@ ends the instance because the supervisor cannot establish its state.
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
 | Save | Pause, then PUT /snapshot/create with Full or [Diff](#incremental-snapshots), snapshot_path and mem_file_path. Choose two unused paths. |
 | Load | On a fresh instance, PUT /snapshot/load with snapshot_path, a File mem_backend and optional resume_vm. Pass a private rootfs copy in drive_overrides for disk guests. |
-| Metadata | Before boot, PUT /mmds replaces host metadata, PATCH applies a JSON merge patch and GET reads it. The serialized store is limited to 51200 bytes. |
+| Metadata | Before boot or with MMDS enabled, PUT /mmds replaces host metadata, PATCH applies a JSON merge patch and GET reads it. The serialized store is limited to 51200 bytes. |
 
 The [compatibility matrix](api-compatibility.md) lists the restrictions for each
 operation. Without a guest metadata interface, all three MMDS operations
 return HTTP 400 after launch. This changes previous host-only behavior.
-Metadata is excluded from configuration export and snapshots.
+The VMM excludes its metadata document from configuration export and device state. Guest memory can still contain previously delivered values.
 
 `PUT /snapshot/load` accepts either a File `mem_backend` or the legacy
 `mem_file_path`. Either `enable_diff_snapshots` or `track_dirty_pages`
@@ -544,8 +599,8 @@ the serial receiver. Input sent while paused remains in the host pipe for
 resume and is excluded from saved state.
 
 Full snapshots support a 1–8 vCPU serial guest with an initramfs or one
-virtio-block root disk. Disconnecting a live TAP or vsock stream is outside
-this format. For native snapshots, use the same host and VMM build.
+virtio-block root disk. A [networked guest](#networked-clones) can use one TAP.
+Vsock state is unsupported. For native snapshots, use the same host and VMM build.
 The default `BLOODBOXER_CPU=auto` uses the native CPU on a fresh boot
 and reads the saved profile on restore. To boot for a second host, set
 [`BLOODBOXER_PEER`](portable.md) to its `probe-portable` output before
@@ -573,7 +628,8 @@ accepts `"Sparse"` or `"Dense"`. Dense can save time on nearly full guests.
 Both use the same load request. Fixed-memory snapshots use version 1
 for one native vCPU, version 2 for native SMP or version 3 for portable
 profiles. With a pool, the corresponding formats are version 4 for native
-and version 5 for portable. Portable restores require the saved CPU profile.
+and version 5 for portable. Network snapshots set an additional flag and
+append a 156-byte NIC record. Portable restores require the saved CPU profile.
 Restore always uses the saved CPU count and RAM size. A paused restore
 leaves all CPUs stopped until the resume request.
 

@@ -1,0 +1,135 @@
+namespace bloodboxer
+
+// Optional tail after the CPU and memory records. The interface ID is
+// guest configuration. The host TAP and MMDS sessions belong to one run.
+priv const NET_RECORD: u64 = 156
+priv const MAC_READY: i32 = 0x10000000
+priv const NET_FLAG: u64 = 0x100
+priv const MMDS_READY: i32 = 0x08000000
+
+priv struct Nic {
+    bus: Transport,
+    id: str = "",
+    mac: u64 = 0,
+    mmds: bool = false,
+}
+
+priv fn net_size(image: [u8]) -> u64 {
+    if (std.bytes.load_u64_le(image, 8) & NET_FLAG) != 0 { NET_RECORD } else { 0 }
+}
+
+priv fn append_net(nic: Nic, mut out: Vec<u8>) {
+    let v = nic.bus
+    out.push_u32_le(v.selected)
+    out.push_u32_le(v.dev_sel)
+    out.push_u32_le(v.driver_sel)
+    out.push_u32_le(v.status)
+    out.push(if v.modern { 1 } else { 0 })
+    out.push(if v.irq { 1 } else { 0 })
+    out.push(if nic.mmds { 1 } else { 0 })
+    out.push(nic.id.len.to_u8())
+    for i in 0..64 { out.push(if i < nic.id.len { nic.id.byte(i) } else { 0 }) }
+    for i in 0..2 {
+        let q = v.rings[i]
+        out.push_u64_le(q.desc)
+        out.push_u64_le(q.avail)
+        out.push_u64_le(q.used)
+        out.push_u32_le(q.count)
+        out.push_u16_le(q.cursor)
+        out.push(if q.ready { 1 } else { 0 })
+        out.push(0)
+    }
+    out.push_u64_le(nic.mac)
+}
+
+priv fn decode_net(raw: [u8], id: str, mem: MemDevice) -> Option<Nic> {
+    if raw.len != NET_RECORD || !valid_id(id) || raw[19].to_u64() != id.len { return .None }
+    for i in 0..64 {
+        if raw[20 + i] != (if i < id.len { id.byte(i) } else { 0 }) { return .None }
+    }
+    let v = transport(2, 0, mem.bus.ram_bytes)
+    v.hot = mem.total
+    let r = std.bytes.Reader.new(raw[0..19])
+    v.selected = r.u32_le() ?? return .None
+    v.dev_sel = r.u32_le() ?? return .None
+    v.driver_sel = r.u32_le() ?? return .None
+    v.status = r.u32_le() ?? return .None
+    v.modern = r.bool() ?? return .None
+    v.irq = r.bool() ?? return .None
+    let mmds = r.bool() ?? return .None
+    if (v.status & 8) != 0 && !v.modern { return .None }
+    let queues = std.bytes.Reader.new(raw[84..NET_RECORD])
+    for i in 0..2 {
+        let q = empty_ring()
+        q.desc = queues.u64_le() ?? return .None
+        q.avail = queues.u64_le() ?? return .None
+        q.used = queues.u64_le() ?? return .None
+        q.count = queues.u32_le() ?? return .None
+        q.cursor = queues.u16_le() ?? return .None
+        q.ready = queues.bool() ?? return .None
+        if (queues.u8() ?? 1) != 0 || !ring_accessible(q, mem) { return .None }
+        if (v.status & 4) != 0 && ((v.status & 15) != 15 || !q.ready) { return .None }
+        v.rings[i] = q
+    }
+    let mac = queues.u64_le() ?? return .None
+    if mac >> 48 != 0 || (mac & 1) != 0 { return .None }
+    if mac != 0 { v.features = 32 }
+    .Some(Nic { bus: v, id: id.clone(), mmds, mac })
+}
+
+priv fn layout_tag(count: u64, image: [u8], hot: u64) -> u64 {
+    memory_tag(count, image, hot) | (if net_size(image) != 0 { NET_FLAG } else { 0 })
+}
+
+priv fn net_status(ram: Ram, count: u64, nic: Nic) -> i32 {
+    launch_status(ram, count) | (if nic.mmds { MMDS_READY } else { 0 })
+}
+
+// Virtio exposes MAC bytes in wire order at config offset zero. Pack the
+// first octet in the low byte to serve Linux's little-endian MMIO reads.
+priv fn parse_mac(text: str) -> Option<u64> {
+    if text.len != 17 { return .None }
+    let mac = 0u64
+    for i in 0..6 {
+        if i != 0 && text.byte(3*i - 1) != 58 { return .None }
+        let octet = 0u64
+        for j in 0..2 {
+            let c = text.byte(3*i + j)
+            let digit = if c >= 48 && c <= 57 { c - 48 }
+                else if c >= 65 && c <= 70 { c - 55 }
+                else if c >= 97 && c <= 102 { c - 87 }
+                else { return .None }
+            octet = octet * 16 + digit.to_u64()
+        }
+        mac |= octet << (8*i)
+    }
+    if mac == 0 || (mac & 1) != 0 { return .None }
+    .Some(mac)
+}
+
+priv fn mac_text(mac: u64) -> str {
+    let digits = "0123456789abcdef"
+    let text: [u8; 17] = [58; 17]
+    for i in 0..6 {
+        text[3*i] = digits.byte((mac >> (8*i+4)) & 15)
+        text[3*i+1] = digits.byte((mac >> (8*i)) & 15)
+    }
+    std.bytes.to_str(text) ?? ""
+}
+
+// Only a configured MAC extends the private launch reply. Each additional
+// word is positive or zero, keeping negative errno replies unambiguous.
+priv fn ack_machine(ram: Ram, count: u64, nic: Nic) -> i32 needs { Kvm } {
+    let status = net_status(ram, count, nic)
+    if nic.mac == 0 { return Kvm.ack(status) }
+    if Kvm.ack(status | MAC_READY) < 0 || Kvm.ack((nic.mac & 0xffffff).to_i32()) < 0 { return -32 }
+    Kvm.ack((nic.mac >> 24).to_i32())
+}
+
+test "fixed unicast MAC uses device byte order" {
+    let mac = parse_mac("02:aB:03:04:05:06") ?? 0
+    assert mac == 0x06050403ab02 && mac_text(mac) == "02:ab:03:04:05:06"
+    assert parse_mac("00:00:00:00:00:00") is .None
+    assert parse_mac("01:00:00:00:00:01") is .None
+    assert parse_mac("02:00:00:00:00:xx") is .None
+}

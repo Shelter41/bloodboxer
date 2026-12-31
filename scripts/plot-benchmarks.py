@@ -7,6 +7,7 @@
 
 import json
 import runpy
+import statistics
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
@@ -242,7 +243,20 @@ def highlights():
           unit="µs", savings=True)
 
 
+def clones():
+    report = load("clones/paired")
+    rows = []
+    for count, runs in report["samples"].items():
+        values = [statistics.median(sample["first_command_ms"] for batch in runs[key] for sample in batch)
+                  for key in ("bloodboxer", "firecracker")]
+        rows.append((f"{count} clone" + ("" if count == "1" else "s"), values))
+    chart("clones", "Network restore to first command reply",
+          f"Intel i7-7700   /   1 vCPU, 256 MiB per guest   /   {report['rounds']} rounds per group size",
+          rows, savings=True)
+
+
 def main():
+    clones()
     ASSETS.mkdir(parents=True, exist_ok=True)
     highlights()
     dirty()

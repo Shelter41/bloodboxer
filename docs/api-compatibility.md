@@ -25,16 +25,16 @@ absent devices. A response match on an error path never counts as support.
 | `PUT /drives/{drive_id}` | Partial | One writable synchronous root drive. Unsafe and Writeback are accepted, both expose flush. No queue or rate tuning. |
 | `PATCH /drives/{drive_id}` | Partial | Refresh capacity on the same path and inode while running or paused. No replacement or rate updates. |
 | `DELETE /drives/{drive_id}` | Missing | No hot removal. |
-| `PUT /network-interfaces/{iface_id}` | Partial | One TAP. No custom MAC, MTU or rate limiters. |
+| `PUT /network-interfaces/{iface_id}` | Partial | One TAP and an optional fixed unicast MAC. No custom MTU or rate limiters. |
 | `PATCH /network-interfaces/{iface_id}` | Missing | No network rate updates. |
 | `DELETE /network-interfaces/{iface_id}` | Missing | No hot removal. |
 | `PUT /vsock` | Partial | CID 3 and one guest-initiated stream on port 5000. |
-| `GET /mmds` | Partial | Pre-boot host store only. |
-| `PUT /mmds` | Partial | Pre-boot JSON replacement, 51200-byte serialized limit. |
-| `PATCH /mmds` | Partial | Pre-boot JSON merge patch after initial PUT. |
-| `PUT /mmds/config` | Missing | No guest-facing metadata service or tokens. |
-| `PUT /snapshot/create` | Partial | Paused serial guests only, Full or dirty-tracked Diff. Includes memory hotplug. No TAP or vsock saves. |
-| `PUT /snapshot/load` | Partial | Bloodboxer File backend or legacy mem_file_path. One disk override, no UFFD or network/pmem overrides. |
+| `GET /mmds` | Partial | Host store before boot and during operation with MMDS enabled. |
+| `PUT /mmds` | Partial | JSON replacement before boot or with MMDS enabled. 51,200-byte serialized limit. |
+| `PATCH /mmds` | Partial | JSON merge patch after initial PUT, including while paused or running with MMDS enabled. |
+| `PUT /mmds/config` | Partial | [V2](guide.md#networked-clones), one configured interface, default IPv4 address, one token and one bootstrap client at a time. JSON reads only. |
+| `PUT /snapshot/create` | Partial | Paused serial guests, Full or dirty-tracked Diff. Includes memory hotplug. TAP requires synchronous Full. No vsock saves. |
+| `PUT /snapshot/load` | Partial | Bloodboxer File backend or legacy mem_file_path. One disk override. A networked snapshot requires one matching network override. No UFFD or pmem overrides. |
 | `PUT /logger` | Missing | No configurable log sink. |
 | `PUT /metrics` | Missing | No Firecracker metrics sink. |
 | `PUT /serial` | Missing | Built-in UART only. |
@@ -66,6 +66,7 @@ absent devices. A response match on an error path never counts as support.
 - [Pre-boot tests](../scripts/check-reference.py) compare HTTP status and parsed
   JSON on two clean processes per binary. They normalize the implementation
   name and build version, retaining instance ID and state.
+- [Clone tests](../benchmarks/intel-clones/README.md) check replacement TAPs, token invalidation, guest metadata, fixed MAC and per-clone command replies.
 - [Live tests](../scripts/test-live-api.py) exercise two-vCPU Linux guests,
   pause, restore, disk growth and selected error paths. See the
   [measurements and reproduction steps](../benchmarks/intel-live-api/README.md).

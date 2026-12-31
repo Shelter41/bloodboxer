@@ -37,7 +37,7 @@ priv fn matching_pair(image: [u8], header: [u8], bytes: u64, count: u64) -> bool
 priv fn matching_layout(image: [u8], header: [u8], bytes: u64, count: u64, hot: u64) -> bool {
     if count == 0 || count > MAX_CPUS || image.len < 48 || header.len != 40
         || std.bytes.load_u64_le(image, 0) != SNAP_MAGIC
-        || std.bytes.load_u64_le(image, 8) != memory_tag(count, image, hot)
+        || std.bytes.load_u64_le(image, 8) != layout_tag(count, image, hot)
         || std.bytes.load_u64_le(image, 16) != bytes
         || std.bytes.load_u64_le(image, 40) != image.len { return false }
     for i in 0..header.len { if header[i] != image[i] { return false } }
@@ -49,19 +49,20 @@ priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut addr
     let meta = own_file(Kvm.image_open(args[1], mut size)) catch { e => return e.rc }
     defer close_handle(move meta)
     let stride = Kvm.machine_size()
-    if size < stride || size > stride * MAX_CPUS + HOT_RECORD + SCALE_BYTES || stride <= HOT_RECORD + SCALE_BYTES { return -22 }
+    if size < stride || size > stride * MAX_CPUS + HOT_RECORD + SCALE_BYTES + NET_RECORD || stride <= HOT_RECORD + SCALE_BYTES + NET_RECORD { return -22 }
     let count = size / stride
     image = Vec.filled<u8>(size, 0)
     let rc = Kvm.image_read(meta.fd, 0, mut image)
     if rc < 0 { return rc }
     bytes = std.bytes.load_u64_le(image, 16)
     let hot = saved_hot(image)
-    let extra = if hot == 0 { 0u64 } else { size % stride }
-    if !valid_memory(bytes) || hot >= bytes || !valid_memory(bytes - hot)
+    let tail = net_size(image)
+    let extra = if hot == 0 { tail } else { size % stride }
+    if extra < tail || !valid_memory(bytes) || hot >= bytes || !valid_memory(bytes - hot)
         || size != count * stride + extra || !matching_layout(image, image[0..40], bytes, count, hot) { return -22 }
     let ram = Ram { base: 0, bytes: bytes - hot, hot, tracking: false, anonymous: false }
     let device = if hot != 0 {
-        decode_memory(image[size - extra..size], ram) ?? return -22
+        decode_memory(image[size - extra..size - tail], ram) ?? return -22
     } else { memory_device(ram) }
     let backing = own_file(Kvm.image_open(args[2], mut size)) catch { e => return e.rc }
     defer close_handle(move backing)
@@ -69,7 +70,7 @@ priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut addr
     let header: [u8; 40] = [0; 40]
     rc = Kvm.image_read(backing.fd, 0, mut header)
     if rc < 0 { return rc }
-    if std.bytes.load_u64_le(header, 0) != SNAP_MAGIC || std.bytes.load_u64_le(header, 8) != memory_tag(count, image, hot)
+    if std.bytes.load_u64_le(header, 0) != SNAP_MAGIC || std.bytes.load_u64_le(header, 8) != layout_tag(count, image, hot)
         || std.bytes.load_u64_le(header, 16) != bytes { return -22 }
     rc = Kvm.map_file(backing.fd, bytes, SNAP_PAGE, mut address)
     if rc < 0 { return rc }
@@ -171,7 +172,7 @@ priv fn finish_file(move owner: FileHandle, status: i32) -> i32 needs { HostIo, 
     if rc < 0 { rc } else { closed }
 }
 
-priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock, serial: [u8], mem: MemDevice, state: [u8], memory: [u8], kind: u8) -> i32 needs { HostIo, Kvm, GuestMemory } {
+priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock, serial: [u8], mem: MemDevice, nic: Nic, state: [u8], memory: [u8], kind: u8) -> i32 needs { HostIo, Kvm, GuestMemory } {
     if serial.len != DEVICE_BYTES { return -22 }
     let ready = settle_save(mut log)
     if ready < 0 { return ready }
@@ -183,6 +184,7 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
         append_memory(mem, mut image)
         if image.len() != stride * cpus.total + HOT_RECORD + (if mem.scaling.policy.ceiling != 0 { SCALE_BYTES } else { 0 }) { return -22 }
     }
+    if nic.id != "" { append_net(nic, mut image) }
     let rc: i32 = 0
     for i in 0..cpus.total {
         rc = Kvm.capture(cpus.fds[i], i.to_u32(), mut image[i * stride..(i + 1) * stride],
@@ -192,8 +194,8 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
         if std.bytes.load_u32_le(record, 60) == PORTABLE_AVX2 && !valid_avx_state(record, Kvm.xsave_offset()) { return -95 }
     }
     encode_prefix(mut image, ram.bytes + ram.hot, cpus.total)
-    if ram.hot != 0 {
-        let tag = memory_tag(cpus.total, image, ram.hot)
+    if ram.hot != 0 || nic.id != "" {
+        let tag = memory_tag(cpus.total, image, ram.hot) | (if nic.id != "" { NET_FLAG } else { 0 })
         image.put_u64_le(8, tag)
     }
     rc = Kvm.random(mut image[24..40])
@@ -243,14 +245,14 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
     rc
 }
 
-priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock, serial: [u8], mem: MemDevice, msg: [u8], allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
-    if !allowed { return -95 }
+priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock, serial: [u8], mem: MemDevice, nic: Nic, msg: [u8], allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
+    if !allowed || (nic.id != "" && (msg.len == 0 || (msg[0] != 'S' && msg[0] != 'D'))) { return -95 }
     if msg.len > 1 && msg[0] == 'W' {
         if !log.can_profile { return -22 }
         return record_work(ram, log.parent, msg[1..msg.len])
     }
     if msg.len > 1 && (msg[0] == 'd' || msg[0] == 'i') {
-        return save_snapshot(vm, mut log, cpus, ram, stamp, serial, mem, msg[1..msg.len], "", msg[0])
+        return save_snapshot(vm, mut log, cpus, ram, stamp, serial, mem, nic, msg[1..msg.len], "", msg[0])
     }
     if msg.len < 5 || (msg[0] != 'S' && msg[0] != 'D' && msg[0] != 'I') || msg[msg.len - 1] != 0 { return -22 }
     let sep: u64 = 0
@@ -261,21 +263,22 @@ priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: Pau
         }
     }
     if sep < 2 || sep + 2 >= msg.len { return -22 }
-    save_snapshot(vm, mut log, cpus, ram, stamp, serial, mem, msg[1..sep], msg[sep + 1..msg.len - 1], msg[0])
+    save_snapshot(vm, mut log, cpus, ram, stamp, serial, mem, nic, msg[1..sep], msg[sep + 1..msg.len - 1], msg[0])
 }
 
 // The vCPU is the only serial reader. While paused, input stays in the
 // host pipe and cannot change the saved UART or its interrupt line.
-priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 11], ctl: Controller, mut disk: Disk, mut mem: MemDevice, initial: bool, allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
+priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 11], ctl: Controller, mut disk: Disk, mut mem: MemDevice, nic: Nic, mut meta: Metadata, initial: bool, allowed: bool) -> i32 needs { HostIo, Kvm, GuestMemory } {
     let stamp = PauseClock { ns: 0, ticks: [0; 8], offsets: [0; 8] }
     if cpus.freeze {
         let rc = pause_time(vm, cpus, mut stamp)
         if rc < 0 { return rc }
     }
     mem.scaling = Scaling { policy: mem.scaling.policy }
-    if Kvm.ack(if initial { launch_status(ram, cpus.total) } else { 0 }) < 0 { return -32 }
+    let ack = if initial { ack_machine(ram, cpus.total, nic) } else { Kvm.ack(0) }
+    if ack < 0 { return -32 }
     let serial: Vec<u8> = []
-    let msg: [u8; 8193] = [0; 8193]
+    let msg: [u8; 51201] = [0; 51201]
     loop {
         let n = Kvm.control_recv(mut msg)
         if n < 0 { return n }
@@ -285,6 +288,10 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
                 if rc < 0 { return rc }
             }
             return Kvm.ack(0)
+        }
+        if n > 0 && msg[0] == 'N' {
+            if Kvm.ack(metadata_control(mut meta, msg[0..n.to_u64()])) < 0 { return -32 }
+            continue
         }
         if n > 0 && (msg[0] == 'M' || msg[0] == 'A') {
             let rc = memory_control(mut mem, vm, msg[0..n.to_u64()])
@@ -298,7 +305,7 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
         }
         // A paused drive refresh can change capacity and IRQ state between saves.
         save_devices(regs, ctl, disk, mut serial)
-        let status = handle_save(vm, mut log, cpus, ram, stamp, serial, mem, msg[0..n.to_u64()], allowed)
+        let status = handle_save(vm, mut log, cpus, ram, stamp, serial, mem, nic, msg[0..n.to_u64()], allowed)
         if ram.hot != 0 && status == 0 { mem.cleared = [0; 128] }
         if Kvm.ack(status) < 0 { return -32 }
     }

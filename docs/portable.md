@@ -115,7 +115,8 @@ an existing snapshot incompatible even with a rebooted source machine.
   It is independent of Firecracker's snapshot format.
 - Validation covers full, paused serial guests. Cross-host incremental
   chains, live application workloads and other CPU generations remain
-  unverified. Live TAP and vsock sessions are unsupported.
+  unverified. [Network rebinding](guide.md#networked-clones) has only been
+  tested on a single Intel host. Vsock sessions are unsupported.
 
 ## Hardware validation
 

@@ -27,6 +27,21 @@ and device I/O services once per task. The queue handlers work with guest
 offsets and fixed scratch space. [kvm_linux.c](../kvm_linux.c) translates
 Linux ioctl definitions, mapped memory and register structures into a small C ABI.
 The kernel headers define the layouts.
+
+[Network snapshots](../network_snapshot.blood) use bit 8 of the version
+word in both headers. The 156-byte tail follows any memory extensions and
+holds selectors, device flags, interface ID, both split rings and the MAC.
+Ready rings must reside in accessible RAM. The device loop completes each
+synchronous TAP operation before handling pause, parks the CPUs and
+checks receive readiness again after resume. Rebinding requires an explicit
+interface match. The [MMDS service](../mmds.blood) handles V2 requests via
+a [bounded IPv4 endpoint](../mmds_tcp.blood) on the guest transmit path.
+Ordinary packets bypass the HTTP parser. The supervisor sends metadata on
+the private control socket. Only the enable flag survives a snapshot.
+The [clone test](../scripts/benchmark-clones.py) exercises independent
+networks, live updates and token replacement. The caller must still keep
+secrets out of the guest RAM and disk used to create a template.
+
 [api_linux.h](../api_linux.h) handles Unix sockets, fork, exec, waitpid and poll.
 [api.blood](../api.blood) handles HTTP framing, JSON, deadlines, startup
 retry, lost acknowledgements and VM state transitions. The VMM reads the reported run-page size,

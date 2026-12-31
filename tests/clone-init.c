@@ -1,0 +1,112 @@
+#define _GNU_SOURCE
+// Trusted network snapshot fixture. Accept only the fixed exec probe from
+// the peer. Neither metadata nor packets can select an executable.
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <net/if.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/reboot.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+
+#define CHECK(x) do { if (!(x)) { perror(#x); return 1; } } while (0)
+static char response[65536];
+
+static int request(const char *token, int expected, char **body) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(80)};
+    CHECK(fd >= 0 && inet_pton(AF_INET, "169.254.169.254", &dst.sin_addr) == 1);
+    struct timeval limit = {.tv_sec = 3};
+    CHECK(!setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit));
+    CHECK(!setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit));
+    CHECK(!connect(fd, (struct sockaddr *)&dst, sizeof dst));
+    char msg[2048];
+    int n = snprintf(msg, sizeof msg,
+        "%s HTTP/1.1\r\nHost: 169.254.169.254\r\nAccept: application/json\r\n"
+        "Connection: close\r\n%s: %s\r\n\r\n",
+        token ? "GET /meta-data" : "PUT /latest/api/token",
+        token ? "X-metadata-token" : "X-metadata-token-ttl-seconds", token ? token : "60");
+    CHECK(n > 0 && (size_t)n < sizeof msg && write(fd, msg, n) == n);
+    size_t off = 0;
+    while (off < sizeof response - 1) {
+        ssize_t got = read(fd, response + off, sizeof response - 1 - off);
+        CHECK(got > 0);
+        off += got;
+        response[off] = 0;
+        char *end = strstr(response, "\r\n\r\n");
+        if (!end) continue;
+        char *len = strcasestr(response, "content-length:");
+        CHECK(len && len < end);
+        *body = end + 4;
+        if (strlen(*body) < strtoul(len + 15, NULL, 10)) continue;
+        close(fd);
+        int status = 0;
+        CHECK(sscanf(response, "HTTP/%*s %d", &status) == 1 && status == expected);
+        return 0;
+    }
+    return 1;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "probe")) return 0;
+    mkdir("/dev", 0755);
+    mknod("/dev/ttyS0", S_IFCHR | 0600, makedev(4, 64));
+    int tty = open("/dev/ttyS0", O_RDWR | O_NOCTTY);
+    struct termios attrs;
+    CHECK(tty >= 0 && !tcgetattr(tty, &attrs));
+    cfmakeraw(&attrs);
+    CHECK(!tcsetattr(tty, TCSANOW, &attrs) && dup2(tty, 2) == 2);
+    CHECK(argc == 4);
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    CHECK(fd >= 0);
+    struct ifreq req = {.ifr_name = "eth0"};
+    struct sockaddr_in addr = {.sin_family = AF_INET};
+    CHECK(!ioctl(fd, SIOCGIFHWADDR, &req));
+    const unsigned char mac[] = {2, 0, 0, 0x11, 0x22, 0x44};
+    CHECK(!memcmp(req.ifr_hwaddr.sa_data, mac, sizeof mac));
+    CHECK(inet_pton(AF_INET, argv[1], &addr.sin_addr) == 1);
+    memcpy(&req.ifr_addr, &addr, sizeof addr);
+    CHECK(!ioctl(fd, SIOCSIFADDR, &req));
+    addr.sin_addr.s_addr = htonl(0xffffff00);
+    memcpy(&req.ifr_netmask, &addr, sizeof addr);
+    CHECK(!ioctl(fd, SIOCSIFNETMASK, &req));
+    req.ifr_flags = IFF_UP;
+    CHECK(!ioctl(fd, SIOCSIFFLAGS, &req));
+    CHECK(inet_pton(AF_INET, argv[2], &addr.sin_addr) == 1);
+    addr.sin_port = htons(atoi(argv[3]));
+    CHECK(!connect(fd, (struct sockaddr *)&addr, sizeof addr));
+    char *body, old[1024], token[1024], buf[128], action;
+    CHECK(!request(NULL, 200, &body) && strlen(body) < sizeof old);
+    strcpy(old, body);
+    CHECK(write(fd, "seed", 4) == 4 && read(fd, buf, sizeof buf) == 4 && !memcmp(buf, "seed", 4));
+    CHECK(write(tty, "READY\n", 6) == 6);
+    CHECK(read(tty, &action, 1) == 1);
+    if (action == 'Q') return reboot(RB_AUTOBOOT);
+    CHECK(action == 'G');
+    CHECK(!request(old, 401, &body));
+    CHECK(!request(NULL, 200, &body) && strlen(body) < sizeof token && strcmp(old, body));
+    strcpy(token, body);
+    CHECK(!request(token, 200, &body));
+    CHECK(strlen(body) < sizeof buf && write(fd, body, strlen(body)) == (ssize_t)strlen(body));
+    CHECK(read(fd, buf, sizeof buf) == 4 && !memcmp(buf, "exec", 4));
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) { execl("/init", "init", "probe", NULL); _exit(127); }
+    int status;
+    CHECK(waitpid(pid, &status, 0) == pid && status == 0);
+    CHECK(write(fd, body, strlen(body)) == (ssize_t)strlen(body));
+    CHECK(read(tty, &action, 1) == 1);
+    if (action == 'V') {
+        CHECK(!request(token, 200, &body) && strlen(body) > 4096);
+        CHECK(strstr(body, "verified-end") && write(tty, "VERIFIED\n", 9) == 9);
+        CHECK(read(tty, &action, 1) == 1);
+    }
+    CHECK(action == 'Q');
+    return reboot(RB_AUTOBOOT);
+}
