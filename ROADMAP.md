@@ -78,9 +78,12 @@ should run independently against the same test fixtures.
    Blood. [Native AMD validation](docs/amd-kvm.md) passed for 1–8 vCPUs on
    both VMMs, including same-host restore. [Portable full snapshots](docs/portable.md)
    resumed in both directions between Intel and AMD at 1, 2 and 8 vCPUs,
-   including writable ext4 roots with `portable-v2`. The
+   including writable ext4 roots with `portable-v2` and `portable-avx2`. The
    [deadline timer](benchmarks/intel-deadline/README.md) reduced multicore
-   startup time. Validate additional CPU generations and longer workloads.
+   startup time. Restore selects the saved CPU automatically. New guests
+   can negotiate a profile and clock with a destination report. Live YMM
+   state survived both directions. Repeat the [AVX2 comparison](benchmarks/intel-avx2/README.md)
+   on more CPU generations before changing the native default for standalone boots.
 3. Virtio-block boots writable ext4 images and LVM thin snapshots on Intel KVM.
    Online growth, persistence and offline filesystem checks passed. The simulator
    verifies error reporting for failed flushes and out-of-range writes.

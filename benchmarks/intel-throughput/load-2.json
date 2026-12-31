@@ -1,0 +1,455 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_vendor": "GenuineIntel",
+  "cpu_profile": "portable-v2",
+  "baseline_cpu": "host",
+  "vcpus": 2,
+  "hold_ms": 80,
+  "worker_nice": 0,
+  "settle_ms": 0,
+  "memory_mib": 256,
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "sha256": {
+    "bloodboxer": "71815bf850d0666e2e9a13eef72226ebca17c005512e07643b501cb07e9d614a",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "init": "2298f4ae17ede781c152cbc48758e18e2132b892706c42e121b180c47e68ce31",
+    "baseline": "71815bf850d0666e2e9a13eef72226ebca17c005512e07643b501cb07e9d614a"
+  },
+  "median": {
+    "bloodboxer": {
+      "start_to_ready_ms": 116.052,
+      "pause_ms": 0.275,
+      "create_ms": 109.501,
+      "resume_api_ms": 0.899,
+      "resume_to_ping_ms": 6.544,
+      "gzip_ms": 82.243327,
+      "scan_ms": 50.163739
+    },
+    "firecracker": {
+      "start_to_ready_ms": 116.351,
+      "pause_ms": 0.443,
+      "create_ms": 142.842,
+      "resume_api_ms": 1.692,
+      "resume_to_ping_ms": 7.324,
+      "gzip_ms": 81.578769,
+      "scan_ms": 35.403715
+    },
+    "baseline": {
+      "start_to_ready_ms": 132.061,
+      "pause_ms": 0.294,
+      "create_ms": 84.314,
+      "resume_api_ms": 0.886,
+      "resume_to_ping_ms": 6.013,
+      "gzip_ms": 82.006417,
+      "scan_ms": 33.514222
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "start_to_ready_ms": 116.052,
+        "pause_ms": 0.252,
+        "create_ms": 109.501,
+        "resume_api_ms": 0.973,
+        "resume_to_ping_ms": 6.571,
+        "scheduling": {},
+        "ticks_before": [
+          18049004,
+          18098528
+        ],
+        "ticks_restored": [
+          48729792,
+          49284346
+        ],
+        "gzip_ms": 82.190559,
+        "avx2": false,
+        "scan_ms": 49.29114
+      },
+      {
+        "start_to_ready_ms": 152.677,
+        "pause_ms": 0.354,
+        "create_ms": 111.799,
+        "resume_api_ms": 0.847,
+        "resume_to_ping_ms": 6.544,
+        "scheduling": {},
+        "ticks_before": [
+          18039650,
+          18234810
+        ],
+        "ticks_restored": [
+          48771830,
+          49566232
+        ],
+        "gzip_ms": 82.147297,
+        "avx2": false,
+        "scan_ms": 50.163739
+      },
+      {
+        "start_to_ready_ms": 112.003,
+        "pause_ms": 0.267,
+        "create_ms": 81.532,
+        "resume_api_ms": 0.899,
+        "resume_to_ping_ms": 5.969,
+        "scheduling": {},
+        "ticks_before": [
+          18009356,
+          18026717
+        ],
+        "ticks_restored": [
+          53866588,
+          54039867
+        ],
+        "gzip_ms": 82.438902,
+        "avx2": false,
+        "scan_ms": 48.697815
+      },
+      {
+        "start_to_ready_ms": 118.658,
+        "pause_ms": 0.31,
+        "create_ms": 114.705,
+        "resume_api_ms": 0.894,
+        "resume_to_ping_ms": 6.39,
+        "scheduling": {},
+        "ticks_before": [
+          18034379,
+          18094165
+        ],
+        "ticks_restored": [
+          48795764,
+          49346938
+        ],
+        "gzip_ms": 82.364152,
+        "avx2": false,
+        "scan_ms": 50.74909
+      },
+      {
+        "start_to_ready_ms": 116.753,
+        "pause_ms": 0.337,
+        "create_ms": 81.634,
+        "resume_api_ms": 0.949,
+        "resume_to_ping_ms": 7.044,
+        "scheduling": {},
+        "ticks_before": [
+          18121369,
+          18141145
+        ],
+        "ticks_restored": [
+          48858687,
+          49041861
+        ],
+        "gzip_ms": 82.243327,
+        "avx2": false,
+        "scan_ms": 48.277625
+      },
+      {
+        "start_to_ready_ms": 115.371,
+        "pause_ms": 0.275,
+        "create_ms": 107.702,
+        "resume_api_ms": 0.885,
+        "resume_to_ping_ms": 6.926,
+        "scheduling": {},
+        "ticks_before": [
+          18003735,
+          18027827
+        ],
+        "ticks_restored": [
+          48793541,
+          49039341
+        ],
+        "gzip_ms": 83.716985,
+        "avx2": false,
+        "scan_ms": 50.405019
+      },
+      {
+        "start_to_ready_ms": 113.177,
+        "pause_ms": 0.255,
+        "create_ms": 109.545,
+        "resume_api_ms": 0.994,
+        "resume_to_ping_ms": 6.232,
+        "scheduling": {},
+        "ticks_before": [
+          17814833,
+          17996469
+        ],
+        "ticks_restored": [
+          48318931,
+          49084814
+        ],
+        "gzip_ms": 82.240302,
+        "avx2": false,
+        "scan_ms": 50.993038
+      }
+    ],
+    "firecracker": [
+      {
+        "start_to_ready_ms": 113.266,
+        "pause_ms": 0.443,
+        "create_ms": 143.933,
+        "resume_api_ms": 1.532,
+        "resume_to_ping_ms": 7.234,
+        "scheduling": {},
+        "ticks_before": [
+          18150068,
+          18232515
+        ],
+        "ticks_restored": [
+          49026637,
+          49455910
+        ],
+        "gzip_ms": 81.25971,
+        "avx2": true,
+        "scan_ms": 32.584764
+      },
+      {
+        "start_to_ready_ms": 109.792,
+        "pause_ms": 0.42,
+        "create_ms": 147.202,
+        "resume_api_ms": 1.768,
+        "resume_to_ping_ms": 8.585,
+        "scheduling": {},
+        "ticks_before": [
+          18150656,
+          18186812
+        ],
+        "ticks_restored": [
+          49548866,
+          49714089
+        ],
+        "gzip_ms": 81.46732,
+        "avx2": true,
+        "scan_ms": 32.764913
+      },
+      {
+        "start_to_ready_ms": 116.473,
+        "pause_ms": 0.462,
+        "create_ms": 135.688,
+        "resume_api_ms": 1.653,
+        "resume_to_ping_ms": 9.711,
+        "scheduling": {},
+        "ticks_before": [
+          18148370,
+          18229238
+        ],
+        "ticks_restored": [
+          49785948,
+          50226060
+        ],
+        "gzip_ms": 81.655986,
+        "avx2": true,
+        "scan_ms": 35.783511
+      },
+      {
+        "start_to_ready_ms": 116.351,
+        "pause_ms": 0.454,
+        "create_ms": 142.897,
+        "resume_api_ms": 1.692,
+        "resume_to_ping_ms": 7.324,
+        "scheduling": {},
+        "ticks_before": [
+          18150873,
+          18238102
+        ],
+        "ticks_restored": [
+          54502990,
+          54926961
+        ],
+        "gzip_ms": 81.716443,
+        "avx2": true,
+        "scan_ms": 35.403715
+      },
+      {
+        "start_to_ready_ms": 110.672,
+        "pause_ms": 0.451,
+        "create_ms": 142.842,
+        "resume_api_ms": 1.643,
+        "resume_to_ping_ms": 6.531,
+        "scheduling": {},
+        "ticks_before": [
+          18057658,
+          18099047
+        ],
+        "ticks_restored": [
+          54341029,
+          54567442
+        ],
+        "gzip_ms": 81.578769,
+        "avx2": true,
+        "scan_ms": 32.973978
+      },
+      {
+        "start_to_ready_ms": 126.62,
+        "pause_ms": 0.418,
+        "create_ms": 135.603,
+        "resume_api_ms": 1.823,
+        "resume_to_ping_ms": 6.889,
+        "scheduling": {},
+        "ticks_before": [
+          18147004,
+          18225052
+        ],
+        "ticks_restored": [
+          54449343,
+          54863400
+        ],
+        "gzip_ms": 81.878829,
+        "avx2": true,
+        "scan_ms": 35.604282
+      },
+      {
+        "start_to_ready_ms": 137.778,
+        "pause_ms": 0.398,
+        "create_ms": 134.107,
+        "resume_api_ms": 1.728,
+        "resume_to_ping_ms": 7.808,
+        "scheduling": {},
+        "ticks_before": [
+          18148462,
+          18166595
+        ],
+        "ticks_restored": [
+          49073908,
+          49136568
+        ],
+        "gzip_ms": 81.480892,
+        "avx2": true,
+        "scan_ms": 38.195173
+      }
+    ],
+    "baseline": [
+      {
+        "start_to_ready_ms": 116.352,
+        "pause_ms": 0.273,
+        "create_ms": 111.552,
+        "resume_api_ms": 0.878,
+        "resume_to_ping_ms": 5.502,
+        "scheduling": {},
+        "ticks_before": [
+          18046870,
+          18114421
+        ],
+        "ticks_restored": [
+          54351977,
+          54555859
+        ],
+        "gzip_ms": 82.006676,
+        "avx2": true,
+        "scan_ms": 33.459629
+      },
+      {
+        "start_to_ready_ms": 142.014,
+        "pause_ms": 0.378,
+        "create_ms": 84.314,
+        "resume_api_ms": 0.74,
+        "resume_to_ping_ms": 4.788,
+        "scheduling": {},
+        "ticks_before": [
+          18141826,
+          18283290
+        ],
+        "ticks_restored": [
+          49048290,
+          49584614
+        ],
+        "gzip_ms": 81.531885,
+        "avx2": true,
+        "scan_ms": 36.750194
+      },
+      {
+        "start_to_ready_ms": 129.421,
+        "pause_ms": 0.358,
+        "create_ms": 82.866,
+        "resume_api_ms": 0.886,
+        "resume_to_ping_ms": 6.354,
+        "scheduling": {},
+        "ticks_before": [
+          18103306,
+          18289560
+        ],
+        "ticks_restored": [
+          49103677,
+          49843372
+        ],
+        "gzip_ms": 82.152418,
+        "avx2": true,
+        "scan_ms": 33.307708
+      },
+      {
+        "start_to_ready_ms": 172.622,
+        "pause_ms": 0.297,
+        "create_ms": 81.849,
+        "resume_api_ms": 0.914,
+        "resume_to_ping_ms": 6.427,
+        "scheduling": {},
+        "ticks_before": [
+          18151742,
+          18304990
+        ],
+        "ticks_restored": [
+          49003375,
+          49648527
+        ],
+        "gzip_ms": 81.432613,
+        "avx2": true,
+        "scan_ms": 33.244594
+      },
+      {
+        "start_to_ready_ms": 140.747,
+        "pause_ms": 0.294,
+        "create_ms": 109.45,
+        "resume_api_ms": 0.813,
+        "resume_to_ping_ms": 5.895,
+        "scheduling": {},
+        "ticks_before": [
+          18070256,
+          18228886
+        ],
+        "ticks_restored": [
+          49021976,
+          49788633
+        ],
+        "gzip_ms": 82.091782,
+        "avx2": true,
+        "scan_ms": 33.514222
+      },
+      {
+        "start_to_ready_ms": 130.005,
+        "pause_ms": 0.283,
+        "create_ms": 83.923,
+        "resume_api_ms": 0.917,
+        "resume_to_ping_ms": 6.258,
+        "scheduling": {},
+        "ticks_before": [
+          18113022,
+          18158465
+        ],
+        "ticks_restored": [
+          48518722,
+          49067546
+        ],
+        "gzip_ms": 81.759481,
+        "avx2": true,
+        "scan_ms": 40.701437
+      },
+      {
+        "start_to_ready_ms": 132.061,
+        "pause_ms": 0.256,
+        "create_ms": 86.211,
+        "resume_api_ms": 0.889,
+        "resume_to_ping_ms": 6.013,
+        "scheduling": {},
+        "ticks_before": [
+          18039944,
+          18162292
+        ],
+        "ticks_restored": [
+          48683170,
+          49388832
+        ],
+        "gzip_ms": 82.006417,
+        "avx2": true,
+        "scan_ms": 36.561696
+      }
+    ]
+  }
+}

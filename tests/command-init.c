@@ -64,6 +64,8 @@ static int command(char request) {
     if (pid < 0) return -1;
     if (!pid) {
         switch (request) {
+        case 'g': execl("/bin/gzip", "gzip", "-t", "/bin/log.gz", NULL); break;
+        case 'm': execl("/bin/scan", "scan", NULL); break;
         case 'T': case 'A': execl("/bin/true", "true", NULL); break;
         case 'U': execl("/bin/uname", "uname", "-s", NULL); break;
         case 'S': execl("/bin/sh", "sh", "-c", "/bin/uname -s", NULL); break;
@@ -164,6 +166,27 @@ static int check_core(unsigned id, unsigned count) {
     return a == id && (b & 0xffff) == id && !(c & 0x7ff);
 }
 
+// Hold a distinct live YMM15 on each pinned vCPU. No calls or spills
+// between the AVX2 instruction and the parent's post-resume release.
+static int hold_vector(unsigned id) {
+    unsigned char input[32], output[32];
+    for (unsigned j = 0; j < sizeof input; j++) input[j] = 17 + 7 * id + j;
+    __asm__ volatile(
+        "vmovdqu %[in], %%ymm15\n"
+        "vpaddb %%ymm15, %%ymm15, %%ymm15\n"
+        "movq $1, (%[flag])\n"
+        "1: pause\n"
+        "cmpq $2, (%[flag])\n"
+        "jne 1b\n"
+        "vmovdqu %%ymm15, %[out]\n"
+        "vzeroupper"
+        : [out] "=m"(output) : [in] "m"(input), [flag] "r"(&load[id].ticks)
+        : "ymm15", "memory", "cc");
+    for (unsigned j = 0; j < sizeof output; j++)
+        if (output[j] != 2 * input[j]) return 11;
+    return 0;
+}
+
 static int cpu_probe(char cmd) {
     cpu_set_t mask;
     if (sched_getaffinity(0, sizeof mask, &mask)) return -1;
@@ -182,7 +205,8 @@ static int cpu_probe(char cmd) {
         if (sched_setaffinity(0, sizeof mask, &mask)) return -1;
         return dprintf(1, "%s %d\n", amd_guest() ? "AMD" : "Intel", n);
     }
-    if (cmd == 'L' || cmd == 'N') {
+    if (cmd == 'y' && !__builtin_cpu_supports("avx2")) return -1;
+    if (cmd == 'L' || cmd == 'N' || cmd == 'y') {
         if (load) return -1;
         load = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
         if (load == MAP_FAILED) return -1;
@@ -194,15 +218,34 @@ static int cpu_probe(char cmd) {
                 CPU_SET(i, &mask);
                 if (sched_setaffinity(0, sizeof mask, &mask) || sched_getcpu() != i) _exit(8);
                 if (n > 1 && !check_core(i, present ? present : n)) _exit(9);
+                if (cmd == 'y') _exit(hold_vector(i));
                 // Diagnostic only. Leave the guest agent at normal priority
                 // while keeping every CPU busy on the same counter loop.
                 if (cmd == 'N' && nice(10) != 10) _exit(10);
                 for (;;) atomic_fetch_add_explicit(&load[i].ticks, 1, memory_order_relaxed);
             }
         }
+        if (cmd == 'y') {
+            uint64_t deadline = now() + 3000000000ULL;
+            for (int i = 0; i < n; ++i)
+                while (!atomic_load(&load[i].ticks)) {
+                    if (now() > deadline) return -1;
+                    usleep(1000);
+                }
+        }
         return dprintf(1, "started\n");
     }
     if (!load) return -1;
+    if (cmd == 'z') {
+        for (int i = 0; i < n; ++i) atomic_store(&load[i].ticks, 2);
+        for (int i = 0; i < n; ++i) {
+            int status;
+            if (waitpid(workers[i], &status, 0) != workers[i] || status != 0) return -1;
+        }
+        munmap(load, 4096);
+        load = NULL;
+        return dprintf(1, "vectors ok\n");
+    }
     if (cmd == 'Z') {
         for (int i = 0; i < n; ++i) {
             if (kill(workers[i], SIGKILL) || waitpid(workers[i], NULL, 0) != workers[i]) return -1;
@@ -237,7 +280,7 @@ int main(int argc, char **argv) {
             if (resize_probe(request) < 0) return 8;
             continue;
         }
-        if (request == 't' || request == 'O' || request == 'L' || request == 'N' || request == 'R' || request == 'Z') {
+        if (request == 'y' || request == 'z' || request == 't' || request == 'O' || request == 'L' || request == 'N' || request == 'R' || request == 'Z') {
             if (cpu_probe(request) < 0) return 8;
             continue;
         }

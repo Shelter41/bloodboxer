@@ -170,6 +170,8 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, serial: 
     for i in 0..cpus.total {
         rc = Kvm.capture(cpus.fds[i], i.to_u32(), mut image[i * stride..(i + 1) * stride])
         if rc < 0 { return rc }
+        let record = image[i * stride..(i + 1) * stride]
+        if std.bytes.load_u32_le(record, 60) == PORTABLE_AVX2 && !valid_avx_state(record, Kvm.xsave_offset()) { return -95 }
     }
     encode_prefix(mut image, ram.bytes, cpus.total)
     rc = Kvm.random(mut image[24..40])

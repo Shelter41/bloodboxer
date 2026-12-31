@@ -150,7 +150,12 @@ and mask retain their version 1 snapshot meanings. The SMP path also sets the gu
 core count, APIC IDs and cache-sharing fields.
 
 [Portable snapshots](portable.md) require a fixed CPUID layout from the
-first boot. [Blood](../portable.blood) checks the source or destination's
+first boot. The `probe-portable` command configures one disposable vCPU
+through the regular CPUID and MSR path without entering `KVM_RUN`.
+[Blood](../portable.blood) chooses a common profile and clock from the
+local capabilities and the other host's report. A saved CPU takes
+precedence over negotiation. Conflicting settings fail before execution.
+Blood checks the source or destination's
 KVM features and supplies a fixed register list. Version 3 binds the
 profile ID at offset 60 to the version in the state and memory headers.
 The first CPU's saved kHz value selects the rate on restore. The KVM
@@ -163,8 +168,18 @@ after `KVM_CREATE_IRQCHIP` and a successful
 [`KVM_CAP_TSC_DEADLINE_TIMER` check](https://docs.kernel.org/virt/kvm/api.html).
 The supported CPUID table alone can omit that bit on AMD. The additional
 MSR, `IA32_TSC_DEADLINE`, is restored after the TSC. This preserves
-the original twelve-register contract for `portable-v1`. The two profiles
-use the same version 3 container and reject each other's records.
+the original twelve-register contract for `portable-v1`.
+
+`portable-avx2` adds XSAVE, AVX, AVX2, BMI1 and BMI2 to v2. The
+[glibc 2.39 selector](https://github.com/bminor/glibc/blob/release/2.39/master/sysdeps/x86_64/multiarch/ifunc-evex.h)
+checks BMI2 as well as AVX2 for the optimized search path. CPUID leaf
+0xD exposes only x87, SSE and the 256-byte YMM upper halves at offset
+576. KVM tracks OSXSAVE as the guest changes CR4. The
+[KVM binding](../snapshot.h) checks the ABI size and offsets and uses
+the existing XSAVE and XCR ioctls. Blood validates the XCR0 record,
+standard header and unused tail at capture and before restore. All
+profiles retain distinct IDs in version 3. Never restore an AVX2
+record as v2, even if a particular guest has no live YMM registers.
 
 | Linux boundary | Why it stays in C | Decisions still coupled to the ABI |
 | --- | --- | --- |

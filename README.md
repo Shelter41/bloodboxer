@@ -217,14 +217,17 @@ Configure the machine and boot source, then send `InstanceStart` to
 `PUT /actions`. Use `PATCH /vm` to pause or resume. The
 [snapshot integration test](scripts/test-snapshot.py) shows a complete
 save and restore sequence. Bloodboxer uses its own snapshot format.
-Native snapshots require the same host and CPU profile. For transfers
-between Intel and AMD, select [`portable-v2`](docs/portable.md) before first
-boot and again at restore. Writable ext4 guests resumed in both directions
-at 1, 2 and 8 vCPUs. Copy the root disk separately while paused.
-The [deadline timer](benchmarks/intel-deadline/README.md) cut two-vCPU
-startup from 223 ms to 116 ms on the Intel test host.
-For disk guests, copy the backing disk while paused and give each restored
-VM a private writable copy.
+Restore reads the saved CPU profile and clock automatically. For a new
+VM that can move between Intel and AMD, pass the target's
+[`probe-portable` report](docs/portable.md) as `BLOODBOXER_PEER` before
+boot. A fresh VM without a peer uses the native CPU unless overridden.
+Writable ext4 guests resumed in both directions at 1, 2 and 8 vCPUs.
+Copy the disk while paused and give every clone a private writable copy.
+
+For vector workloads, opt in with [`BLOODBOXER_CPU=portable-avx2`](docs/portable.md#opt-in-to-avx2)
+when both hosts report AVX2 support. See the
+[four-way comparison](benchmarks/intel-avx2/README.md) with portable v2,
+native Bloodboxer and Firecracker.
 
 ## How it works
 

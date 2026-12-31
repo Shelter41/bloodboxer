@@ -1,5 +1,5 @@
 // Native KVM ABI records for a trusted serial Linux VM. Version 3 uses
-// the same offsets with a fixed CPU profile and legacy floating-point state.
+// the same offsets with a fixed CPU profile and either legacy FPU or AVX state.
 // No pointers, live descriptors, host thread stacks or uninitialized
 // padding in the file. A different reader layout must bump SNAP_VERSION.
 #include <sys/random.h>
@@ -27,6 +27,17 @@ struct machine {
 };
 _Static_assert(offsetof(struct machine, khz) == 48 && offsetof(struct machine, mask) == 60 &&
                sizeof(struct kvm_fpu) <= sizeof(struct kvm_xsave), "snapshot profile layout");
+_Static_assert(sizeof(struct kvm_xsave) == 4096 &&
+               offsetof(struct machine, xcrs) == offsetof(struct machine, xsave) + 4100 &&
+               offsetof(struct kvm_xcrs, xcrs[0].xcr) == 8 &&
+               offsetof(struct kvm_xcrs, xcrs[0].value) == 16, "portable XSAVE layout");
+uint64_t bb_xsave_offset(void) { return offsetof(struct machine, xsave); }
+int bb_xsave_supported(int fd) {
+    int size = ioctl(fd, KVM_CHECK_EXTENSION, (unsigned long)KVM_CAP_XSAVE2);
+    return size >= 0 && size <= (int)sizeof(struct kvm_xsave) &&
+           ioctl(fd, KVM_CHECK_EXTENSION, (unsigned long)KVM_CAP_XSAVE) > 0 &&
+           ioctl(fd, KVM_CHECK_EXTENSION, (unsigned long)KVM_CAP_XCRS) > 0;
+}
 uint64_t bb_machine_size(void) { return sizeof(struct machine); }
 uint64_t bb_device_offset(void) { return offsetof(struct machine, console); }
 
@@ -47,8 +58,10 @@ static int msr_io(int cpu, struct kvm_msr_entry *entry, int write_msr) {
 // All vCPUs in this process use the same Blood-supplied register order.
 // Copy the borrowed slice and verify the selected TSC rate before any run.
 struct msr_indices { uint32_t count; uint32_t index[MAX_MSRS]; };
+// KVM_GET_MSR_INDEX_LIST needs count and indices packed together.
+static int portable_xsave;
 static struct msr_indices fixed_msrs;
-int bb_portable(int cpu, uint32_t khz, const uint32_t *indices, size_t count) {
+int bb_portable(int cpu, uint32_t khz, const uint32_t *indices, size_t count, int extended) {
     if (!count || count > MAX_MSRS || khz > INT_MAX) return -EINVAL;
     int native = ioctl(cpu, KVM_GET_TSC_KHZ, 0UL);
     if (native <= 0) return -ENOTSUP;
@@ -63,6 +76,7 @@ int bb_portable(int cpu, uint32_t khz, const uint32_t *indices, size_t count) {
     }
     memcpy(fixed_msrs.index, indices, count * sizeof(*indices));
     fixed_msrs.count = count;
+    portable_xsave = extended;
     return 0;
 }
 
@@ -75,7 +89,8 @@ static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load, uin
     int khz = ioctl(cpu, KVM_GET_TSC_KHZ, 0UL);
     if (khz <= 0 || !list.count || list.count > MAX_MSRS) return -ENOTSUP;
     // This layout covers the original 4 KiB XSAVE ABI only.
-    if (!portable && ioctl(kvm, KVM_CHECK_EXTENSION, KVM_CAP_XSAVE2) > (int)sizeof s->xsave)
+    int legacy = portable && !portable_xsave;
+    if (!legacy && ioctl(kvm, KVM_CHECK_EXTENSION, (unsigned long)KVM_CAP_XSAVE2) > (int)sizeof s->xsave)
         return -ENOTSUP;
     if (!load) {
         s->khz = khz;
@@ -84,9 +99,9 @@ static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load, uin
         CHECK_IOCTL(cpu, KVM_GET_REGS, &s->regs);
         CHECK_IOCTL(cpu, KVM_GET_SREGS, &s->sregs);
         CHECK_IOCTL(cpu, KVM_GET_MP_STATE, &s->mp);
-        // The portable CPU exposes x87 and SSE only. Keep the rest of the
+        // The original portable CPUs expose x87 and SSE only. Keep the rest of the
         // zero-initialized XSAVE slot empty, independent of host XCR0.
-        if (portable) CHECK_IOCTL(cpu, KVM_GET_FPU, &s->xsave);
+        if (legacy) CHECK_IOCTL(cpu, KVM_GET_FPU, &s->xsave);
         else {
             CHECK_IOCTL(cpu, KVM_GET_XSAVE, &s->xsave);
             CHECK_IOCTL(cpu, KVM_GET_XCRS, &s->xcrs);
@@ -124,7 +139,7 @@ static int machine_io(int kvm, int vm, int cpu, struct machine *s, int load, uin
     }
     CHECK_IOCTL(cpu, KVM_SET_SREGS, &s->sregs);
     CHECK_IOCTL(cpu, KVM_SET_REGS, &s->regs);
-    if (portable) CHECK_IOCTL(cpu, KVM_SET_FPU, &s->xsave);
+    if (legacy) CHECK_IOCTL(cpu, KVM_SET_FPU, &s->xsave);
     else {
         CHECK_IOCTL(cpu, KVM_SET_XCRS, &s->xcrs);
         CHECK_IOCTL(cpu, KVM_SET_XSAVE, &s->xsave);

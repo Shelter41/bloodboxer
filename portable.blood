@@ -5,31 +5,49 @@ namespace bloodboxer
 // Changing a leaf, clock rules, register set or FPU layout needs a new ID.
 priv const PORTABLE_V1: u32 = 0x31504242
 priv const PORTABLE_V2: u32 = 0x32504242
+priv const PORTABLE_AVX2: u32 = 0x41504242
+priv const AVX_C: u32 = (1 << 26) | (1 << 28) // XSAVE + AVX. KVM tracks OSXSAVE via CR4.
+priv const AVX_B: u32 = (1 << 3) | (1 << 5) | (1 << 8) // BMI1, AVX2, BMI2
 priv const DEADLINE_TIMER: u32 = 1 << 24
 
 priv fn portable_profile(kind: u32) -> bool {
-    kind == PORTABLE_V1 || kind == PORTABLE_V2
+    kind == PORTABLE_V1 || kind == PORTABLE_V2 || kind == PORTABLE_AVX2
 }
 
 priv const PORTABLE_MODEL: u32 = 0x306c3
 @derive(Copy)
 priv struct CpuPolicy { kind: u32, khz: u32 }
 
-// A host without hardware scaling sets the rate for a migration pair.
-// Zero is internal only and selects the local rate for a fresh VM.
+priv fn parse_khz(rate: str, offset: u64) -> Option<u32> {
+    if rate.len <= offset || rate.len > offset + 9 { return .None }
+    let khz = 0u32
+    for i in offset..rate.len {
+        let c = rate.byte(i)
+        if c < 48 || c > 57 { return .None }
+        khz = khz * 10 + (c - 48).to_u32()
+    }
+    if khz == 0 { return .None }
+    .Some(khz)
+}
+
+// The saved model always wins in auto mode. Explicit settings remain
+// constraints so callers can restrict which snapshots they accept.
 priv fn cpu_policy(name: str, rate: str, image: [u8]) -> Option<CpuPolicy> {
-    let kind = if name == "host" { 0u32 } else if name == "intel-no-pmu" { 1u32 }
-        else if name == "portable-v1" { PORTABLE_V1 }
-        else if name == "portable-v2" { PORTABLE_V2 } else { return .None }
-    let khz: u32 = 0
-    if rate != "" {
-        if !portable_profile(kind) || rate.len > 9 { return .None }
-        for i in 0..rate.len {
-            let c = rate.byte(i)
-            if c < 48 || c > 57 { return .None }
-            khz = khz * 10 + (c - 48).to_u32()
+    let kind = if name == "auto" {
+        if image.len == 0 { 0u32 } else {
+            if image.len < 64 { return .None }
+            let saved = std.bytes.load_u32_le(image, 60)
+            if saved > 1 && !portable_profile(saved) { return .None }
+            saved
         }
-        if khz == 0 { return .None }
+    } else if name == "host" { 0u32 } else if name == "intel-no-pmu" { 1u32 }
+        else if name == "portable-v1" { PORTABLE_V1 }
+        else if name == "portable-v2" { PORTABLE_V2 }
+        else if name == "portable-avx2" { PORTABLE_AVX2 } else { return .None }
+    let khz = 0u32
+    if rate != "" {
+        if !portable_profile(kind) { return .None }
+        khz = parse_khz(rate, 0) ?? return .None
     }
     if image.len != 0 && portable_profile(kind) {
         if image.len < 64 { return .None }
@@ -67,12 +85,37 @@ priv fn portable_host(ids: [u8]) -> bool {
     basic && extended && widths && clock
 }
 
+// Require the standard XSAVE layout. Other components, including AVX-512
+// and PKRU, must not become part of the virtual CPU on a wider host.
+priv fn avx_host(ids: [u8]) -> bool {
+    if ids.len < 8 { return false }
+    let n = std.bytes.load_u32_le(ids, 0).to_u64()
+    if n > (ids.len - 8) / 40 { return false }
+    let basic = false
+    let vector = false
+    let state = false
+    let upper = false
+    for i in 0..n {
+        let at = 8 + i * 40
+        let leaf = std.bytes.load_u32_le(ids, at)
+        let sub = std.bytes.load_u32_le(ids, at + 4)
+        let a = std.bytes.load_u32_le(ids, at + 12)
+        let b = std.bytes.load_u32_le(ids, at + 16)
+        let c = std.bytes.load_u32_le(ids, at + 20)
+        if leaf == 1 && sub == 0 { basic = c & AVX_C == AVX_C }
+        if leaf == 7 && sub == 0 { vector = b & AVX_B == AVX_B }
+        if leaf == 13 && sub == 0 { state = a & 7 == 7 && c >= 832 }
+        if leaf == 13 && sub == 2 { upper = a == 256 && b == 576 && c & 1 == 0 }
+    }
+    basic && vector && state && upper
+}
+
 priv fn cpu_leaf(mut ids: [u8], leaf: u32, sub: u32, a: u32, b: u32, c: u32, d: u32) {
     let n = std.bytes.load_u32_le(ids, 0)
     let at = 8 + 40 * n.to_u64()
     std.bytes.store_u32_le_slice(mut ids, at, leaf)
     std.bytes.store_u32_le_slice(mut ids, at + 4, sub)
-    if leaf == 4 || leaf == 7 || leaf == 11 { ids[at + 8] = 1 }
+    if leaf == 4 || leaf == 7 || leaf == 11 || leaf == 13 { ids[at + 8] = 1 }
     std.bytes.store_u32_le_slice(mut ids, at + 12, a)
     std.bytes.store_u32_le_slice(mut ids, at + 16, b)
     std.bytes.store_u32_le_slice(mut ids, at + 20, c)
@@ -83,15 +126,20 @@ priv fn cpu_leaf(mut ids: [u8], leaf: u32, sub: u32, a: u32, b: u32, c: u32, d: 
 priv fn portable_cpu(mut ids: [u8], id: u32, count: u32, kind: u32, timer: bool) -> bool {
     // KVM supplies the in-kernel LAPIC. A deadline timer lets Linux skip
     // calibrating its periodic timer during SMP startup.
-    let deadline = kind == PORTABLE_V2
+    let avx = kind == PORTABLE_AVX2
+    let deadline = kind == PORTABLE_V2 || avx
     // KVM_CAP_TSC_DEADLINE_TIMER with KVM_CREATE_IRQCHIP is sufficient
     // even if KVM_GET_SUPPORTED_CPUID omits the physical CPU flag.
     if deadline && !timer { return false }
     let features = if deadline { BASE_C | DEADLINE_TIMER } else { BASE_C }
     if !portable_profile(kind) || ids.len < 8 + 22 * 40 || !portable_host(ids) { return false }
+    if avx {
+        if ids.len < 8 + 25 * 40 || !avx_host(ids) { return false }
+        features = features | AVX_C
+    }
     // Start from zero so even unrecognized host leaves disappear.
     for i in 0..ids.len { ids[i] = 0 }
-    cpu_leaf(mut ids, 0, 0, 11, 0x756e6547, 0x6c65746e, 0x49656e69)
+    cpu_leaf(mut ids, 0, 0, if avx { 13 } else { 11 }, 0x756e6547, 0x6c65746e, 0x49656e69)
     cpu_leaf(mut ids, 1, 0, PORTABLE_MODEL, 0x10800, features | 0x80000000, BASE_D)
     cpu_leaf(mut ids, 2, 0, 1, 0, 0, 0)
     // 64-byte lines, private 32 KiB L1 data and instruction caches,
@@ -101,18 +149,24 @@ priv fn portable_cpu(mut ids: [u8], id: u32, count: u32, kind: u32, timer: bool)
     cpu_leaf(mut ids, 4, 2, 0x143, 0x1c0003f, 511, 0)
     cpu_leaf(mut ids, 4, 3, 0x163, 0x3c0003f, 8191, 0)
     cpu_leaf(mut ids, 4, 4, 0, 0, 0, 0)
-    cpu_leaf(mut ids, 7, 0, 0, 0, 0, 0)
+    cpu_leaf(mut ids, 7, 0, 0, if avx { AVX_B } else { 0 }, 0, 0)
     cpu_leaf(mut ids, 10, 0, 0, 0, 0, 0)
     cpu_leaf(mut ids, 11, 0, 0, 1, 0x100, 0)
     cpu_leaf(mut ids, 11, 1, 0, 1, 0x201, 0)
     cpu_leaf(mut ids, 11, 2, 0, 0, 2, 0)
+    if avx {
+        // KVM updates D.0 EBX as XCR0 changes. No compacted XSAVE.
+        cpu_leaf(mut ids, 13, 0, 7, 576, 832, 0)
+        cpu_leaf(mut ids, 13, 1, 0, 0, 0, 0)
+        cpu_leaf(mut ids, 13, 2, 256, 576, 0, 0)
+    }
     // Expose only the new KVM clock pair. No host PV scheduling state.
     cpu_leaf(mut ids, 0x40000000, 0, 0x40000001, 0x4b4d564b, 0x564b4d56, 0x4d)
     cpu_leaf(mut ids, 0x40000001, 0, 8, 0, 0, 0)
     cpu_leaf(mut ids, 0x80000000, 0, 0x80000008, 0, 0, 0)
     cpu_leaf(mut ids, 0x80000001, 0, 0, 0, 1, EXT_D)
     cpu_leaf(mut ids, 0x80000002, 0, 0x6f6f6c42, 0x786f6264, 0x70207265, 0x6174726f)
-    cpu_leaf(mut ids, 0x80000003, 0, 0x20656c62, if deadline { 0x3276 } else { 0x3176 }, 0, 0)
+    cpu_leaf(mut ids, 0x80000003, 0, 0x20656c62, if avx { 0x32787661 } else if deadline { 0x3276 } else { 0x3176 }, 0, 0)
     cpu_leaf(mut ids, 0x80000004, 0, 0, 0, 0, 0)
     cpu_leaf(mut ids, 0x80000007, 0, 0, 0, 0, 0)
     cpu_leaf(mut ids, 0x80000008, 0, 0x3027, 0, 0, 0)
@@ -128,6 +182,96 @@ priv fn prepare_portable(cpu: i32, policy: CpuPolicy) -> i32 needs { Kvm } {
         0x174, 0x175, 0x176, 0xc0000081, 0xc0000082, 0xc0000083, 0xc0000084,
         0xc0000102, 0x277, 0x10, 0x4b564d00, 0x4b564d01, 0x6e0
     ]
-    let end = if policy.kind == PORTABLE_V2 { 13u64 } else { 12u64 }
-    Kvm.portable(cpu, policy.khz, msrs[0..end])
+    let end = if policy.kind == PORTABLE_V1 { 12u64 } else { 13u64 }
+    Kvm.portable(cpu, policy.khz, msrs[0..end], if policy.kind == PORTABLE_AVX2 { 1 } else { 0 })
+}
+
+@derive(Copy)
+priv struct Peer { deadline: bool, avx2: bool, scaling: bool, khz: u32 }
+
+// A peer advertises its best portable profile and native clock. Even
+// with scaling, KVM must confirm the exact requested rate on each vCPU.
+priv fn local_peer(fd: i32, cpu: i32) -> Option<Peer> needs { Kvm } {
+    let khz = Kvm.tsc_khz(cpu)
+    let scaling = Kvm.tsc_control(fd)
+    let timer = Kvm.deadline_timer(fd)
+    if khz <= 0 || khz > 999999999 || scaling < 0 || timer < 0 { return .None }
+    let avx2 = false
+    if timer > 0 && Kvm.xsave_supported(fd) > 0 {
+        let ids: [u8; 10248] = [0; 10248]
+        std.bytes.store_u32_le_slice(mut ids, 0, 256)
+        if Kvm.get_cpuid(fd, mut ids) < 0 { return .None }
+        avx2 = avx_host(ids)
+    }
+    .Some(Peer { deadline: timer > 0, avx2, scaling: scaling > 0, khz: khz.to_u32() })
+}
+
+priv fn peer_text(peer: Peer) -> str {
+    let version = if peer.avx2 { "avx2" } else if peer.deadline { "v2" } else { "v1" }
+    let mode = if peer.scaling { "scale" } else { "fixed" }
+    "$version:$mode:${peer.khz}"
+}
+
+priv fn parse_peer(token: str) -> Option<Peer> {
+    let avx2 = std.text.starts_with(token, "avx2:")
+    let khz = parse_khz(token, if avx2 { 11 } else { 9 }) ?? return .None
+    let peer = Peer { deadline: avx2 || std.text.starts_with(token, "v2:"), avx2,
+                      scaling: std.text.starts_with(token, "avx2:scale:") || std.text.starts_with(token, "v1:scale:") || std.text.starts_with(token, "v2:scale:"), khz }
+    if peer_text(peer) != token { return .None }
+    .Some(peer)
+}
+
+priv fn pair_policy(local: Peer, target: Peer, name: str, rate: str, image: [u8]) -> Option<CpuPolicy> {
+    let timer = local.deadline && target.deadline
+    let selected = if name == "auto" && image.len == 0 {
+        if timer { "portable-v2" } else { "portable-v1" }
+    } else { name }
+    let policy = cpu_policy(selected, rate, image) ?? return .None
+    if !portable_profile(policy.kind) || (policy.kind == PORTABLE_V2 && !timer) { return .None }
+    if policy.kind == PORTABLE_AVX2 && !(timer && local.avx2 && target.avx2) { return .None }
+    // A fixed clock takes precedence. For two scalable clocks, pick the
+    // lower native rate so both hosts derive the same answer independently.
+    let khz = if policy.khz != 0 { policy.khz }
+        else if !local.scaling { local.khz }
+        else if !target.scaling || target.khz < local.khz { target.khz }
+        else { local.khz }
+    if (!local.scaling && khz != local.khz) || (!target.scaling && khz != target.khz) { return .None }
+    .Some(CpuPolicy { kind: policy.kind, khz })
+}
+
+// Exercise the CPUID and register path on a disposable vCPU. No guest
+// RAM, kernel image, host inventory or KVM_RUN is needed for discovery.
+priv fn probe_portable(device: KvmDevice) -> u8 needs { Kvm, std.sys.Stdio } {
+    let machine = create_machine(device) catch { e => return error("KVM_CREATE_VM", e.rc) }
+    defer close_machine(move machine)
+    let rc = Kvm.irqchip(machine.fd)
+    if rc < 0 { return error("KVM_CREATE_IRQCHIP", rc) }
+    let processor = create_vcpu(machine, 0) catch { e => return error("KVM_CREATE_VCPU", e.rc) }
+    defer close_vcpu(move processor)
+    let .Some(peer) = local_peer(device.fd, processor.fd) else { return error("probe CPU clock", -95) }
+    let kind = if peer.avx2 { PORTABLE_AVX2 } else if peer.deadline { PORTABLE_V2 } else { PORTABLE_V1 }
+    rc = configure_cpu(device.fd, processor.fd, CpuPolicy { kind, khz: peer.khz }, 0, 1)
+    if rc < 0 { return error("probe portable CPU", rc) }
+    std.sys.Stdio.write_out("${peer_text(peer)}\n") ?? return 1
+    0
+}
+
+// An empty result from a failed probe must not silently boot a native VM.
+priv fn peer_offer() -> Option<str> needs { std.sys.Env } {
+    let value = std.os.env("BLOODBOXER_PEER") ?? return .None
+    .Some(value)
+}
+
+// The C boundary asserts the KVM offsets. Only standard x87, SSE and
+// YMM state can migrate. Refuse extra components and compacted headers.
+priv fn valid_avx_state(record: [u8], at: u64) -> bool {
+    if at > record.len || record.len - at < 4100 + 24 { return false }
+    let xcr = at + 4100 // 4 KiB plus four bytes of ABI alignment
+    if std.bytes.load_u64_le(record, xcr) != 1 || std.bytes.load_u64_le(record, xcr + 8) != 0 { return false }
+    let enabled = std.bytes.load_u64_le(record, xcr + 16)
+    if enabled != 1 && enabled != 3 && enabled != 7 { return false }
+    if std.bytes.load_u64_le(record, at + 512) > 7 { return false }
+    for i in 520..576 { if record[at + i] != 0 { return false } }
+    for i in 832..4096 { if record[at + i] != 0 { return false } }
+    true
 }

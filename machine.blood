@@ -63,7 +63,8 @@ priv fn configure_cpu(fd: i32, cpu: i32, policy: CpuPolicy, id: u64, count: u64)
     let rc = Kvm.get_cpuid(fd, mut ids)
     if rc < 0 { return rc }
     if portable_profile(policy.kind) {
-        let timer = policy.kind == PORTABLE_V2 && Kvm.deadline_timer(fd) > 0
+        if policy.kind == PORTABLE_AVX2 && Kvm.xsave_supported(fd) <= 0 { return -95 }
+        let timer = policy.kind != PORTABLE_V1 && Kvm.deadline_timer(fd) > 0
         if !portable_cpu(mut ids, id.to_u32(), count.to_u32(), policy.kind, timer) { return -95 }
         rc = Kvm.set_cpuid(cpu, ids, PORTABLE_MODEL, policy.kind)
         if rc < 0 { return rc }

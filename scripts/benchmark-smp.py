@@ -78,7 +78,7 @@ def scheduling(pid, start):
                 created=len(end.keys() - start.keys()), exited=len(start.keys() - end.keys()))
 
 
-def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, settle_ms):
+def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, settle_ms, throughput):
     with tempfile.TemporaryDirectory() as tmp:
         sock = Path(tmp) / "api"
         state, ram = Path(tmp) / "state", Path(tmp) / "ram"
@@ -90,6 +90,19 @@ def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, s
             read(proc, b"BB_READY\n")
             ready = elapsed(start)
             check(int(request(proc, b"O")) == cpus, "unexpected number of online CPUs")
+            workload = {}
+            if throughput:
+                # The guest reports the elapsed time around fork/exec/wait.
+                # gzip -t validates the CRC and scan checks every search.
+                for cmd, field in [(b"g", "gzip_ms"), (b"m", "scan_ms")]:
+                    reply = request(proc, cmd)
+                    if cmd == b"m":
+                        flag, _, ack = reply.partition(b"\n")
+                        check(flag in (b"avx2", b"no-avx2"), reply)
+                        workload["avx2"] = flag == b"avx2"
+                        reply = ack or read(proc, b"\n").strip()
+                    check(reply.startswith(b"@") and len(reply) == 9, reply)
+                    workload[field] = int(reply[1:], 16) / 1e6
             check(request(proc, b"N" if background else b"L") == b"started", "start workers")
             before = progress(proc, [0] * cpus)
             # Separate the last console write from pause without changing
@@ -133,7 +146,7 @@ def trial(binary, reference, boot, cpus, memory, profile, hold_ms, background, s
             check(request(proc, b"Z") == b"stopped", "stop restored workers")
         return dict(start_to_ready_ms=ready, pause_ms=pause, create_ms=save,
                     resume_api_ms=ack, resume_to_ping_ms=resume, scheduling=stats,
-                    ticks_before=before, ticks_restored=after)
+                    ticks_before=before, ticks_restored=after, **workload)
 
 
 def main():
@@ -145,8 +158,12 @@ def main():
     parser.add_argument("--memory-mib", type=int, default=256)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--baseline", type=Path, help="rotate an earlier SMP build with both VMMs")
-    parser.add_argument("--baseline-cpu", choices=("host", "intel-no-pmu", "portable-v1", "portable-v2"),
+    profiles = ("host", "intel-no-pmu", "portable-v1", "portable-v2", "portable-avx2")
+    parser.add_argument("--compare-cpu", choices=profiles, help="rotate another CPU profile on the current executable")
+    parser.add_argument("--baseline-cpu", choices=profiles,
                         help="CPU profile for the baseline binary only")
+    parser.add_argument("--throughput", action="store_true",
+                        help="also time 32 MiB gzip decompression and 2 GiB of libc byte searches")
     parser.add_argument("--background-load", action="store_true",
                         help="run only the pinned guest counter loops at nice +10")
     parser.add_argument("--settle-ms", type=int, default=0,
@@ -169,20 +186,24 @@ def main():
     if args.baseline:
         files["baseline"] = args.baseline.resolve(strict=True)
         samples["baseline"] = []
+    if args.compare_cpu:
+        files["comparison"] = files["bloodboxer"]
+        samples["comparison"] = []
     names = list(samples)
     profile = os.getenv("BLOODBOXER_CPU", "host")
+    modes = dict(baseline=args.baseline_cpu or profile, comparison=args.compare_cpu)
     for i in range(args.runs + 1):
         for key in names:
-            os.environ["BLOODBOXER_CPU"] = args.baseline_cpu if key == "baseline" and args.baseline_cpu else profile
+            os.environ["BLOODBOXER_CPU"] = modes.get(key, profile)
             row = trial(files[key], key == "firecracker", boot, args.vcpus, args.memory_mib,
-                        args.schedstat, args.hold_ms, args.background_load, args.settle_ms)
+                        args.schedstat, args.hold_ms, args.background_load, args.settle_ms, args.throughput)
             if i:
                 samples[key].append(row)
         names = names[1:] + names[:1]
     medians = {k: {field: statistics.median(r[field] for r in rows)
                    for field in rows[0] if field.endswith("_ms")} for k, rows in samples.items()}
     print(json.dumps(dict(host_kernel=platform.release(), cpu_vendor=vendor(), cpu_profile=profile,
-          baseline_cpu=args.baseline_cpu or (profile if args.baseline else None),
+          baseline_cpu=args.baseline_cpu or (profile if args.baseline else None), compare_cpu=args.compare_cpu,
           vcpus=args.vcpus, hold_ms=args.hold_ms, worker_nice=10 if args.background_load else 0,
           settle_ms=args.settle_ms, memory_mib=args.memory_mib, cmdline=boot["boot_args"],
           sha256={k: hashlib.sha256(p.read_bytes()).hexdigest() for k, p in files.items()},

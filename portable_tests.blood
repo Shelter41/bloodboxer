@@ -114,3 +114,109 @@ test "portable v2 exposes identical deadline timers on Intel and AMD" {
         }
     }
 }
+
+test "auto restore selects only known snapshot profiles with the saved clock" {
+    let image: [u8; 64] = [0; 64]
+    std.bytes.store_u32_le_slice(mut image, 48, 3599998)
+    for kind in [0u32, 1u32, PORTABLE_V1, PORTABLE_V2, PORTABLE_AVX2] {
+        std.bytes.store_u32_le_slice(mut image, 60, kind)
+        let .Some(policy) = cpu_policy("auto", "", image) else { assert false; return }
+        assert policy.kind == kind
+        assert policy.khz == if kind > 1 { 3599998u32 } else { 0u32 }
+    }
+    assert cpu_policy("auto", "2400000", image) is .None
+    assert cpu_policy("auto", "", image[0..63]) is .None
+    std.bytes.store_u32_le_slice(mut image, 60, 2)
+    assert cpu_policy("auto", "", image) is .None
+}
+
+test "host probes round-trip and reject malformed offers" {
+    for name in ["avx2:scale:3300000", "avx2:fixed:3400000", "v2:fixed:3599998", "v2:scale:3600000", "v1:scale:123", "v1:fixed:1"] {
+        let .Some(peer) = parse_peer(name) else { assert false; return }
+        assert peer_text(peer) == name
+    }
+    for bad in ["", "v1:fixed:", "v3:scale:123", "v2:scale:0", "v1:scale:01", "v2:other:123", "v1:fixed:1x"] {
+        assert parse_peer(bad) is .None
+    }
+}
+
+test "portable clock selection is symmetric and never downgrades a saved CPU" {
+    let fixed = Peer { avx2: false, deadline: true, scaling: false, khz: 3599998 }
+    let scale = Peer { avx2: false, deadline: true, scaling: true, khz: 3200000 }
+    let old = Peer { avx2: false, deadline: false, scaling: true, khz: 3000000 }
+    let incompatible = Peer { avx2: false, deadline: true, scaling: false, khz: 3200000 }
+    for local in [fixed, scale] {
+        let target = if local.scaling { fixed } else { scale }
+        let .Some(pair) = pair_policy(local, target, "auto", "", "") else { assert false; return }
+        assert pair.kind == PORTABLE_V2 && pair.khz == fixed.khz
+    }
+    let .Some(common) = pair_policy(old, scale, "auto", "", "") else { assert false; return }
+    assert common.kind == PORTABLE_V1 && common.khz == old.khz
+    let .Some(reverse) = pair_policy(scale, old, "auto", "", "") else { assert false; return }
+    assert reverse.kind == common.kind && reverse.khz == common.khz
+    assert pair_policy(fixed, incompatible, "auto", "", "") is .None
+    assert pair_policy(fixed, fixed, "auto", "", "") is .Some(_)
+    assert pair_policy(scale, old, "portable-v2", "", "") is .None
+    assert pair_policy(scale, fixed, "auto", "3200000", "") is .None
+    assert pair_policy(fixed, scale, "host", "", "") is .None
+    let image: [u8; 64] = [0; 64]
+    std.bytes.store_u32_le_slice(mut image, 60, PORTABLE_V2)
+    std.bytes.store_u32_le_slice(mut image, 48, fixed.khz)
+    assert pair_policy(fixed, old, "auto", "", image) is .None
+    assert pair_policy(fixed, scale, "auto", "", image) is .Some(_)
+    assert pair_policy(incompatible, scale, "auto", "", image) is .None
+}
+
+priv fn avx_fixture(mut ids: [u8], amd: bool) {
+    portable_fixture(mut ids, amd)
+    cpu_leaf(mut ids, 7, 0, 0, 0xffffffff, 0, 0)
+    cpu_leaf(mut ids, 13, 0, 0xff, 2688, 2688, 0)
+    cpu_leaf(mut ids, 13, 2, 256, 576, 0, 0)
+}
+
+test "portable AVX2 requires standard YMM offsets, timer, XSAVE, AVX and BMI" {
+    let ids: [u8; 1008] = [0; 1008]
+    avx_fixture(mut ids, true)
+    assert !portable_cpu(mut ids, 0, 1, PORTABLE_AVX2, false)
+    assert !portable_cpu(mut ids[0..1007], 0, 1, PORTABLE_AVX2, true)
+    for i in [71u64, 264, 265, 300, 309, 341, 345] {
+        let saved = ids[i]
+        ids[i] = 0
+        assert !portable_cpu(mut ids, 0, 1, PORTABLE_AVX2, true)
+        ids[i] = saved
+    }
+    let intel: [u8; 1008] = [0; 1008]
+    avx_fixture(mut intel, false)
+    assert portable_cpu(mut ids, 1, 2, PORTABLE_AVX2, true)
+    assert portable_cpu(mut intel, 1, 2, PORTABLE_AVX2, true)
+    for i in 0..1008 { assert ids[i] == intel[i] }
+    assert ids[0] == 25 && ids[20] == 13
+    assert std.bytes.load_u32_le(ids, 68) == 0x95982201
+    assert std.bytes.load_u32_le(ids, 344) == 0x128
+    assert std.bytes.load_u32_le(ids, 540) == 7
+    assert std.bytes.load_u32_le(ids, 548) == 832
+    assert std.bytes.load_u32_le(ids, 620) == 256
+    assert std.bytes.load_u32_le(ids, 624) == 576
+}
+
+test "portable AVX2 rejects mixed peer capabilities and invalid extended state" {
+    let .Some(a) = parse_peer("avx2:scale:3200000") else { assert false; return }
+    let .Some(b) = parse_peer("v2:fixed:3400000") else { assert false; return }
+    assert pair_policy(a, b, "portable-avx2", "", "") is .None
+    assert pair_policy(b, a, "portable-avx2", "", "") is .None
+    assert pair_policy(a, a, "portable-avx2", "", "") is .Some(_)
+    let .Some(defaults) = pair_policy(a, a, "auto", "", "") else { assert false; return }
+    assert defaults.kind == PORTABLE_V2
+    let record: [u8; 4124] = [0; 4124]
+    record[4100] = 1
+    record[4116] = 7
+    record[512] = 7
+    assert valid_avx_state(record, 0)
+    assert !valid_avx_state(record, 1)
+    for i in [512u64, 520, 575, 832, 4095, 4100, 4104, 4108, 4116] {
+        let old = record[i]
+        record[i] = 8
+        assert !valid_avx_state(record, 0)
+        record[i] = old
+    }
+}

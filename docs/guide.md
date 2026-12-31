@@ -59,7 +59,7 @@ BLOODBOXER_VCPUS=4 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat tests/s
 
 The 1–8 vCPU layout has been tested on an Intel Core i7-7700 and an
 [AMD Ryzen 7 3700X](amd-kvm.md). AMD SMP targets Zen and newer CPUs.
-Use the default `BLOODBOXER_CPU=host` on AMD. The `intel-no-pmu` profile
+For native AMD guests use `BLOODBOXER_CPU=host`. The `intel-no-pmu` profile
 is Intel-only. AMD needs KVM to expose extended cache and processor
 topology leaves through `0x8000001e`. Bloodboxer rejects unsupported
 multi-vCPU configurations during CPUID setup.
@@ -341,14 +341,18 @@ resume and is excluded from saved state.
 
 Full snapshots support a 1–8 vCPU serial guest with an initramfs or one
 virtio-block root disk. Disconnecting a live TAP or vsock stream is outside
-this format. For native snapshots, use the same host, VMM build and CPU
-profile. For transfers between compatible Intel and AMD hosts, select
-[portable-v2](portable.md) before first boot and again at restore. Keep
-`portable-v1` for snapshots created with that profile.
+this format. For native snapshots, use the same host and VMM build.
+The default `BLOODBOXER_CPU=auto` uses the native CPU on a fresh boot
+and reads the saved profile on restore. To boot for a second host, set
+[`BLOODBOXER_PEER`](portable.md) to its `probe-portable` output before
+starting the source. Explicit CPU and clock settings constrain restore.
 The native
 [KVM state](../snapshot.h) includes CPU, clocks, interrupt controllers, serial,
 keyboard controller and block queue state. Native profiles support the original
-4 KiB XSAVE layout. The portable profile uses legacy x87/SSE state. These files are incompatible with Firecracker snapshots.
+4 KiB XSAVE layout. Portable v1 and v2 use legacy x87/SSE state.
+[Portable AVX2](portable.md#opt-in-to-avx2) uses the standard XSAVE
+layout with x87, SSE and YMM components. These files are incompatible
+with Firecracker snapshots.
 
 Full snapshots default to sparse RAM files. The [Blood writer](../snapshot.blood)
 checks the first eight bytes of each 4 KiB page for long runs of populated

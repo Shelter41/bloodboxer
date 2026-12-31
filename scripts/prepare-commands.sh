@@ -18,11 +18,13 @@ docker run --rm --platform linux/amd64 --network none -v "$tmp:/work" -w /work \
     clang -Wall -Wextra -Werror -static -Os /src/tests/command-init.c -o init
     mkdir -p bin lib/x86_64-linux-gnu lib64
     cp /src/scripts/guest-cpus.sh bin/
-    cp -L /bin/true /bin/sh /bin/uname bin/
+    cp -L /bin/true /bin/sh /bin/uname /bin/gzip bin/
+    clang -O2 -Wall -Wextra -Werror -fno-builtin-memchr /src/tests/scan.c -o bin/scan
+    python3 -c "import gzip; open(\"bin/log.gz\", \"wb\").write(gzip.compress(b\"GET /index.html 200 1024 bytes!\\n\" * 1048576, mtime=0))"
     cp -L /lib/x86_64-linux-gnu/libc.so.6 lib/x86_64-linux-gnu/
     cp -L /lib64/ld-linux-x86-64.so.2 lib64/
     '
 (cd "$tmp" && find init bin lib lib64 -print | cpio -o -H newc) > "$dest/commands.cpio"
 cp "$tmp/serial-baseline" "$dest/"
 cp tests/command-cmdline "$dest/tests/"
-cp scripts/test-portable.py scripts/test-smp-compat.py scripts/benchmark-commands.py scripts/benchmark-restore.py scripts/test-snapshot.py scripts/benchmark-snapshot.py scripts/test-wakeups.py "$dest/scripts/"
+cp scripts/benchmark-smp.py scripts/test-portable.py scripts/test-smp-compat.py scripts/benchmark-commands.py scripts/benchmark-restore.py scripts/test-snapshot.py scripts/benchmark-snapshot.py scripts/test-wakeups.py "$dest/scripts/"
