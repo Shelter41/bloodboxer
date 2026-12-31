@@ -206,14 +206,15 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     defer release_mapping(move memory)
     if restore {
         count = image.len() / Kvm.machine_size()
+        hot = saved_hot(image)
         if thp == "1" { Kvm.huge_hint(memory.address, memory.size) }
     }
     let tracking = linux_guest && (std.os.env("BLOODBOXER_TRACK_DIRTY") ?? "0") == "1"
     if tracking && (tap != "" || (!restore && args.len() == 5)) { return error("dirty tracking requires serial devices", -95) }
-    if tracking && hot != 0 { return error("hotplug snapshots unavailable", -95) }
     let ram = Ram { base: memory.address, bytes: memory.size - hot, tracking, anonymous: !restore, hot }
     let profile = if restore { std.os.env("BLOODBOXER_PREFETCH") ?? "" } else { "" }
     if profile != "" {
+        if hot != 0 { return error("hotplug prefetch unavailable", -95) }
         let data: Vec<u8> = []
         let rc = read_work(ram, image[24..40], profile, mut data)
         if rc < 0 { return error("load working set", rc) }
@@ -338,7 +339,13 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     }
     let devices = if restore {
         let start = Kvm.device_offset()
-        decode_devices(image[start..start + DEVICE_BYTES], ram.bytes) ?? return error("snapshot devices", -22)
+        let decoded = decode_devices_at(image[start..start + DEVICE_BYTES], ram.bytes, ram.hot) ?? return error("snapshot devices", -22)
+        if ram.hot != 0 {
+            let mem = decode_memory(image[image.len - HOT_RECORD..image.len], ram) ?? return error("hotplug device", -22)
+            if decoded.block is .Some(disk) && !ring_accessible(disk.ring, mem) { return error("unplugged disk queue", -22) }
+            decoded.memory = .Some(mem)
+        }
+        decoded
     }
         else { reset_devices() }
     if restore && (devices.block is .Some(_)) != block { return error("snapshot disk mismatch", -22) }
@@ -358,7 +365,7 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     }
     let log = dirty_log(ram)
     if restore {
-        log.can_profile = true
+        log.can_profile = ram.hot == 0
         for i in 0..16 { log.parent[i] = image[24 + i] }
         log.depth = if args.len() > 4 { args.len() - 4 } else { 0 }
     }

@@ -8,6 +8,7 @@ priv struct DevicesV1 {
     uart: [u8; 11],
     controller: Controller,
     block: Option<BlockV1>,
+    memory: Option<MemDevice> = .None,
 }
 
 priv fn reset_devices() -> DevicesV1 {
@@ -18,6 +19,10 @@ priv fn reset_devices() -> DevicesV1 {
 }
 
 priv fn decode_devices(bytes: [u8], capacity: u64) -> Option<DevicesV1> {
+    decode_devices_at(bytes, capacity, 0)
+}
+
+priv fn decode_devices_at(bytes: [u8], capacity: u64, hot: u64) -> Option<DevicesV1> {
     if bytes.len != DEVICE_BYTES { return .None }
     let r = std.bytes.Reader.new(bytes)
     let uart: [u8; 11] = [0; 11]
@@ -30,7 +35,7 @@ priv fn decode_devices(bytes: [u8], capacity: u64) -> Option<DevicesV1> {
     let controller = Controller { config, writing, ready, response }
     let present = r.bool() ?? return .None
     if present {
-        let block = decode_block_v1(mut r, capacity) ?? return .None
+        let block = decode_block_v1(mut r, capacity, hot) ?? return .None
         return .Some(DevicesV1 { uart, controller, block: .Some(block) })
     }
     // A missing disk tag must not silently discard a populated queue.

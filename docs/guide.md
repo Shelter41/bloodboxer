@@ -200,15 +200,26 @@ pool and must be multiples of 2 MiB. A lower target requests best-effort
 unplug. Linux can retain blocks containing non-movable pages. Only reduce
 host reservations after checking actual progress.
 
-Pause and resume work with this device. **Snapshot creation, dirty tracking
-and working set capture are unavailable for hotplug-enabled VMs**, including
-when the target is zero. Existing snapshots cannot gain a device on restore.
+To save a resized VM, pause it and use the usual synchronous
+`PUT /snapshot/create` request. Both Full and [Diff](#incremental-snapshots)
+preserve the pool, target, plugged blocks and pending interrupts. Enable
+`track_dirty_pages` at boot or load for incremental saves. A paused
+`PUT /snapshot/load` restores the device automatically. Check
+`GET /hotplug/memory` before resuming and use PATCH again to grow further.
+A pending resize can continue after resume. To capture a settled size,
+wait for the guest to online the memory before pausing.
+
+A fixed-memory snapshot cannot gain a pool at restore. Asynchronous saves,
+working set capture and prefetch are unavailable with a pool, even at a
+zero target. TAP and vsock remain outside the snapshot format.
 
 Run `./scripts/prepare-hotplug.sh` with Docker, curl and cpio. On a dedicated
 Linux x86-64 KVM machine run `./scripts/test-hotplug.py` from the generated
 `build/boot-fixture` directory. The test guest writes and verifies 6 GiB of
-memory. See the [benchmark report](../benchmarks/intel-hotplug/README.md)
-for reference builds and timings.
+memory. Run `./scripts/test-hotplug-snapshot.py` there to check restored
+data and further growth. See the [resize](../benchmarks/intel-hotplug/README.md)
+and [snapshot](../benchmarks/intel-hotplug-snapshots/README.md) reports for
+reference builds and timings.
 
 ## Boot a writable root disk
 
@@ -436,15 +447,17 @@ checks the first eight bytes of each 4 KiB page for long runs of populated
 pages. It can write those runs directly from paused guest RAM. A zero
 prefix is inconclusive, so mixed batches still get a full SIMD scan.
 Zero pages read back as zeros, including at the end of RAM.
-Logical size is the configured RAM plus a 4 KiB header. A restore uses
+Logical size is boot RAM plus any configured pool and a 4 KiB header.
+Unplugged blocks remain sparse even in dense mode. A restore uses
 the saved capacity. The gap between 3 GiB and 4 GiB takes no space
 in the file. Allocated storage depends
 on the filesystem and can grow when copying or mapping a sparse file.
 The optional Bloodboxer field `memory_mode` on `PUT /snapshot/create`
 accepts `"Sparse"` or `"Dense"`. Dense can save time on nearly full guests.
-Both use the same load request. Native snapshots use version 1 for a
-single vCPU and version 2 for SMP. Portable snapshots use version 3 at
-every CPU count and require a reader with the same portable profile.
+Both use the same load request. Fixed-memory snapshots use version 1
+for one native vCPU, version 2 for native SMP or version 3 for portable
+profiles. With a pool, the corresponding formats are version 4 for native
+and version 5 for portable. Portable restores require the saved CPU profile.
 Restore always uses the saved CPU count and RAM size. A paused restore
 leaves all CPUs stopped until the resume request.
 
@@ -538,7 +551,7 @@ separately. A host crash can leave an incomplete pair.
 
 ### Asynchronous snapshots
 
-This optional Bloodboxer API shortens the pause by writing a private
+This optional API for fixed-memory guests shortens the pause by writing a private
 copy-on-write view in a separate process. The normal `PUT /snapshot/create`
 remains synchronous. Use a private, trusted local filesystem that supports
 directory sync, advisory locks and `renameat2` with `RENAME_NOREPLACE`.
@@ -590,8 +603,8 @@ failure tests do not establish power-loss safety on physical storage.
 
 ### Working set prefetch
 
-This experimental Bloodboxer extension is for repeated restores of the
-**same snapshot**. It works with a full file or a chain of deltas. Dirty
+This experimental extension is for repeated restores of the
+**same fixed-memory snapshot**. It works with a full file or a chain of deltas. Dirty
 tracking is independent. Omit `prefetch_path` for ordinary demand paging.
 
 1. Restore a disposable clone without prefetch. Run the command that

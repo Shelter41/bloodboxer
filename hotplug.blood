@@ -20,6 +20,9 @@ priv struct MemDevice {
     usable: u64 = 0, target: u64 = 0, plugged: u64 = 0, generation: u32 = 0,
     // One word for each 128 MiB slot. Each bit covers a 2 MiB block.
     bits: [u64; 128] = [0; 128],
+    // A released block must hide every older generation, even if it is
+    // replugged before the next save and only part of it is written.
+    cleared: [u64; 128] = [0; 128],
 }
 
 priv fn memory_device(ram: Ram) -> MemDevice {
@@ -63,7 +66,7 @@ priv fn memory_control(mut d: MemDevice, vm: i32, msg: [u8]) -> i32 needs { Kvm 
         if !mem_target(mut d, mib.to_u64() * MIB) { return -22 }
         if !asserted && Kvm.irq(vm, MEM_IRQ, 1) < 0 { return -5 }
     }
-    (d.plugged / MIB).to_i32()
+    ((d.plugged / MIB) | ((d.target / MIB) << 16)).to_i32()
 }
 
 // Keep mapping policy and the block bitmap in Blood. Linux enforces
@@ -83,6 +86,7 @@ priv layer MemAccess.Live: MemAccess needs { Kvm } {
 priv fn mem_request(mut d: MemDevice, op: u16, addr: u64, blocks: u64, mut state: u16) -> i32 needs { MemAccess } {
     if op == 2 {
         if d.plugged != 0 && !MemAccess.change(d.host, d.total, false) { return -5 }
+        for i in 0..128 { d.cleared[i] |= d.bits[i] }
         d.bits = [0; 128]
         d.plugged = 0
         d.usable = ((d.target + MEM_SLOT - 1) / MEM_SLOT) * MEM_SLOT
@@ -105,7 +109,9 @@ priv fn mem_request(mut d: MemDevice, op: u16, addr: u64, blocks: u64, mut state
     if (op == 0 && present != 0) || (op == 1 && present != blocks) { return 3 }
     if !MemAccess.change(d.host + (addr - MEM_BASE), bytes, op == 0) { return -5 }
     for i in first..(first + blocks) {
-        d.bits[i / 64] = d.bits[i / 64] ^ (1u64 << (i % 64))
+        let mask = 1u64 << (i % 64)
+        if op == 1 { d.cleared[i / 64] |= mask }
+        d.bits[i / 64] ^= mask
     }
     d.plugged = if op == 0 { d.plugged + bytes } else { d.plugged - bytes }
     d.generation = d.generation.wrapping_add(1)

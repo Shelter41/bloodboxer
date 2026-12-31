@@ -5,6 +5,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 | Experiment | Measurements |
 | --- | --- |
+| [Snapshots after live growth](intel-hotplug-snapshots/README.md) | Full saves, storage, paused load, first reply and further growth after restore |
 | [Live memory growth](intel-hotplug/README.md) | 2 to 16 GiB with virtio-mem, guest capacity, memory pressure and best-effort rollback |
 | [Live Unix API](intel-live-api/README.md) | Instance and configuration query latency, restore options and disk growth |
 | [CPU budgets and VM density](intel-density/README.md) | Online CPUs, quota throttling, neighbour latency and counter throughput under load |

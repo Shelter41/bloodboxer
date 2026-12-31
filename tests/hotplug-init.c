@@ -45,9 +45,11 @@ int main(void) {
     char cmd;
     while (read(tty, &cmd, 1) == 1) {
         if (cmd == 'Q') return reboot(RB_AUTOBOOT);
-        if (cmd == 'P' || cmd == 'A' || cmd == 'V') {
-            size_t goal = cmd == 'P' ? 1408 * MIB : 6144 * MIB;
-            if (cmd == 'V' && held != goal) return 1;
+        if (cmd == 'P' || cmd == 'A' || cmd == 'V' || cmd == 'H' || cmd == 'L' || cmd == 'S') {
+            size_t goal = cmd == 'P' ? 1408 * MIB : cmd == 'A' ? 6144 * MIB :
+                          cmd == 'H' ? 384 * MIB : cmd == 'L' ? 640 * MIB :
+                          cmd == 'S' ? 16 * MIB : held;
+            if (!goal || goal < held) return 1;
             for (size_t i = 0; i < goal; i += 4096) {
                 uint8_t value = 1 + (i / 4096) % 251;
                 if (i < held && pages[i] != value) return 1;

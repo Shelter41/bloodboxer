@@ -1,0 +1,150 @@
+namespace bloodboxer
+
+// Native v4 and portable v5 keep the old CPU records, followed by one
+// fixed-size virtio-mem record. The prefix binds every layer to the same
+// CPU count, total logical memory length and hotplug pool geometry.
+priv const HOT_RECORD: u64 = 1128
+priv const HOT_BITMAP: u64 = 1024
+
+priv fn saved_hot(image: [u8]) -> u64 {
+    (std.bytes.load_u64_le(image, 8) >> 16 & 0xffff) * MEM_SLOT
+}
+
+priv fn memory_tag(count: u64, image: [u8], hot: u64) -> u64 {
+    if hot == 0 { return snapshot_tag(count, image) }
+    (count << 32) | ((hot / MEM_SLOT) << 16) | (if portable_record(image) { 5u64 } else { 4u64 })
+}
+
+priv fn append_memory(d: MemDevice, mut out: Vec<u8>) {
+    out.push_u64_le(MEM_BASE)
+    out.push_u64_le(d.total)
+    out.push_u64_le(d.usable)
+    out.push_u64_le(d.plugged)
+    out.push_u64_le(d.target)
+    out.push_u32_le(d.generation)
+    out.push_u32_le(d.bus.selected)
+    out.push_u32_le(d.bus.dev_sel)
+    out.push_u32_le(d.bus.driver_sel)
+    out.push_u32_le(d.bus.status)
+    out.push(if d.bus.modern { 1 } else { 0 })
+    out.push(if d.bus.irq { 1 } else { 0 })
+    out.push(if d.bus.changed { 1 } else { 0 })
+    out.push(if d.inaccessible { 1 } else { 0 })
+    let q = d.bus.rings[0]
+    out.push_u64_le(q.desc)
+    out.push_u64_le(q.avail)
+    out.push_u64_le(q.used)
+    out.push_u32_le(q.count)
+    out.push_u16_le(q.cursor)
+    out.push(if q.ready { 1 } else { 0 })
+    out.push(0)
+    out.push_u64_le(MEM_BLOCK)
+    for i in 0..128 { out.push_u64_le(d.bits[i]) }
+}
+
+priv fn plugged_block(d: MemDevice, i: u64) -> bool {
+    (d.bits[i / 64] & (1u64 << (i % 64))) != 0
+}
+
+priv fn queue_range(d: MemDevice, addr: u64, length: u64) -> bool {
+    if addr < MEM_BASE { return in_ram(addr, length, d.bus.ram_bytes) }
+    if !hot_range(addr, length, d.total) || length == 0 { return false }
+    let off = addr - MEM_BASE
+    for i in (off / MEM_BLOCK)..((off + length - 1) / MEM_BLOCK + 1) {
+        if !plugged_block(d, i) { return false }
+    }
+    true
+}
+
+priv fn ring_accessible(q: Ring, d: MemDevice) -> bool {
+    if !q.ready { return true }
+    let n = q.count.to_u64()
+    valid_device_ring(q, d.bus.ram_bytes, d.total) && queue_range(d, q.desc, 16 * n)
+        && queue_range(d, q.avail, 6 + 2 * n) && queue_range(d, q.used, 6 + 8 * n)
+}
+
+priv fn decode_memory(raw: [u8], ram: Ram) -> Option<MemDevice> {
+    if raw.len != HOT_RECORD || !valid_hotplug(ram.bytes / MIB, ram.hot / MIB) || ram.hot % MEM_SLOT != 0 { return .None }
+    let r = std.bytes.Reader.new(raw)
+    if (r.u64_le() ?? 0) != MEM_BASE || (r.u64_le() ?? 0) != ram.hot { return .None }
+    let d = memory_device(ram)
+    d.usable = r.u64_le() ?? return .None
+    d.plugged = r.u64_le() ?? return .None
+    d.target = r.u64_le() ?? return .None
+    // A lower target can coexist with pages Linux cannot yet release.
+    if d.usable > d.total || d.usable % MEM_SLOT != 0 || d.target > d.usable || d.target % MEM_BLOCK != 0
+        || d.plugged > d.usable { return .None }
+    d.generation = r.u32_le() ?? return .None
+    d.bus.selected = r.u32_le() ?? return .None
+    d.bus.dev_sel = r.u32_le() ?? return .None
+    d.bus.driver_sel = r.u32_le() ?? return .None
+    d.bus.status = r.u32_le() ?? return .None
+    d.bus.modern = r.bool() ?? return .None
+    d.bus.irq = r.bool() ?? return .None
+    d.bus.changed = r.bool() ?? return .None
+    d.inaccessible = r.bool() ?? return .None
+    let q = empty_ring()
+    q.desc = r.u64_le() ?? return .None
+    q.avail = r.u64_le() ?? return .None
+    q.used = r.u64_le() ?? return .None
+    q.count = r.u32_le() ?? return .None
+    q.cursor = r.u16_le() ?? return .None
+    q.ready = r.bool() ?? return .None
+    if (r.u8() ?? 1) != 0 || (r.u64_le() ?? 0) != MEM_BLOCK { return .None }
+    if (d.bus.status & 8) != 0 && (!d.bus.modern || !d.inaccessible) { return .None }
+    if (d.bus.status & 4) != 0 && ((d.bus.status & 15) != 15 || !q.ready) { return .None }
+    let plugged = 0u64
+    for i in 0..128 {
+        let word = r.u64_le() ?? return .None
+        if word != 0 && i * MEM_SLOT >= d.usable { return .None }
+        d.bits[i] = word
+        while word != 0 { word &= word - 1; plugged += MEM_BLOCK }
+    }
+    if !r.is_empty() || d.plugged != plugged || !ring_accessible(q, d) { return .None }
+    d.bus.rings[0] = q
+    .Some(d)
+}
+
+// Coalesce adjacent absent blocks. For restore they must cease to be
+// file-backed, so future plugs cannot expose stale parent contents.
+priv fn reset_blocks(host: u64, total: u64, bits: [u64], holes: bool) -> i32 needs { Kvm } {
+    let i = 0u64
+    let limit = total / MEM_BLOCK
+    while i < limit {
+        let first = i
+        while i < limit && ((bits[i / 64] & (1u64 << (i % 64))) != 0) != holes { i += 1 }
+        if first == i { i += 1; continue }
+        let rc = Kvm.protect(host + first * MEM_BLOCK, (i - first) * MEM_BLOCK, if holes { 0 } else { 2 })
+        if rc < 0 { return rc }
+    }
+    0
+}
+
+// Skip holes entirely. The device loop and all CPUs are stopped. Inspect
+// plugged RAM via the checked host copy instead of issuing a guest DMA
+// syscall for each page. The logical file offsets never move across layers.
+priv fn save_hot_ram(fd: i32, ram: Ram, d: MemDevice, dense: bool) -> i32 needs { Kvm, HostIo } {
+    let buf: [u8; 65536] = [0; 65536]
+    let length = ram.bytes + ram.hot
+    for i in 0..(ram.hot / MEM_BLOCK) {
+        if !plugged_block(d, i) { continue }
+        let base = ram.bytes + i * MEM_BLOCK
+        if dense {
+            let rc = HostIo.disk_io(fd, ram.base, length, base, MEM_BLOCK, SNAP_PAGE + base, 1)
+            if rc < 0 { return rc }
+            continue
+        }
+        let at = base
+        while at < base + MEM_BLOCK {
+            if HostIo.fetch(ram.base, length, at, mut buf) < 0 { return -5 }
+            let cursor = 0u64
+            while cursor < buf.len {
+                let .Some(run) = next_extent(buf, mut cursor) else { break }
+                let rc = Kvm.image_write(fd, SNAP_PAGE + at + run.start, buf[run.start..run.end])
+                if rc < 0 { return rc }
+            }
+            at += buf.len
+        }
+    }
+    0
+}

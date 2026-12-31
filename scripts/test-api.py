@@ -124,7 +124,8 @@ def main():
                 for option in ({"block_size_mib": 4}, {"slot_size_mib": 64}, {"unknown": 1}):
                     call("/hotplug/memory", dict(total_size_mib=128, **option), 400)
                 call("/machine-config", dict(mem_size_mib=4096), 400, "PATCH")
-                call("/machine-config", dict(track_dirty_pages=True), 400, "PATCH")
+                call("/machine-config", dict(track_dirty_pages=True), method="PATCH")
+                call("/machine-config", dict(track_dirty_pages=False), method="PATCH")
                 check(call("/vm/config", expected=200) == before, "invalid config mutated hotplug or boot RAM")
                 call("/drives/rootfs", dict(drive_id="rootfs", is_read_only=False,
                                             is_root_device=True, path_on_host="disk"))

@@ -109,9 +109,10 @@ should run independently against the same test fixtures.
 7. Same-file disk growth via `PATCH /drives/{drive_id}` passed on running
    and paused guests. [Live virtio-mem growth](benchmarks/intel-hotplug/README.md)
    through `/hotplug/memory` passed from 2 to 16 GiB on Intel KVM.
-   Next, persist the device queue, block map, target and plugged memory
-   in full and incremental snapshots. Validate further growth after
-   same-host and portable restore.
+   [Full and incremental saves](benchmarks/intel-hotplug-snapshots/README.md)
+   preserve the queue, block map, target and plugged RAM. Further growth
+   passed on Intel with native and portable-v2 profiles. Cross-vendor
+   validation with a pool is still open.
 8. Full and [incremental snapshots](benchmarks/intel-dirty/README.md) for
    1–8 vCPU serial guests save CPU, interrupt, device and clock state.
    Dirty tracking covers guest and device writes. Private restore accepts
@@ -139,5 +140,5 @@ should run independently against the same test fixtures.
 
 The [pre-boot comparison](tests/preboot.json) covers 62 responses including
 error cases. The [compatibility matrix](docs/api-compatibility.md) tracks all
-45 Firecracker v1.19.0 operations. Guest metadata, hotplug snapshots and other
+45 Firecracker v1.19.0 operations. Guest metadata and other
 device families still require VMM support.

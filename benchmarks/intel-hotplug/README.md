@@ -55,8 +55,8 @@ test](smp.json) passed on both VMMs. These are individual checks.
 The Bloodboxer config-file test requested 512 MiB, then zero. Linux
 retained 4 MiB after three seconds. The next request for 1024 MiB
 succeeded. A rollback must observe the actual plugged amount before
-releasing host capacity. Snapshots and dirty tracking remain disabled
-when this pool exists.
+releasing host capacity. This build predates [snapshot support for resized
+VMs](../intel-hotplug-snapshots/README.md).
 
 ## Reproduce
 

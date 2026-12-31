@@ -79,7 +79,7 @@ priv fn update_machine(mut vm: ApiState, doc: std.json.Value, patch: bool) -> Re
     if huge != "None" && huge != "Transparent" { return bad(INVALID) }
     // PUT resets omitted options. PATCH preserves them. Validate before
     // publishing any field so failed multi-field updates are atomic.
-    if vm.hot != 0 && (dirty || !valid_hotplug(if mib == 128 { 256 } else { mib }, vm.hot)) { return bad(INVALID) }
+    if vm.hot != 0 && !valid_hotplug(if mib == 128 { 256 } else { mib }, vm.hot) { return bad(INVALID) }
     vm.cpus = cpus
     vm.memory = mib
     vm.dirty = dirty
@@ -187,7 +187,7 @@ test "metadata merge deletes members, replaces arrays and stays out of configura
 }
 
 priv fn configure_hotplug(mut vm: ApiState, doc: std.json.Value) -> bool {
-    if vm.dirty || !fields(doc, ["total_size_mib", "block_size_mib", "slot_size_mib"]) { return false }
+    if !fields(doc, ["total_size_mib", "block_size_mib", "slot_size_mib"]) { return false }
     let total = positive_decimal(std.json.encode(doc.get("total_size_mib") ?? return false)) ?? return false
     if !valid_hotplug(if vm.memory == 128 { 256 } else { vm.memory }, total) { return false }
     if has(doc, "block_size_mib") && std.json.encode(doc.get("block_size_mib") ?? return false) != "2" { return false }
@@ -199,11 +199,10 @@ priv fn configure_hotplug(mut vm: ApiState, doc: std.json.Value) -> bool {
 priv fn live_hotplug(mut vm: ApiState, mib: u64) -> Reply needs { Supervisor } {
     let msg: [u8; 3] = ['M', 0, 0]
     std.bytes.store_u16_le_slice(mut msg, 1, mib.to_u16())
-    let plugged = control_request(mut vm, msg)
-    if plugged < 0 { return bad("Memory hotplug request failed ($plugged)") }
-    if mib != 65535 {
-        vm.target = mib
-        return done()
-    }
-    ok("{\"total_size_mib\":${vm.hot},\"block_size_mib\":2,\"slot_size_mib\":128,\"requested_size_mib\":${vm.target},\"plugged_size_mib\":$plugged}")
+    let status = control_request(mut vm, msg)
+    if status < 0 { return bad("Memory hotplug request failed ($status)") }
+    if mib != 65535 { return done() }
+    let plugged = status & 65535
+    let requested = status >> 16
+    ok("{\"total_size_mib\":${vm.hot},\"block_size_mib\":2,\"slot_size_mib\":128,\"requested_size_mib\":$requested,\"plugged_size_mib\":$plugged}")
 }

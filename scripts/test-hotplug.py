@@ -97,9 +97,9 @@ def trial(binary, ref, sock, cpus, kind, verify_pages):
         api(sock, "/vm", {"state": "Paused"}, "PATCH")
         check(status() == result, "pause changed memory")
         if not ref:
-            api(sock, "/snapshot/create", dict(snapshot_path=str(sock.parent / "state"),
-                mem_file_path=str(sock.parent / "mem")), status=400)
-            check(not (sock.parent / "state").exists() and not (sock.parent / "mem").exists(), "partial save")
+            dest = sock.parent / "async"
+            api(sock, "/snapshot/async", dict(directory=str(dest), snapshot_type="Full"), status=400)
+            check(not dest.exists(), "partial save")
         api(sock, "/vm", {"state": "Resumed"}, "PATCH")
         check(read_guest(p, b"V" if verify_pages else b"C")["pid"] == first["pid"], "worker replaced")
         return dict(case=kind, initial=first, steps=steps)

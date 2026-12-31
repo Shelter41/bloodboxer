@@ -1,0 +1,91 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "host",
+  "vcpus": 1,
+  "sha256": {
+    "bloodboxer": "1aecdaff09d06d3aadfaeb4179cd58fdac5a8b091f0ef180e34263d8beca5bfc",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "6a4ffe2f86980d8cdd0b87b7349c4b086a15206fb6494270e743c8b2c23a47bf",
+    "cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4"
+  },
+  "medians": {
+    "bloodboxer": {
+      "save_ms": 163.219712,
+      "load_ms": 10.502164,
+      "resume_to_reply_ms": 1.95804,
+      "allocated_bytes": 439353344
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "save_ms": 163.219712,
+        "allocated_bytes": 439353344,
+        "first": {
+          "pid": 224,
+          "ticks": 0,
+          "mem_total_mib": 230,
+          "held_mib": 0
+        },
+        "held": {
+          "pid": 224,
+          "ticks": 405,
+          "mem_total_mib": 486,
+          "held_mib": 384
+        },
+        "device": {
+          "total_size_mib": 512,
+          "block_size_mib": 2,
+          "slot_size_mib": 128,
+          "requested_size_mib": 256,
+          "plugged_size_mib": 256
+        },
+        "load_ms": 10.502164,
+        "resume_to_reply_ms": 1.95804,
+        "verified": {
+          "pid": 224,
+          "ticks": 619,
+          "mem_total_mib": 486,
+          "held_mib": 384
+        },
+        "grown": {
+          "pid": 224,
+          "ticks": 909,
+          "mem_total_mib": 742,
+          "held_mib": 640
+        },
+        "diff": {
+          "save_ms": 79.739907,
+          "allocated_bytes": 275218432,
+          "first": {
+            "pid": 224,
+            "ticks": 0,
+            "mem_total_mib": 230,
+            "held_mib": 0
+          },
+          "held": {
+            "pid": 224,
+            "ticks": 909,
+            "mem_total_mib": 742,
+            "held_mib": 640
+          },
+          "device": {
+            "total_size_mib": 512,
+            "block_size_mib": 2,
+            "slot_size_mib": 128,
+            "requested_size_mib": 512,
+            "plugged_size_mib": 512
+          },
+          "load_ms": 12.285099,
+          "resume_to_reply_ms": 1.491143,
+          "verified": {
+            "pid": 224,
+            "ticks": 1246,
+            "mem_total_mib": 742,
+            "held_mib": 640
+          }
+        }
+      }
+    ]
+  }
+}

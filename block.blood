@@ -169,7 +169,7 @@ priv fn append_block_v1(d: Disk, mut state: Vec<u8>) {
     state.push_u16_le(0)
 }
 
-priv fn decode_block_v1(mut r: std.bytes.Reader, capacity: u64) -> Option<BlockV1> {
+priv fn decode_block_v1(mut r: std.bytes.Reader, capacity: u64, hot: u64) -> Option<BlockV1> {
     let sectors = r.u64_le() ?? return .None
     let generation = r.u32_le() ?? return .None
     let selected = r.u32_le() ?? return .None
@@ -188,7 +188,7 @@ priv fn decode_block_v1(mut r: std.bytes.Reader, capacity: u64) -> Option<BlockV
     let reserved = r.u16_le() ?? return .None
     if reserved != 0 || !r.is_empty() { return .None }
     let ring = Ring { desc, avail, used, count, cursor, ready }
-    if ready && !valid_ring(ring, capacity) { return .None }
+    if ready && !valid_device_ring(ring, capacity, hot) { return .None }
     .Some(BlockV1 { sectors, generation, selected, dev_sel, driver_sel, status, modern, irq, changed, ring })
 }
 

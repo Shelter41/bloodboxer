@@ -18,8 +18,8 @@ priv struct Cpus {
     pages: [u64; 8],
 }
 
-priv fn launch_status(bytes: u64, count: u64) -> i32 {
-    ((bytes / MIB) | ((count - 1) << 16)).to_i32()
+priv fn launch_status(ram: Ram, count: u64) -> i32 {
+    ((ram.bytes / MIB) | ((count - 1) << 16) | ((ram.hot / MEM_SLOT) << 19)).to_i32()
 }
 
 // Zen and later use 8000001E.EBX for core ID and threads per core.

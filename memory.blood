@@ -61,11 +61,13 @@ priv fn register_memory(vm: i32, ram: Ram) -> i32 needs { Kvm } {
     if ram.hot == 0 { return 0 }
     // Reserve fixed slots once. PROT_NONE keeps even partially plugged
     // slots inaccessible outside the blocks acknowledged by virtio-mem.
-    rc = Kvm.protect(ram.base + ram.bytes, ram.hot, 0)
-    if rc < 0 { return rc }
+    if ram.anonymous {
+        rc = Kvm.protect(ram.base + ram.bytes, ram.hot, 0)
+        if rc < 0 { return rc }
+    }
     for i in 0..(ram.hot / MEM_SLOT) {
         let off = i * MEM_SLOT
-        rc = Kvm.register_ram(vm, i.to_u32() + 2, MEM_BASE + off, ram.base + ram.bytes + off, MEM_SLOT, 0)
+        rc = Kvm.register_ram(vm, i.to_u32() + 2, MEM_BASE + off, ram.base + ram.bytes + off, MEM_SLOT, flag)
         if rc < 0 { return rc }
     }
     0

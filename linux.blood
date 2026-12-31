@@ -207,7 +207,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
     let disk = Disk { bus: transport(1, BLOCK_FEATURES, ram.bytes), fd, sectors: bytes / 512, generation: 0 }
     let vsock = new_vsock(ram.bytes)
     let nic = transport(2, 0, ram.bytes)
-    let mem = memory_device(ram)
+    let mem = devices.memory ?? memory_device(ram)
     disk.bus.hot = ram.hot
     vsock.bus.hot = ram.hot
     nic.hot = ram.hot
@@ -236,7 +236,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
     // A paused restore must wait for resume before probing the host pipe.
     if stdin { pending |= WAKE_INPUT }
     if smp && !initial && !release_cpus(cpus.total) { return error("start CPUs", -5) }
-    if mode == 1 && Kvm.ack(launch_status(ram.bytes, cpus.total)) < 0 { return error("control", -32) }
+    if mode == 1 && Kvm.ack(launch_status(ram, cpus.total)) < 0 { return error("control", -32) }
     loop {
         if reply_to >= 0 {
             if Kvm.runner_go(reply_to.to_u32()) < 0 { return error("complete CPU exit", -5) }

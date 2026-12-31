@@ -12,7 +12,6 @@ priv struct ApiState {
     phase: str = "Not started",
     memory: u64 = 128,
     hot: u64 = 0,
-    target: u64 = 0,
     cpus: u64 = 1,
     huge: str = "None",
     kernel: str = "",
@@ -172,7 +171,8 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     let status: i32 = 0
     rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status)
     let active = status & 0xffff
-    if rc < 0 || status < 0 || active < 256 || active > 16384 || status >> 16 >= 8 {
+    let hot = (status >> 19) * 128
+    if rc < 0 || status < 0 || active < 256 || active > 16384 || hot > 16384 - active {
         // A failed start can be retried on this same API socket.
         Supervisor.stop_child()
         let failure = if rc < 0 { rc } else { status }
@@ -181,7 +181,8 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     // Only a launch ack reports the active size. A restore takes it from
     // the validated snapshot pair, independent of boot configuration.
     vm.memory = active.to_u64()
-    vm.cpus = (status >> 16).to_u64() + 1
+    vm.cpus = ((status >> 16) & 7).to_u64() + 1
+    vm.hot = hot.to_u64()
     vm.phase = if paused { "Paused" } else { "Running" }
     done()
 }
@@ -343,8 +344,8 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         if !fields(doc, ["directory"]) { return bad(INVALID) }
         return job_status(path_field(doc, "directory") ?? return bad(INVALID))
     }
-    if vm.hot != 0 && std.text.starts_with(route, "/snapshot/") {
-        return bad("Snapshots of memory hotplug devices are not supported.")
+    if vm.hot != 0 && (route == "/snapshot/async" || route == "/snapshot/working-set") {
+        return bad("Hotplug snapshots require synchronous Full or Diff saves.")
     }
     if route == "/snapshot/async" {
         if vm.phase != "Paused" || !fields(doc, ["directory", "snapshot_type"]) { return bad(INVALID) }

@@ -473,3 +473,76 @@ test "memory negotiation requires inaccessible unplugged blocks and resets the f
     assert memory_write(mut d, 0x70, 11) && memory_write(mut d, 0x70, 15)
     assert memory_write(mut d, 0x70, 0) && !d.inaccessible && d.bus.hot == d.total
 }
+
+test "memory state round trips retained blocks and rejects invalid geometry and queue locations" {
+    let ram = Ram { base: 0, bytes: DEFAULT_RAM, hot: 2 * MEM_SLOT, tracking: true, anonymous: false }
+    let d = memory_device(ram)
+    d.usable = d.total
+    d.plugged = 2 * MEM_BLOCK
+    d.target = MEM_BLOCK
+    d.bits[0] = 1u64 << 63
+    d.bits[1] = 1
+    d.bus.status = 15
+    d.bus.modern = true
+    d.inaccessible = true
+    d.bus.irq = true
+    d.bus.changed = true
+    d.generation = 19
+    d.bus.rings[0] = test_queue()
+    d.bus.rings[0].cursor = 65535
+    d.bus.rings[0].desc = MEM_BASE + MEM_SLOT - 64
+    let raw: Vec<u8> = []
+    append_memory(d, mut raw)
+    assert raw.len() == HOT_RECORD
+    assert decode_memory(raw[0..HOT_RECORD - 1], ram) is .None
+    let .Some(saved) = decode_memory(raw, ram) else { assert false; return }
+    assert saved.target == MEM_BLOCK && saved.plugged == 2 * MEM_BLOCK && saved.generation == 19
+    assert saved.bus.irq && saved.bus.changed && saved.bus.rings[0].cursor == 65535
+    assert saved.bits[0] == d.bits[0] && saved.bits[1] == 1
+    raw.put_u64_le(64, MEM_BASE)
+    assert decode_memory(raw, ram) is .None
+    raw.put_u64_le(64, 0)
+    raw.put_u64_le(112, 0)
+    assert decode_memory(raw, ram) is .None
+    raw.put_u64_le(120, 1)
+    assert decode_memory(raw, ram) is .None
+    raw.put_u64_le(120, 0)
+    raw.put_u64_le(112, 1)
+    raw.put_u64_le(96, MEM_BLOCK * 2)
+    assert decode_memory(raw, ram) is .None
+}
+
+test "hotplug tags bind pool geometry and CPU profile even for equal total memory" {
+    let image: [u8; 96] = [0; 96]
+    let bytes = DEFAULT_RAM + 2 * MEM_SLOT
+    encode_prefix(mut image, bytes, 2)
+    let native = memory_tag(2, image, MEM_SLOT)
+    std.bytes.store_u64_le_slice(mut image, 8, native)
+    assert (native & 0xffff) == 4 && saved_hot(image) == MEM_SLOT
+    assert matching_layout(image, image[0..40], bytes, 2, MEM_SLOT)
+    assert !matching_layout(image, image[0..40], bytes, 2, 2 * MEM_SLOT)
+    assert !matching_pair(image, image[0..40], bytes, 2)
+    std.bytes.store_u32_le_slice(mut image, 60, PORTABLE_V1)
+    assert !matching_layout(image, image[0..40], bytes, 2, MEM_SLOT)
+    assert (memory_tag(2, image, MEM_SLOT) & 0xffff) == 5
+}
+
+test "unplug masks dirty holes and replug preserves the reset until a successful save" {
+    let ram = Ram { base: 0, bytes: DEFAULT_RAM, hot: 2 * MEM_SLOT, tracking: true, anonymous: true }
+    let d = memory_device(ram)
+    d.usable = d.total
+    d.target = d.total
+    let state: u16 = 0
+    provide { MemAccess.Test } {
+        assert mem_request(mut d, 0, MEM_BASE, 2, mut state) == 0
+        assert mem_request(mut d, 1, MEM_BASE, 2, mut state) == 0
+        assert mem_request(mut d, 0, MEM_BASE, 1, mut state) == 0
+    }
+    assert d.cleared[0] == 3 && d.bits[0] == 1
+    let log = dirty_log(ram)
+    for i in 0..log.bits.len() { log.bits[i] = 255 }
+    clear_hole_marks(mut log, ram, d)
+    let first_hole = (DEFAULT_RAM + MEM_BLOCK) / (8 * SNAP_PAGE)
+    assert log.bits[first_hole - 1] == 255 && log.bits[first_hole] == 0
+    assert log.bits[log.bits.len() - 1] == 0
+}

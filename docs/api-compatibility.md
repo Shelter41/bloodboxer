@@ -33,7 +33,7 @@ absent devices. A response match on an error path never counts as support.
 | `PUT /mmds` | Partial | Pre-boot JSON replacement, 51200-byte serialized limit. |
 | `PATCH /mmds` | Partial | Pre-boot JSON merge patch after initial PUT. |
 | `PUT /mmds/config` | Missing | No guest-facing metadata service or tokens. |
-| `PUT /snapshot/create` | Partial | Paused serial guests only, Full or dirty-tracked Diff. No TAP, vsock or memory hotplug saves. |
+| `PUT /snapshot/create` | Partial | Paused serial guests only, Full or dirty-tracked Diff. Includes memory hotplug. No TAP or vsock saves. |
 | `PUT /snapshot/load` | Partial | Bloodboxer File backend or legacy mem_file_path. One disk override, no UFFD or network/pmem overrides. |
 | `PUT /logger` | Missing | No configurable log sink. |
 | `PUT /metrics` | Missing | No Firecracker metrics sink. |

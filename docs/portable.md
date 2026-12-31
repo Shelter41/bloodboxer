@@ -100,7 +100,8 @@ an existing snapshot incompatible even with a rebooted source machine.
   bits and x87/SSE through SSE4.2. All profiles omit AVX-512, hardware
   performance counters and nested virtualization. Only `portable-avx2`
   exposes AVX and XSAVE. It does not expose every x86-64-v3 feature.
-- All portable profiles use snapshot format 3 with distinct CPU profile
+- Portable profiles use format 3 for fixed RAM and format 5 for
+  [memory hotplug](guide.md#grow-guest-memory-live), with distinct CPU profile
   IDs. They share a fixed cache layout, KVM clock and twelve MSRs. The
   original v1 and v2 profiles use legacy floating-point state. AVX2
   saves XCR0 and standard XSAVE state including the upper halves of

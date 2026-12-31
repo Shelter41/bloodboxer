@@ -23,6 +23,7 @@ priv layer GuestMemory.Live(ram: Ram): GuestMemory needs { HostIo } {
     fn write(addr: u64, src: [u8]) -> bool {
         if addr >= MEM_BASE {
             if !hot_range(addr, src.len, ram.hot) { return false }
+            if ram.tracking { HostIo.mark_dirty(ram.bytes + (addr - MEM_BASE), src.len) }
             return HostIo.hot_write(ram.base + ram.bytes + (addr - MEM_BASE), src) == 0
         }
         let off = ram_offset(ram.bytes, addr, src.len) ?? return false
@@ -48,6 +49,7 @@ priv layer DeviceIo.Live(ram: Ram, input: i32, stream: i32, tap: i32): DeviceIo 
     fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32 {
         if addr >= MEM_BASE {
             if !hot_range(addr, length, ram.hot) { return -14 }
+            if ram.tracking && writing == 0 { HostIo.mark_dirty(ram.bytes + (addr - MEM_BASE), length) }
             return HostIo.disk_io(fd, ram.base + ram.bytes, ram.hot, addr - MEM_BASE, length, offset, writing)
         }
         let off = ram_offset(ram.bytes, addr, length) ?? return -14

@@ -1,0 +1,137 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "host",
+  "vcpus": 2,
+  "sha256": {
+    "bloodboxer": "1aecdaff09d06d3aadfaeb4179cd58fdac5a8b091f0ef180e34263d8beca5bfc",
+    "firecracker": "6bb187643140d7ccfc7cdc3d8c1edb92afd6f38081238977d3206531e1c8e3e6",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "6a4ffe2f86980d8cdd0b87b7349c4b086a15206fb6494270e743c8b2c23a47bf",
+    "cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4"
+  },
+  "medians": {
+    "bloodboxer": {
+      "save_ms": 2770.738212,
+      "load_ms": 55.027251,
+      "resume_to_reply_ms": 6.093837,
+      "allocated_bytes": 6620868608
+    },
+    "firecracker": {
+      "save_ms": 2998.13401,
+      "load_ms": 16.716006,
+      "resume_to_reply_ms": 2.652515,
+      "allocated_bytes": 8589934592
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "save_ms": 2770.738212,
+        "allocated_bytes": 6620868608,
+        "first": {
+          "pid": 237,
+          "ticks": 0,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "held": {
+          "pid": 237,
+          "ticks": 6578,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        },
+        "device": {
+          "total_size_mib": 14336,
+          "block_size_mib": 2,
+          "slot_size_mib": 128,
+          "requested_size_mib": 6144,
+          "plugged_size_mib": 6144
+        },
+        "load_ms": 55.027251,
+        "resume_to_reply_ms": 6.093837,
+        "verified": {
+          "pid": 237,
+          "ticks": 9940,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        },
+        "grown": {
+          "pid": 237,
+          "ticks": 10147,
+          "mem_total_mib": 16327,
+          "held_mib": 6144
+        },
+        "diff": {
+          "save_ms": 44.433674,
+          "allocated_bytes": 149929984,
+          "first": {
+            "pid": 237,
+            "ticks": 0,
+            "mem_total_mib": 1991,
+            "held_mib": 0
+          },
+          "held": {
+            "pid": 237,
+            "ticks": 10147,
+            "mem_total_mib": 16327,
+            "held_mib": 6144
+          },
+          "device": {
+            "total_size_mib": 14336,
+            "block_size_mib": 2,
+            "slot_size_mib": 128,
+            "requested_size_mib": 14336,
+            "plugged_size_mib": 14336
+          },
+          "load_ms": 17.118898,
+          "resume_to_reply_ms": 2.12846,
+          "verified": {
+            "pid": 237,
+            "ticks": 13179,
+            "mem_total_mib": 16327,
+            "held_mib": 6144
+          }
+        }
+      }
+    ],
+    "firecracker": [
+      {
+        "save_ms": 2998.13401,
+        "allocated_bytes": 8589934592,
+        "first": {
+          "pid": 245,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "held": {
+          "pid": 245,
+          "ticks": 6520,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        },
+        "device": {
+          "block_size_mib": 2,
+          "total_size_mib": 14336,
+          "slot_size_mib": 128,
+          "plugged_size_mib": 6144,
+          "requested_size_mib": 6144
+        },
+        "load_ms": 16.716006,
+        "resume_to_reply_ms": 2.652515,
+        "verified": {
+          "pid": 245,
+          "ticks": 9872,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        },
+        "grown": {
+          "pid": 245,
+          "ticks": 10139,
+          "mem_total_mib": 16327,
+          "held_mib": 6144
+        }
+      }
+    ]
+  }
+}

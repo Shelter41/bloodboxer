@@ -114,7 +114,9 @@ void bb_close(int fd) { close(fd); }
 // Single-VM process. The serial dispatch thread is the sole device
 // writer when logging is enabled. Offsets refer to packed RAM.
 static uint8_t device_bits[1U << 19]; // one bit per 4 KiB, up to 16 GiB
-static size_t log_size[2];
+// Boot slots 0 and 1 followed by at most 128 hotplug slots. A guest
+// below 3 GiB skips slot 1, so index by accumulated bytes, not slot ID.
+static size_t log_size[130], log_start[130];
 
 void bb_mark_dirty(uint64_t offset, uint64_t length) {
     if (!length) return;
@@ -125,22 +127,22 @@ void bb_mark_dirty(uint64_t offset, uint64_t length) {
 
 int bb_dirty_log(int vm, uint32_t slot, uint8_t *bits, size_t len) {
     // KVM infers the output size from the registered slot, not the slice.
-    if (slot > 1 || !len || len != log_size[slot]) return -EINVAL;
+    if (slot >= 130 || !len || len != log_size[slot]) return -EINVAL;
     struct kvm_dirty_log log = { .slot = slot, .dirty_bitmap = bits };
     if (ioctl(vm, KVM_GET_DIRTY_LOG, &log)) return -errno;
-    uint8_t *dma = device_bits + (slot ? log_size[0] : 0);
+    uint8_t *dma = device_bits + log_start[slot];
     for (size_t i = 0; i < len; i++) bits[i] |= dma[i];
     memset(dma, 0, len);
     return 0;
 }
 
 int bb_register(int vm, uint32_t slot, uint64_t gpa, uint64_t address, uint64_t size, int dirty) {
-    if (size % (4096 * 64) || (slot > 1 && dirty)) return -EINVAL;
-    size_t bytes = size / (4096 * 8);
-    if (slot <= 1) {
-        if (bytes > sizeof device_bits - (slot ? log_size[0] : 0)) return -EINVAL;
-        log_size[slot] = dirty ? bytes : 0;
-    }
+    if (size % (4096 * 64) || slot >= 130) return -EINVAL;
+    size_t bytes = size / (4096 * 8), start = 0;
+    for (uint32_t i = 0; i < slot; i++) start += log_size[i];
+    if (start > sizeof device_bits || bytes > sizeof device_bits - start) return -EINVAL;
+    log_start[slot] = start;
+    log_size[slot] = dirty ? bytes : 0;
     struct kvm_userspace_memory_region region = {
         .slot = slot, .guest_phys_addr = gpa, .flags = dirty ? KVM_MEM_LOG_DIRTY_PAGES : 0,
         .userspace_addr = address, .memory_size = size,
@@ -149,10 +151,12 @@ int bb_register(int vm, uint32_t slot, uint64_t gpa, uint64_t address, uint64_t 
 }
 int bb_protect(uint64_t address, uint64_t size, int enable) {
     void *p = (void *)address;
-    if (mprotect(p, size, enable ? PROT_READ | PROT_WRITE : PROT_NONE)) return -errno;
-    // Never let a subsequent plug observe contents from an earlier use.
-    if (!enable && madvise(p, size, MADV_DONTNEED)) return -errno;
-    return 0;
+    if (enable == 1) return result(mprotect(p, size, PROT_READ | PROT_WRITE));
+    // DONTNEED on MAP_PRIVATE would resurrect old snapshot data. Replace
+    // the validated range with zero-filled pages, writable only while
+    // replaying an incremental layer before registration.
+    int prot = enable == 2 ? PROT_READ | PROT_WRITE : PROT_NONE;
+    return mmap(p, size, prot, MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE, -1, 0) == MAP_FAILED ? -errno : 0;
 }
 
 // A malicious descriptor could target a protected block or race unplug.

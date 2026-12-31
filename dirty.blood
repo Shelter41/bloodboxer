@@ -19,7 +19,7 @@ priv struct DirtyLog {
 }
 
 priv fn dirty_log(ram: Ram) -> DirtyLog {
-    let n = if ram.tracking { ram.bytes / (8 * SNAP_PAGE) } else { 0u64 }
+    let n = if ram.tracking { (ram.bytes + ram.hot) / (8 * SNAP_PAGE) } else { 0u64 }
     DirtyLog { next_id: [0; 16], parent: [0; 16], depth: MAX_DIFFS, bits: Vec.filled<u8>(n, 0) }
 }
 
@@ -30,7 +30,14 @@ priv fn collect_dirty(vm: i32, ram: Ram, mut log: DirtyLog) -> i32 needs { Kvm }
     let fresh = Vec.filled<u8>(n, 0)
     let split = low_bytes(ram.bytes) / (8 * SNAP_PAGE)
     let rc = Kvm.dirty_log(vm, 0, mut fresh[0..split])
-    if rc == 0 && split < n { rc = Kvm.dirty_log(vm, 1, mut fresh[split..n]) }
+    let boot = ram.bytes / (8 * SNAP_PAGE)
+    if rc == 0 && split < boot { rc = Kvm.dirty_log(vm, 1, mut fresh[split..boot]) }
+    let slot = MEM_SLOT / (8 * SNAP_PAGE)
+    for i in 0..(ram.hot / MEM_SLOT) {
+        if rc < 0 { break }
+        let offset = boot + i * slot
+        rc = Kvm.dirty_log(vm, i.to_u32() + 2, mut fresh[offset..offset + slot])
+    }
     if rc < 0 {
         // A partial ioctl sequence might have consumed one slot's marks.
         // Only a new full snapshot can establish a safe baseline.
@@ -66,7 +73,8 @@ priv fn dirty_extent(bits: [u8], mut page: u64) -> Option<Extent> {
 }
 
 priv fn transfer_diff(fd: i32, ram: Ram, bits: [u8], writing: i32, size: u64) -> i32 needs { HostIo, Kvm } {
-    let at = diff_offset(bits.len)
+    let at = diff_offset(bits.len + reset_bytes(ram))
+    let total = ram.bytes + ram.hot
     let maps: u64 = 0
     let page: u64 = 0
     loop {
@@ -77,8 +85,8 @@ priv fn transfer_diff(fd: i32, ram: Ram, bits: [u8], writing: i32, size: u64) ->
         // a fragmented bitmap cannot consume a mapping per guest page.
         let rc = if writing == 0 && length >= 16 * SNAP_PAGE && maps < 256 {
             maps += 1
-            Kvm.overlay(fd, ram.base, ram.bytes, run.start, length, at)
-        } else { HostIo.disk_io(fd, ram.base, ram.bytes, run.start, length, at, writing) }
+            Kvm.overlay(fd, ram.base, total, run.start, length, at)
+        } else { HostIo.disk_io(fd, ram.base, total, run.start, length, at, writing) }
         if rc < 0 { return rc }
         at += length
     }
@@ -92,12 +100,29 @@ priv fn encode_diff(mut header: [u8], image: [u8], parent: [u8]) {
     for i in 0..16 { header[40 + i] = parent[i] }
 }
 
-priv fn write_diff(fd: i32, ram: Ram, image: [u8], log: DirtyLog) -> i32 needs { Kvm, HostIo } {
+// Each unplug must suppress older pages, even if a subsequent plug
+// leaves them unwritten. Keep a reset bitmap before the page bitmap.
+priv fn reset_bytes(ram: Ram) -> u64 { if ram.hot != 0 { HOT_BITMAP } else { 0 } }
+
+priv fn clear_hole_marks(mut log: DirtyLog, ram: Ram, mem: MemDevice) {
+    for i in 0..(ram.hot / MEM_BLOCK) {
+        if plugged_block(mem, i) { continue }
+        let at = (ram.bytes + i * MEM_BLOCK) / (8 * SNAP_PAGE)
+        for j in at..(at + MEM_BLOCK / (8 * SNAP_PAGE)) { log.bits[j] = 0 }
+    }
+}
+
+priv fn write_diff(fd: i32, ram: Ram, image: [u8], log: DirtyLog, mem: MemDevice) -> i32 needs { Kvm, HostIo } {
     let header: [u8; 56] = [0; 56]
     encode_diff(mut header, image, log.parent)
-    let rc = Kvm.resize_file(fd, diff_offset(log.bits.len()))
+    let rc = Kvm.resize_file(fd, diff_offset(log.bits.len() + reset_bytes(ram)))
     if rc == 0 { rc = Kvm.image_write(fd, 0, header) }
-    if rc == 0 { rc = Kvm.image_write(fd, DIFF_HEADER, log.bits) }
+    if rc == 0 && ram.hot != 0 {
+        let resets: [u8; 1024] = [0; 1024]
+        for i in 0..128 { std.bytes.store_u64_le_slice(mut resets, i * 8, mem.cleared[i]) }
+        rc = Kvm.image_write(fd, DIFF_HEADER, resets)
+    }
+    if rc == 0 { rc = Kvm.image_write(fd, DIFF_HEADER + reset_bytes(ram), log.bits) }
     if rc < 0 { return rc }
     transfer_diff(fd, ram, log.bits, 1, 0)
 }
@@ -113,14 +138,27 @@ priv fn apply_diff(path: [u8], ram: Ram, mut parent: [u8]) -> i32 needs { Kvm, H
     let size: u64 = 0
     let file = own_file(Kvm.image_open(path, mut size)) catch { e => return e.rc }
     defer close_handle(move file)
-    let n = ram.bytes / (8 * SNAP_PAGE)
-    if size < diff_offset(n) || size > diff_offset(n) + ram.bytes { return -22 }
+    let n = (ram.bytes + ram.hot) / (8 * SNAP_PAGE)
+    let offset = diff_offset(n + reset_bytes(ram))
+    if size < offset || size > offset + ram.bytes + ram.hot { return -22 }
     let header: [u8; 56] = [0; 56]
     let rc = Kvm.image_read(file.fd, 0, mut header)
     if rc < 0 { return rc }
     if !follows(parent, header) { return -22 }
     let bits = Vec.filled<u8>(n, 0)
-    rc = Kvm.image_read(file.fd, DIFF_HEADER, mut bits)
+    if ram.hot != 0 {
+        let raw: [u8; 1024] = [0; 1024]
+        rc = Kvm.image_read(file.fd, DIFF_HEADER, mut raw)
+        if rc < 0 { return rc }
+        let cleared: [u64; 128] = [0; 128]
+        for i in 0..128 {
+            cleared[i] = std.bytes.load_u64_le(raw, 8 * i)
+            if i * MEM_SLOT >= ram.hot && cleared[i] != 0 { return -22 }
+        }
+        rc = reset_blocks(ram.base + ram.bytes, ram.hot, cleared, false)
+        if rc < 0 { return rc }
+    }
+    rc = Kvm.image_read(file.fd, DIFF_HEADER + reset_bytes(ram), mut bits)
     if rc < 0 { return rc }
     rc = transfer_diff(file.fd, ram, bits, 0, size)
     if rc < 0 { return rc }

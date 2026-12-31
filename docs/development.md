@@ -120,7 +120,7 @@ offsets directly. Any failure aborts before workers receive run tokens.
 The [KVM clock test](../scripts/test-pause-clock.py) checks both modes with
 one and eight vCPUs, including repeated saves, retries and running clock rate.
 
-Versions 2 and 3 keep one fixed-size record per CPU, ordered by APIC ID.
+Versions 2–5 keep one fixed-size record per CPU, ordered by APIC ID.
 The upper 32 bits of the version word carry the count. Only record zero
 stores the shared clock, PIT, IRQ chips and devices. The reader checks the
 record count against both headers and the file length. Restore creates
@@ -146,8 +146,21 @@ Linux process_vm calls so an unplug race cannot turn a guest address into
 an unchecked memcpy. Boot RAM keeps its existing copy path. A supervisor
 request wakes the loop without forcing a CPU pause or flushing storage.
 Status reads use the same serialized device state while paused.
-Dirty tracking and snapshot commands reject hotplug until the image format
-can preserve the device, block map and memory contents together.
+
+[Snapshot versions 4 and 5](../hotplug_snapshot.blood) append a 1,128-byte
+virtio-mem record after the native or portable CPU records. Bits 16–31 of
+the version word hold the number of 128 MiB slots. The RAM length includes
+the whole pool, packed immediately after boot RAM. These fields bind every
+layer to the same geometry. The device record keeps the base, sizes, target,
+generation, transport and interrupt state, ring, block size and a 1,024-byte
+plugged bitmap. Restore checks the population count, bounds and active ring
+locations. Requested and plugged sizes can legitimately differ.
+
+The paused writer skips unplugged blocks even in dense mode. Restore
+replaces absent blocks with inaccessible anonymous mappings before KVM
+registration. A private file mapping would otherwise expose old snapshot
+bytes after unplug and replug. The boot slots and all pool slots contribute
+to a single packed dirty bitmap, including device writes.
 
 The [loader](../linux.blood) identity maps low RAM for early Linux startup.
 It describes the high slot through E820. [Virtio](../virtio.blood) accepts
@@ -156,7 +169,7 @@ ring when it becomes ready and checks each DMA range against the boot or hotplug
 [Device services](../device_io.blood) translate to packed offsets before
 calling Linux. A buffer cannot cross the gap.
 
-Both snapshot versions store the low and high bytes consecutively. The
+All snapshot versions store the low and high bytes consecutively. The
 [reader](../snapshot.blood) checks the saved capacity, file lengths and
 paired headers before mapping. The same capacity determines the KVM
 slots and validates the saved block ring. The first supervisor
@@ -179,7 +192,7 @@ through the regular CPUID and MSR path without entering `KVM_RUN`.
 local capabilities and the other host's report. A saved CPU takes
 precedence over negotiation. Conflicting settings fail before execution.
 Blood checks the source or destination's
-KVM features and supplies a fixed register list. Version 3 binds the
+KVM features and supplies a fixed register list. Versions 3 and 5 bind the
 profile ID at offset 60 to the version in the state and memory headers.
 The first CPU's saved kHz value selects the rate on restore. The KVM
 boundary checks every record against the configured model, profile,
@@ -201,7 +214,7 @@ checks BMI2 as well as AVX2 for the optimized search path. CPUID leaf
 [KVM binding](../snapshot.h) checks the ABI size and offsets and uses
 the existing XSAVE and XCR ioctls. Blood validates the XCR0 record,
 standard header and unused tail at capture and before restore. All
-profiles retain distinct IDs in version 3. Never restore an AVX2
+profiles retain distinct IDs in versions 3 and 5. Never restore an AVX2
 record as v2, even if a particular guest has no live YMM registers.
 
 | Linux boundary | Why it stays in C | Decisions still coupled to the ABI |
@@ -246,8 +259,11 @@ state files both sync and close. A partial kernel log read invalidates
 the baseline. A failed file save leaves the pending union intact.
 
 Each `BBXDIFF1` file carries bytes 8–39 of the new state prefix, the
-16-byte parent ID and a bitmap at byte 56. The lowest bit describes
-the first page. Data starts at the next 4 KiB boundary and includes
+16-byte parent ID and a page bitmap at byte 56 for fixed RAM. Versions 4
+and 5 insert a 1,024-byte block reset bitmap before the page bitmap.
+Each layer first clears blocks released since its parent, even if they
+were plugged again. Then it overlays dirty pages. Failed file saves keep
+the pending resets for retry. The lowest page bit describes the first page. Data starts at the next 4 KiB boundary and includes
 one page per set bit in ascending order, even for zeroed pages.
 The extent scanner has a zero-allocation budget.
 
