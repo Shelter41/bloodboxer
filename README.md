@@ -7,6 +7,8 @@
 Linux directly on KVM. One executable runs the VM, serves the control API
 and saves or restores snapshots. No cluster or other VMM is required.
 
+For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
+
 [Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [Control API](#control-api) · [How it works](#how-it-works) · [Roadmap](ROADMAP.md)
 
 > [!WARNING]
