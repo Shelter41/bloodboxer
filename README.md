@@ -18,7 +18,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 | Component | Current support |
 | --- | --- |
 | Machine | [1–8 vCPUs and 256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Tested on Intel Core i7-7700 and [AMD Ryzen 7 3700X](docs/amd-kvm.md) with KVM. Multiple vCPUs require an SMP guest with ACPI. |
-| Live memory growth | [virtio-mem](docs/guide.md#grow-guest-memory-live) on Linux. Tested from 2 to 16 GiB while a guest process kept running. [Measurements](benchmarks/intel-hotplug/README.md). |
+| Live memory resize | [Grow and shrink](docs/guide.md#resize-guest-memory-live) Linux guests with virtio-mem. Tested [growth to 16 GiB](benchmarks/intel-hotplug/README.md) and [8 → 4 → 2 → 8 GiB](benchmarks/intel-memory-resize/README.md) without a reboot. |
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
@@ -70,7 +70,10 @@ The API accepts `vcpu_count` and `mem_size_mib` in `PUT /machine-config` and pre
 Restore recovers both values. Set `BLOODBOXER_ONLINE_VCPUS=auto` to size
 the initial Linux CPU set from affinity and visible cgroup v2 quotas.
 A [guest helper](docs/guide.md#cpu-budgets-and-bursts) can bring existing
-CPUs online for one command. The hardware CPU maximum stays fixed. Reserve a [memory pool](docs/guide.md#grow-guest-memory-live) before boot to grow RAM later.
+CPUs online for one command. The hardware CPU maximum stays fixed. For [live memory resize](docs/guide.md#resize-guest-memory-live),
+boot at the minimum RAM you want to keep and configure a virtio-mem pool.
+Use `./scripts/resize-memory.py --api-sock ./api.sock --total-mib 4096 --wait 10`
+to request 4 GiB total. Shrink depends on Linux releasing the pages.
 
 See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.

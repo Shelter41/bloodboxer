@@ -39,9 +39,9 @@ absent devices. A response match on an error path never counts as support.
 | `PUT /metrics` | Missing | No Firecracker metrics sink. |
 | `PUT /serial` | Missing | Built-in UART only. |
 | `PUT /entropy` | Missing | No virtio-rng. |
-| `PUT /hotplug/memory` | Partial | [Configure a pool](guide.md#grow-guest-memory-live) before boot. 2 MiB blocks, 128 MiB slots, 16 GiB combined ceiling. |
+| `PUT /hotplug/memory` | Partial | [Configure a pool](guide.md#resize-guest-memory-live) before boot. 2 MiB blocks, 128 MiB slots, 16 GiB combined ceiling. |
 | `GET /hotplug/memory` | Supported | Reports block, slot, pool, requested and plugged sizes while running or paused. |
-| `PATCH /hotplug/memory` | Partial | Grow in 2 MiB increments. Lower targets are best effort. |
+| `PATCH /hotplug/memory` | Partial | Set the pool target in 2 MiB steps. Lower targets request best-effort unplug down to boot RAM. |
 | `PUT /balloon` | Missing | No virtio-balloon. |
 | `GET /balloon` | Missing | No balloon state. |
 | `PATCH /balloon` | Missing | No balloon target changes. |

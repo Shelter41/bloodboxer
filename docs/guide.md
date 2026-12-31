@@ -125,7 +125,7 @@ BLOODBOXER_MEMORY_MIB=4096 ./build/bloodboxer linux ./vmlinux ./init.cpio "$(cat
 ```
 
 Size the host for the guest working set plus VMM overhead. RAM is mapped
-on demand. Boot capacity stays fixed. An optional [virtio-mem pool](#grow-guest-memory-live) can add memory later. The kernel and initramfs
+on demand. Boot capacity stays fixed. An optional [virtio-mem pool](#resize-guest-memory-live) can add and release memory later. The kernel and initramfs
 must fit below the [3 GiB device boundary](development.md#guest-memory).
 
 The kernel needs a physical ELF entry inside a file-backed executable segment,
@@ -156,12 +156,23 @@ emulated CPU to long mode using the supplied GDT, page tables, entry and
 boot parameters. QEMU provides CPU execution and devices in this test.
 The separate hardware test exercises Bloodboxer's own KVM and serial paths.
 
-## Grow guest memory live
+## Resize guest memory live
+
+**Boot RAM sets the minimum.** To run at 8 GiB but later shrink to 2 GiB,
+boot with 2 GiB and add 6 GiB through virtio-mem. A guest booted with
+8 GiB of fixed RAM cannot release that RAM through this device.
 
 Enable [virtio-mem](../hotplug.blood) before starting a VM. Use a Linux
 kernel with ACPI, virtio-MMIO and `CONFIG_VIRTIO_MEM`. The pinned x86-64
-Linux 6.1.155 test kernel includes the driver. Add `memhp_default_state=online`
-to the kernel command line so Linux brings new memory online automatically.
+Linux 6.1.155 test kernel includes the driver. Choose one kernel argument
+before boot. Bloodboxer leaves the guest's choice unchanged.
+
+- For growth and shrink, use `memhp_default_state=online_movable`. Linux can
+  migrate movable pages away from blocks it wants to release. Boot RAM
+  must still accommodate the kernel and non-movable allocations.
+- For growth alone, `memhp_default_state=online` also works. Non-movable
+  allocations can leave some added memory plugged indefinitely.
+
 Leave enough physical memory on the host for the intended working set.
 The API does not enforce host admission or cgroup limits.
 
@@ -182,8 +193,36 @@ blocks and 128 MiB slots. The pool must be a positive multiple of 128 MiB.
 Boot RAM plus the pool cannot exceed 16384 MiB. Without this configuration
 the VM has no hotplug device.
 
-After the driver starts, request a total of 8 GiB by setting the pool
+### Set a total in MiB
+
+After the guest driver starts, use the [Python 3 client](../scripts/resize-memory.py).
+It reads boot RAM and the pool geometry from the VM. These commands grow to
+8 GiB, request 4 GiB, then read the current status.
+
+```sh
+./scripts/resize-memory.py --api-sock ./api.sock --total-mib 8192 --wait 10
+./scripts/resize-memory.py --api-sock ./api.sock --total-mib 4096 --wait 10
+./scripts/resize-memory.py --api-sock ./api.sock
+```
+
+`plugged_total_mib` includes boot RAM. It measures device capacity. Linux
+`MemTotal` and host resident memory will differ. A `settled` response means
+the device reached `requested_mib`. Without `--wait` the client returns
+the current state immediately. With a positive wait it exits 3 if growth
+or shrink is still pending and 4 if another writer changed the target.
+A timeout leaves the request active. Use `--wait 10` without a new total
+to wait again, or set a different target to supersede the request.
+
+Shrink when the workload has headroom. Linux may migrate pages, release
+only part of the requested memory or retry later when allocations are
+freed. Allow for memory pressure during migration. The host should keep
+its reservation for the actual plugged total until release is confirmed.
+
+### Use the API directly
+
+The raw API takes **added** memory. For 8 GiB total, set the pool
 target to 8192 minus the 2048 MiB returned by `GET /machine-config`.
+Use 2048 for a 4 GiB total or zero to return to the boot floor.
 
 ```sh
 curl --fail-with-body --unix-socket ./api.sock -X PATCH http://localhost/hotplug/memory \
@@ -196,9 +235,9 @@ A 204 accepts the target. Repeating the same request is safe. Poll GET until
 expires. Linux may take longer to online the last memory section. Verify
 guest capacity before assigning work that depends on it. `GET /machine-config`
 always reports the original boot memory. Targets are absolute within the
-pool and must be multiples of 2 MiB. A lower target requests best-effort
-unplug. Linux can retain blocks containing non-movable pages. Only reduce
-host reservations after checking actual progress.
+pool and must be multiples of 2 MiB.
+
+### Save a resized VM
 
 To save a resized VM, pause it and use the usual synchronous
 `PUT /snapshot/create` request. Both Full and [Diff](#incremental-snapshots)
@@ -216,7 +255,8 @@ zero target. TAP and vsock remain outside the snapshot format.
 Run `./scripts/prepare-hotplug.sh` with Docker, curl and cpio. On a dedicated
 Linux x86-64 KVM machine run `./scripts/test-hotplug.py` from the generated
 `build/boot-fixture` directory. The test guest writes and verifies 6 GiB of
-memory. Run `./scripts/test-hotplug-snapshot.py` there to check restored
+memory. Run `./scripts/test-memory-resize.py` to check [shrink and regrowth](../benchmarks/intel-memory-resize/README.md)
+and `./scripts/test-hotplug-snapshot.py` there to check restored
 data and further growth. See the [resize](../benchmarks/intel-hotplug/README.md)
 and [snapshot](../benchmarks/intel-hotplug-snapshots/README.md) reports for
 reference builds and timings.
@@ -391,7 +431,7 @@ ends the instance because the supervisor cannot establish its state.
 | --- | --- |
 | Inspect | GET / for instance details, GET /version for the API target and GET /vm/config for the current configuration |
 | Configure | PUT /machine-config with 1–8 vCPUs and 256–16384 MiB. PATCH changes individual fields before boot. PUT /boot-source takes a kernel and optional boot arguments. Choose an initrd or one writable root drive. |
-| Memory | PUT /hotplug/memory before boot. PATCH updates the [pool target](#grow-guest-memory-live) and GET reports progress. |
+| Memory | PUT /hotplug/memory before boot. PATCH updates the [pool target](#resize-guest-memory-live) and GET reports progress. |
 | Disk | PUT /drives/{drive_id} before boot. PATCH the same ID and path to [refresh capacity](#boot-a-writable-root-disk). |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |

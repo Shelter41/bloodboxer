@@ -14,6 +14,7 @@ test "$status" = 2
 if [ "$(uname -sm)" = "Linux x86_64" ]; then
     ./scripts/check-reference.py build/bloodboxer
     ./scripts/test-api.py build/bloodboxer
+    ./scripts/test-resize-client.py
     # Link the generated Blood IR against a test-only syscall translation unit.
     # Production always links kvm_linux.c directly.
     tmp=$(mktemp -d build/simulation.XXXXXX)

@@ -1,7 +1,7 @@
 # Bloodboxer roadmap
 
 The first target is an x86-64 Linux microVM with a virtio-MMIO root disk,
-a TAP interface, instance metadata, live memory growth and full snapshots.
+a TAP interface, instance metadata, live memory resize and full snapshots.
 Firecracker v1.19.0 is the initial compatibility reference. The two executables
 should run independently against the same test fixtures.
 
@@ -109,6 +109,8 @@ should run independently against the same test fixtures.
 7. Same-file disk growth via `PATCH /drives/{drive_id}` passed on running
    and paused guests. [Live virtio-mem growth](benchmarks/intel-hotplug/README.md)
    through `/hotplug/memory` passed from 2 to 16 GiB on Intel KVM.
+   [Best-effort shrink](benchmarks/intel-memory-resize/README.md) passed
+   back to the boot floor, including recovery after memory pressure.
    [Full and incremental saves](benchmarks/intel-hotplug-snapshots/README.md)
    preserve the queue, block map, target and plugged RAM. Further growth
    passed on Intel with native and portable-v2 profiles. Cross-vendor

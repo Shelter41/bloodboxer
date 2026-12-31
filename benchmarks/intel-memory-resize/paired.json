@@ -1,0 +1,460 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "host",
+  "vcpus": 2,
+  "pressure": false,
+  "sha256": {
+    "bloodboxer": "1aecdaff09d06d3aadfaeb4179cd58fdac5a8b091f0ef180e34263d8beca5bfc",
+    "firecracker": "6bb187643140d7ccfc7cdc3d8c1edb92afd6f38081238977d3206531e1c8e3e6",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "f2b6835a22efff00e6ba17ef7bca683c0a242f96fde2793bbbba984a48b18fba",
+    "cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4",
+    "client": "0aee9da454548560ce8a582cb1eb64c672ab4333d299bdf8d33b03174d0654df"
+  },
+  "medians": {
+    "bloodboxer": {
+      "released_kib": 4849404,
+      "request_to_settled_ms": [
+        118.505556,
+        440.335584,
+        2087.645512,
+        72.334916
+      ]
+    },
+    "firecracker": {
+      "released_kib": 4849372,
+      "request_to_settled_ms": [
+        141.622846,
+        940.899028,
+        2848.56999,
+        114.992674
+      ]
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "first": {
+          "pid": 237,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 119.249299,
+            "guest": {
+              "pid": 237,
+              "ticks": 113,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "rss_kib": 184692
+          },
+          {
+            "total_mib": 4096,
+            "request_to_settled_ms": 440.335584,
+            "guest": {
+              "pid": 237,
+              "ticks": 7397,
+              "mem_total_mib": 4039,
+              "held_mib": 1408
+            },
+            "rss_kib": 2327320
+          },
+          {
+            "total_mib": 2048,
+            "request_to_settled_ms": 2056.150288,
+            "guest": {
+              "pid": 237,
+              "ticks": 9299,
+              "mem_total_mib": 1991,
+              "held_mib": 1408
+            },
+            "rss_kib": 1629624
+          },
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 75.885003,
+            "guest": {
+              "pid": 237,
+              "ticks": 9480,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            },
+            "rss_kib": 1629672
+          }
+        ],
+        "peak_rss_kib": 6478952,
+        "pending": null,
+        "after_drop": {
+          "pid": 237,
+          "ticks": 6930,
+          "mem_total_mib": 8135,
+          "held_mib": 1408
+        },
+        "before_shrink_rss_kib": 6479028,
+        "released_kib": 4849404,
+        "regrown": {
+          "pid": 237,
+          "ticks": 14512,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        }
+      },
+      {
+        "first": {
+          "pid": 236,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 114.043226,
+            "guest": {
+              "pid": 236,
+              "ticks": 113,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "rss_kib": 184548
+          },
+          {
+            "total_mib": 4096,
+            "request_to_settled_ms": 423.639238,
+            "guest": {
+              "pid": 236,
+              "ticks": 7325,
+              "mem_total_mib": 4039,
+              "held_mib": 1408
+            },
+            "rss_kib": 2327224
+          },
+          {
+            "total_mib": 2048,
+            "request_to_settled_ms": 2087.645512,
+            "guest": {
+              "pid": 236,
+              "ticks": 9260,
+              "mem_total_mib": 1991,
+              "held_mib": 1408
+            },
+            "rss_kib": 1629552
+          },
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 70.686227,
+            "guest": {
+              "pid": 236,
+              "ticks": 9437,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            },
+            "rss_kib": 1629676
+          }
+        ],
+        "peak_rss_kib": 6478804,
+        "pending": null,
+        "after_drop": {
+          "pid": 236,
+          "ticks": 6881,
+          "mem_total_mib": 8135,
+          "held_mib": 1408
+        },
+        "before_shrink_rss_kib": 6478880,
+        "released_kib": 4849328,
+        "regrown": {
+          "pid": 236,
+          "ticks": 14436,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        }
+      },
+      {
+        "first": {
+          "pid": 235,
+          "ticks": 0,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 118.505556,
+            "guest": {
+              "pid": 235,
+              "ticks": 112,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "rss_kib": 183868
+          },
+          {
+            "total_mib": 4096,
+            "request_to_settled_ms": 442.80225,
+            "guest": {
+              "pid": 235,
+              "ticks": 7403,
+              "mem_total_mib": 4039,
+              "held_mib": 1408
+            },
+            "rss_kib": 2332908
+          },
+          {
+            "total_mib": 2048,
+            "request_to_settled_ms": 2128.401956,
+            "guest": {
+              "pid": 235,
+              "ticks": 9366,
+              "mem_total_mib": 1991,
+              "held_mib": 1408
+            },
+            "rss_kib": 1629284
+          },
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 72.334916,
+            "guest": {
+              "pid": 235,
+              "ticks": 9542,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            },
+            "rss_kib": 1631448
+          }
+        ],
+        "peak_rss_kib": 6484096,
+        "pending": null,
+        "after_drop": {
+          "pid": 235,
+          "ticks": 6961,
+          "mem_total_mib": 8135,
+          "held_mib": 1408
+        },
+        "before_shrink_rss_kib": 6484172,
+        "released_kib": 4854888,
+        "regrown": {
+          "pid": 235,
+          "ticks": 14639,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        }
+      }
+    ],
+    "firecracker": [
+      {
+        "first": {
+          "pid": 246,
+          "ticks": 0,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 145.456214,
+            "guest": {
+              "pid": 246,
+              "ticks": 137,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "rss_kib": 185216
+          },
+          {
+            "total_mib": 4096,
+            "request_to_settled_ms": 935.628968,
+            "guest": {
+              "pid": 246,
+              "ticks": 7784,
+              "mem_total_mib": 4039,
+              "held_mib": 1408
+            },
+            "rss_kib": 2328224
+          },
+          {
+            "total_mib": 2048,
+            "request_to_settled_ms": 2913.097267,
+            "guest": {
+              "pid": 246,
+              "ticks": 10998,
+              "mem_total_mib": 1991,
+              "held_mib": 1408
+            },
+            "rss_kib": 1630440
+          },
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 114.992674,
+            "guest": {
+              "pid": 246,
+              "ticks": 11719,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            },
+            "rss_kib": 1632592
+          }
+        ],
+        "peak_rss_kib": 6479708,
+        "pending": null,
+        "after_drop": {
+          "pid": 246,
+          "ticks": 6877,
+          "mem_total_mib": 8135,
+          "held_mib": 1408
+        },
+        "before_shrink_rss_kib": 6479784,
+        "released_kib": 4849344,
+        "regrown": {
+          "pid": 246,
+          "ticks": 16734,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        }
+      },
+      {
+        "first": {
+          "pid": 245,
+          "ticks": 0,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 141.622846,
+            "guest": {
+              "pid": 245,
+              "ticks": 133,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "rss_kib": 185892
+          },
+          {
+            "total_mib": 4096,
+            "request_to_settled_ms": 947.815637,
+            "guest": {
+              "pid": 245,
+              "ticks": 7768,
+              "mem_total_mib": 4039,
+              "held_mib": 1408
+            },
+            "rss_kib": 2331292
+          },
+          {
+            "total_mib": 2048,
+            "request_to_settled_ms": 2848.56999,
+            "guest": {
+              "pid": 245,
+              "ticks": 10937,
+              "mem_total_mib": 1991,
+              "held_mib": 1408
+            },
+            "rss_kib": 1633440
+          },
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 115.894476,
+            "guest": {
+              "pid": 245,
+              "ticks": 11656,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            },
+            "rss_kib": 1636460
+          }
+        ],
+        "peak_rss_kib": 6482764,
+        "pending": null,
+        "after_drop": {
+          "pid": 245,
+          "ticks": 6847,
+          "mem_total_mib": 8135,
+          "held_mib": 1408
+        },
+        "before_shrink_rss_kib": 6482840,
+        "released_kib": 4849400,
+        "regrown": {
+          "pid": 245,
+          "ticks": 16643,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        }
+      },
+      {
+        "first": {
+          "pid": 244,
+          "ticks": 0,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 132.46408,
+            "guest": {
+              "pid": 244,
+              "ticks": 125,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "rss_kib": 185188
+          },
+          {
+            "total_mib": 4096,
+            "request_to_settled_ms": 940.899028,
+            "guest": {
+              "pid": 244,
+              "ticks": 7705,
+              "mem_total_mib": 4039,
+              "held_mib": 1408
+            },
+            "rss_kib": 2328928
+          },
+          {
+            "total_mib": 2048,
+            "request_to_settled_ms": 2792.3561,
+            "guest": {
+              "pid": 244,
+              "ticks": 10809,
+              "mem_total_mib": 1991,
+              "held_mib": 1408
+            },
+            "rss_kib": 1631116
+          },
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 114.614188,
+            "guest": {
+              "pid": 244,
+              "ticks": 11524,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            },
+            "rss_kib": 1633224
+          }
+        ],
+        "peak_rss_kib": 6480412,
+        "pending": null,
+        "after_drop": {
+          "pid": 244,
+          "ticks": 6790,
+          "mem_total_mib": 8135,
+          "held_mib": 1408
+        },
+        "before_shrink_rss_kib": 6480488,
+        "released_kib": 4849372,
+        "regrown": {
+          "pid": 244,
+          "ticks": 16482,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        }
+      }
+    ]
+  }
+}

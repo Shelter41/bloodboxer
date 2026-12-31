@@ -1,0 +1,194 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "host",
+  "vcpus": 2,
+  "pressure": true,
+  "sha256": {
+    "bloodboxer": "1aecdaff09d06d3aadfaeb4179cd58fdac5a8b091f0ef180e34263d8beca5bfc",
+    "firecracker": "6bb187643140d7ccfc7cdc3d8c1edb92afd6f38081238977d3206531e1c8e3e6",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "f2b6835a22efff00e6ba17ef7bca683c0a242f96fde2793bbbba984a48b18fba",
+    "cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4",
+    "client": "0aee9da454548560ce8a582cb1eb64c672ab4333d299bdf8d33b03174d0654df"
+  },
+  "medians": {
+    "bloodboxer": {
+      "released_kib": 4062616,
+      "request_to_settled_ms": [
+        123.654476,
+        252.04898,
+        1448.638782,
+        71.366722
+      ]
+    },
+    "firecracker": {
+      "released_kib": 2094868,
+      "request_to_settled_ms": [
+        161.688415,
+        0.58149,
+        2273.182516,
+        130.569817
+      ]
+    }
+  },
+  "samples": {
+    "bloodboxer": [
+      {
+        "first": {
+          "pid": 237,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 123.654476,
+            "guest": {
+              "pid": 237,
+              "ticks": 118,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "rss_kib": 183876
+          },
+          {
+            "total_mib": 4096,
+            "request_to_settled_ms": 252.04898,
+            "guest": {
+              "pid": 237,
+              "ticks": 8469,
+              "mem_total_mib": 4039,
+              "held_mib": 1408
+            },
+            "rss_kib": 3071588
+          },
+          {
+            "total_mib": 2048,
+            "request_to_settled_ms": 1448.638782,
+            "guest": {
+              "pid": 237,
+              "ticks": 9823,
+              "mem_total_mib": 1991,
+              "held_mib": 1408
+            },
+            "rss_kib": 1630120
+          },
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 71.366722,
+            "guest": {
+              "pid": 237,
+              "ticks": 10004,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            },
+            "rss_kib": 1632220
+          }
+        ],
+        "peak_rss_kib": 6484236,
+        "pending": {
+          "boot_mib": 2048,
+          "ceiling_mib": 16384,
+          "requested_mib": 4096,
+          "plugged_total_mib": 7552,
+          "status": "shrinking",
+          "timed_out": true
+        },
+        "after_drop": {
+          "pid": 237,
+          "ticks": 8182,
+          "mem_total_mib": 6727,
+          "held_mib": 1408
+        },
+        "before_shrink_rss_kib": 5692736,
+        "released_kib": 4062616,
+        "regrown": {
+          "pid": 237,
+          "ticks": 15126,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        }
+      }
+    ],
+    "firecracker": [
+      {
+        "first": {
+          "pid": 246,
+          "ticks": 1,
+          "mem_total_mib": 1991,
+          "held_mib": 0
+        },
+        "steps": [
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 161.688415,
+            "guest": {
+              "pid": 246,
+              "ticks": 151,
+              "mem_total_mib": 8135,
+              "held_mib": 0
+            },
+            "rss_kib": 184352
+          },
+          {
+            "total_mib": 4096,
+            "request_to_settled_ms": 0.58149,
+            "guest": {
+              "pid": 246,
+              "ticks": 11739,
+              "mem_total_mib": 4039,
+              "held_mib": 1408
+            },
+            "rss_kib": 4065612
+          },
+          {
+            "total_mib": 2048,
+            "request_to_settled_ms": 2273.182516,
+            "guest": {
+              "pid": 246,
+              "ticks": 14179,
+              "mem_total_mib": 1991,
+              "held_mib": 1408
+            },
+            "rss_kib": 1970744
+          },
+          {
+            "total_mib": 8192,
+            "request_to_settled_ms": 130.569817,
+            "guest": {
+              "pid": 246,
+              "ticks": 14912,
+              "mem_total_mib": 8135,
+              "held_mib": 1408
+            },
+            "rss_kib": 1974872
+          }
+        ],
+        "peak_rss_kib": 6484484,
+        "pending": {
+          "boot_mib": 2048,
+          "ceiling_mib": 16384,
+          "requested_mib": 4096,
+          "plugged_total_mib": 7680,
+          "status": "shrinking",
+          "timed_out": true
+        },
+        "after_drop": {
+          "pid": 246,
+          "ticks": 11700,
+          "mem_total_mib": 4039,
+          "held_mib": 1408
+        },
+        "before_shrink_rss_kib": 4065612,
+        "released_kib": 2094868,
+        "regrown": {
+          "pid": 246,
+          "ticks": 19952,
+          "mem_total_mib": 8135,
+          "held_mib": 6144
+        }
+      }
+    ]
+  }
+}

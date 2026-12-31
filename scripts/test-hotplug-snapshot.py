@@ -146,6 +146,25 @@ def edge_checks(binary, cpus, root):
         held = grow(p, sock, 256, first, b"S")
         base = root / "full"
         save(sock, base, first, held)
+    # Branch from the same base twice. One clone saves at the floor,
+    # the other reuses the released range before saving its first delta.
+    resize = runpy.run_path(str(ROOT / "scripts/resize-memory.py"))["resize"]
+    floor = root / "floor"
+    with supervisor(binary, sock) as p:
+        load(p, sock, base)
+        vm(sock, "Paused")
+        pending, rc = resize(sock, 256, wait=.05)
+        check(rc == 3 and pending["plugged_total_mib"] == 512, pending)
+        vm(sock, "Resumed")
+        result, rc = resize(sock, wait=10)
+        check(rc == 0 and result["plugged_total_mib"] == 256, result)
+        held = read_guest(p, b"V")
+        check(held["held_mib"] == 16 and held["mem_total_mib"] == first["mem_total_mib"], held)
+        save(sock, floor, first, held, "Diff")
+    with supervisor(binary, sock) as p:
+        load(p, sock, floor, base)
+        check(resize(sock)[0]["plugged_total_mib"] == 256, "restored above floor")
+        grow(p, sock, 512, first, b"V")
     with supervisor(binary, sock) as p:
         load(p, sock, base)
         api(sock, PATH, dict(requested_size_mib=0), "PATCH")

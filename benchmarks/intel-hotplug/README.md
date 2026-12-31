@@ -80,5 +80,5 @@ export BLOOD_THREADS=2 BLOODBOXER_CPU=host
 ./scripts/test-hotplug.py --case direct --firecracker ./firecracker-384 --vcpus 8 >smp.json
 ```
 
-See the [API guide](../../docs/guide.md#grow-guest-memory-live) and
+See the [API guide](../../docs/guide.md#resize-guest-memory-live) and
 [test driver](../../scripts/test-hotplug.py).

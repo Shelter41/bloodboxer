@@ -45,6 +45,13 @@ int main(void) {
     char cmd;
     while (read(tty, &cmd, 1) == 1) {
         if (cmd == 'Q') return reboot(RB_AUTOBOOT);
+        if (cmd == 'R') {
+            // Drop temporary work but retain and check the live 1408 MiB.
+            size_t keep = 1408 * MIB;
+            if (held <= keep || madvise((void *)(pages + keep), held - keep, MADV_DONTNEED)) return 1;
+            held = keep;
+            cmd = 'V';
+        }
         if (cmd == 'P' || cmd == 'A' || cmd == 'V' || cmd == 'H' || cmd == 'L' || cmd == 'S') {
             size_t goal = cmd == 'P' ? 1408 * MIB : cmd == 'A' ? 6144 * MIB :
                           cmd == 'H' ? 384 * MIB : cmd == 'L' ? 640 * MIB :
