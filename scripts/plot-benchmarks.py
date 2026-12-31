@@ -70,6 +70,79 @@ def chart(name, title, subtitle, rows, boot=False, *, unit="ms", savings=False):
     fig.savefig(ASSETS / f"intel-{name}.png", dpi=180)
 
 
+def dirty():
+    report = load("dirty/dirty-1024")
+    med = report["median"]
+    runs = len(report["samples"]["bloodboxer"])
+    rows = [("One ping", "idle_ms"), ("Rewrite 64 MiB", "rewrite_ms"),
+            ("Zero 64 MiB", "zero_ms")]
+    chart("dirty", "Incremental snapshot save time",
+          f"Intel i7-7700   /   2 vCPUs, 1 GiB   /   {runs} runs per VMM   /   Paused guest, tmpfs",
+          [(label, [med[key][metric] for key in ("bloodboxer", "firecracker")])
+           for label, metric in rows], savings=True)
+
+
+def persistence():
+    med = load("persist/persist-1024")["median"]
+    fig = Figure(figsize=(10, 5.2), facecolor=BG)
+    fig.text(.035, .89, "Snapshot interruption and completion", fontsize=19, weight="bold", color=TEXT)
+    fig.text(.035, .81, "Intel i7-7700   /   2 vCPUs, 1 GiB   /   8 runs per mode   /   tmpfs   /   Median ms",
+             fontsize=11.5, color=MUTED)
+    for left, field, title in [(.035, "interruption_ms", "Pause request to first reply"),
+                               (.54, "completion_ms", "Save request to completion")]:
+        fig.text(left, .705, title, fontsize=13, weight="bold", color=TEXT)
+        for bottom, case, label in [(.43, "full", "Full save"), (.112, "diff", "64 MiB rewrite · delta")]:
+            fig.text(left, bottom + .192, label, fontsize=11, color=MUTED)
+            ax = fig.add_axes([left + .116, bottom, .316, .18])
+            ax.set_axis_off()
+            ax.set_ylim(2.5, -.5)
+            ax.axvline(0, color=MUTED)
+            for i, (key, name, color) in enumerate([("async", "BB async", RED), ("sync", "BB sync", GRAY),
+                                                     ("firecracker", "Firecracker", BLUE)]):
+                value = med[key][case][field]
+                ax.annotate(name, (0, i), (-7, 0), textcoords="offset points", ha="right", va="center",
+                            color=TEXT, fontsize=11)
+                ax.barh(i, value, height=.63, color=color)
+                ax.annotate(f"{value:.2f}", (value, i), (5, 0), textcoords="offset points",
+                            va="center", color=TEXT, family="DejaVu Sans Mono", fontsize=10)
+            ax.margins(x=.35)
+    fig.text(.035, .035, "BB = Bloodboxer. Firecracker v1.19.0 uses synchronous saves. Each panel has its own scale.",
+             color=MUTED, fontsize=10.5)
+    fig.savefig(ASSETS / "intel-persist.png", dpi=180)
+
+
+def prefetch():
+    fig = Figure(figsize=(10, 6), facecolor=BG)
+    fig.text(.035, .91, "Restore to first completed command", fontsize=19, weight="bold", color=TEXT)
+    fig.text(.035, .84, "Intel i7-7700   /   2 vCPUs   /   30 restores per case   /   Median ms · lower is faster",
+             fontsize=11.5, color=MUTED)
+    ax = fig.add_axes([.245, .095, .71, .63])
+    ax.set_axis_off()
+    cases = [("evicted-1024", "1 GiB · evicted"), ("cached-1024", "1 GiB · warm"),
+             ("evicted-256", "256 MiB · evicted"), ("cached-256", "256 MiB · warm")]
+    series = [("demand", "Bloodboxer · demand", GRAY), ("prefetch", "Bloodboxer · profile", RED),
+              ("firecracker", "Firecracker v1.19.0", BLUE)]
+    ax.set_ylim(len(cases) - .5, -.5)
+    ax.axvline(0, color=MUTED)
+    for i, (name, label) in enumerate(cases):
+        med = load(f"prefetch/{name}")["median"]
+        ax.annotate(label, (0, i), (-12, 0), textcoords="offset points", ha="right", va="center",
+                    fontsize=12, color=TEXT)
+        for j, (key, title, color) in enumerate(series):
+            if not i:
+                fig.text(.035 + .33 * j, .76, "■  " + title, fontsize=11.5, weight="bold", color=color)
+            y = i + .245 * (j - 1)
+            value = med[key]["first_ms"]
+            ax.barh(y, value, height=.185, color=color)
+            shown = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            ax.annotate(str(shown), (value, y), (6, 0), textcoords="offset points", va="center",
+                        fontsize=11, color=TEXT, family="DejaVu Sans Mono")
+    ax.margins(x=.15)
+    fig.text(.035, .04, "Evicted runs use ext4 over RAM. Warm runs use tmpfs. The guest runs /bin/true.",
+             color=MUTED, fontsize=11)
+    fig.savefig(ASSETS / "intel-prefetch.png", dpi=180)
+
+
 def density():
     summarize = runpy.run_path(str(ROOT / "scripts/summarize-density.py"))["summary"]
     rows = summarize(load("density/density"))
@@ -172,6 +245,9 @@ def highlights():
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     highlights()
+    dirty()
+    persistence()
+    prefetch()
     scheduling()
     density()
     boot = load("boot")

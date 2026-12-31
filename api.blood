@@ -2,6 +2,8 @@ namespace bloodboxer
 
 priv struct ApiState {
     lost: bool = false,
+    dirty: bool = false,
+    job: str = "",
     phase: str = "Not started",
     memory: u64 = 128,
     cpus: u64 = 1,
@@ -54,7 +56,7 @@ extern service Supervisor {
     fn now_ms() -> i64 = "bb_mono_ms"
     fn receive(mut dst: [u8], timeout: i32) -> i32 = "bb_receive"
     fn respond(data: [u8], timeout: i32) -> i32 = "bb_respond"
-    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32) -> i32 = "bb_launch"
+    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32, dirty: i32, profile: [u8]) -> i32 = "bb_launch"
     fn interrupt_child() -> i32 = "bb_interrupt_child"
     fn wait_ack(timeout: i32, mut status: i32) -> i32 = "bb_wait_ack"
     fn stop_child() = "bb_stop_child"
@@ -89,15 +91,16 @@ priv fn configure(mut vm: ApiState, route: str, doc: std.json.Value) -> bool {
         if !fields(doc, ["vcpu_count", "mem_size_mib", "smt", "track_dirty_pages", "pcie_hotplug_ports", "huge_pages"]) { return false }
         let cpus = cpu_count(std.json.encode(doc.get("vcpu_count") ?? return false)) ?? return false
         let mib = memory_mib(std.json.encode(doc.get("mem_size_mib") ?? return false)) ?? return false
-        for key in ["smt", "track_dirty_pages"] {
-            if has(doc, key) && (doc.get(key) ?? return false) != (std.json.Value.Bool { value: false }) { return false }
-        }
+        if has(doc, "smt") && (doc.get("smt") ?? return false) != (std.json.Value.Bool { value: false }) { return false }
+        let dirty = doc.get("track_dirty_pages") ?? std.json.Value.Bool { value: false }
+        let .Bool { value } = dirty else { return false }
         if has(doc, "pcie_hotplug_ports") && std.json.encode(doc.get("pcie_hotplug_ports") ?? return false) != "0" { return false }
         if has(doc, "huge_pages") {
             let huge = string_field(doc, "huge_pages") ?? return false
             if huge != "None" && huge != "Transparent" { return false }
             vm.huge = huge
         }
+        vm.dirty = value
         vm.cpus = cpus
         vm.memory = mib
     } else if route == "/boot-source" {
@@ -144,14 +147,14 @@ priv fn control_request(mut vm: ApiState, msg: [u8]) -> i32 needs { Supervisor }
     status
 }
 
-priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool) -> Reply needs { Supervisor } {
+priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, profile: str) -> Reply needs { Supervisor } {
     // NUL is excluded from all argument strings before packing the argv.
     let packed = std.text.join(args, "\x00")
     packed.push("\x00")
     // The reference reports 128 MiB before configuration. Preserve our
     // historical 256 MiB launch default when machine-config is omitted.
     let mib = if vm.memory == 128 { DEFAULT_RAM / MIB } else { vm.memory }
-    let rc = Supervisor.launch(packed, vm.tap, if paused { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32())
+    let rc = Supervisor.launch(packed, vm.tap, if paused { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, profile)
     if rc < 0 { return bad("VMM launch failed ($rc)") }
     let status: i32 = 0
     rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status)
@@ -180,14 +183,14 @@ priv fn start_vm(mut vm: ApiState) -> Reply needs { Supervisor } {
     let image = if vm.disk == "" { vm.initrd.clone() } else { vm.disk.clone() }
     let args: Vec<str> = [mode, vm.kernel.clone(), image, vm.cmd.clone()]
     if vm.vsock != "" { args.push(vm.vsock.clone()) }
-    launch_vm(mut vm, args, false)
+    launch_vm(mut vm, args, false, "")
 }
 
 priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervisor } {
     if vm.kernel != "" || vm.disk != "" || vm.tap != "" || vm.vsock != ""
-        || !fields(doc, ["snapshot_path", "mem_backend", "resume_vm", "drive_overrides"]) { return bad(INVALID) }
+        || !fields(doc, ["snapshot_path", "mem_backend", "resume_vm", "drive_overrides", "track_dirty_pages"]) { return bad(INVALID) }
     let backend = doc.get("mem_backend") ?? return bad(INVALID)
-    if !fields(backend, ["backend_type", "backend_path"]) || (string_field(backend, "backend_type") ?? "") != "File" {
+    if !fields(backend, ["backend_type", "backend_path", "diff_paths", "prefetch_path"]) || (string_field(backend, "backend_type") ?? "") != "File" {
         return bad(INVALID)
     }
     let state = path_field(doc, "snapshot_path") ?? return bad(INVALID)
@@ -202,17 +205,47 @@ priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervis
             args.push(path_field(disk, "path_on_host") ?? return bad(INVALID))
         }
     }
+    if has(backend, "diff_paths") {
+        let .List { items } = backend.get("diff_paths") ?? return bad(INVALID) else { return bad(INVALID) }
+        if items.len() > MAX_DIFFS { return bad(INVALID) }
+        if items.len() > 0 && args.len() == 3 { args.push("") }
+        for i in 0..items.len() {
+            let .Str { value } = items.get(i) else { return bad(INVALID) }
+            if value.len == 0 || value.len >= 4096 || std.text.contains(value, "\x00") { return bad(INVALID) }
+            args.push(value.clone())
+        }
+    }
+    let track = doc.get("track_dirty_pages") ?? std.json.Value.Bool { value: false }
+    let .Bool { value } = track else { return bad(INVALID) }
+    let tracking = value
     let resume = doc.get("resume_vm") ?? std.json.Value.Bool { value: false }
     let .Bool { value } = resume else { return bad(INVALID) }
-    launch_vm(mut vm, args, !value)
+    let profile = if has(backend, "prefetch_path") {
+        path_field(backend, "prefetch_path") ?? return bad(INVALID)
+    } else { "" }
+    let previous = vm.dirty
+    vm.dirty = tracking
+    let reply = launch_vm(mut vm, args, !value, profile)
+    if reply.status != 204 { vm.dirty = previous }
+    reply
 }
 
-priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply needs { Supervisor } {
+priv fn job_status(path: str) -> Reply needs { Kvm } {
+    if path == "" { return bad("No asynchronous snapshot") }
+    let rc = saved_status(path, "")
+    if rc == -11 { return ok("{\"state\":\"Pending\"}") }
+    if rc == -125 { return ok("{\"state\":\"Failed\"}") }
+    if rc < 0 { return bad("Snapshot status failed ($rc)") }
+    ok("{\"state\":\"Complete\"}")
+}
+
+priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply needs { Supervisor, Kvm } {
     let pre = vm.phase == "Not started"
     if method == "GET" {
         if route == "/" { return ok("{\"app_name\":\"Bloodboxer\",\"state\":\"${vm.phase}\"}") }
+        if route == "/snapshot/status" { return job_status(vm.job) }
         if route == "/machine-config" {
-            return ok("{\"vcpu_count\":${vm.cpus},\"mem_size_mib\":${vm.memory},\"huge_pages\":\"${vm.huge}\",\"smt\":false,\"track_dirty_pages\":false,\"pcie_hotplug_ports\":0}")
+            return ok("{\"vcpu_count\":${vm.cpus},\"mem_size_mib\":${vm.memory},\"huge_pages\":\"${vm.huge}\",\"smt\":false,\"track_dirty_pages\":${vm.dirty},\"pcie_hotplug_ports\":0}")
         }
         if route == "/mmds" { return ok(vm.metadata) }
         if route == "/hotplug/memory" && pre { return bad(PREBOOT) }
@@ -236,15 +269,38 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         vm.metadata = std.json.encode(doc)
         return done()
     }
+    if route == "/snapshot/status" {
+        if !fields(doc, ["directory"]) { return bad(INVALID) }
+        return job_status(path_field(doc, "directory") ?? return bad(INVALID))
+    }
+    if route == "/snapshot/async" {
+        if vm.phase != "Paused" || !fields(doc, ["directory", "snapshot_type"]) { return bad(INVALID) }
+        let path = path_field(doc, "directory") ?? return bad(INVALID)
+        let kind = string_field(doc, "snapshot_type") ?? return bad(INVALID)
+        if kind != "Full" && (kind != "Diff" || !vm.dirty) { return bad(INVALID) }
+        let op = if kind == "Diff" { "i" } else { "d" }
+        let rc = control_request(mut vm, "$op$path")
+        if rc < 0 { return bad("Snapshot start failed ($rc)") }
+        vm.job = path
+        return Reply { status: 202, body: "" }
+    }
+    if route == "/snapshot/working-set" {
+        if vm.phase != "Paused" || !fields(doc, ["profile_path"]) { return bad(INVALID) }
+        let path = path_field(doc, "profile_path") ?? return bad(INVALID)
+        let rc = control_request(mut vm, "W$path")
+        if rc < 0 { return bad("Working set capture failed ($rc)") }
+        return done()
+    }
     if route == "/snapshot/create" {
         if vm.phase != "Paused" { return bad("Pause the VM before taking a snapshot") }
-        if !fields(doc, ["snapshot_type", "snapshot_path", "mem_file_path", "memory_mode"])
-            || (has(doc, "snapshot_type") && (string_field(doc, "snapshot_type") ?? "") != "Full") { return bad(INVALID) }
+        if !fields(doc, ["snapshot_type", "snapshot_path", "mem_file_path", "memory_mode"]) { return bad(INVALID) }
+        let kind = if has(doc, "snapshot_type") { string_field(doc, "snapshot_type") ?? return bad(INVALID) } else { "Full" }
+        if kind != "Full" && (kind != "Diff" || !vm.dirty || has(doc, "memory_mode")) { return bad(INVALID) }
         let state = path_field(doc, "snapshot_path") ?? return bad(INVALID)
         let memory = path_field(doc, "mem_file_path") ?? return bad(INVALID)
         let mode = if has(doc, "memory_mode") { string_field(doc, "memory_mode") ?? return bad(INVALID) } else { "Sparse" }
         if mode != "Sparse" && mode != "Dense" { return bad(INVALID) }
-        let op = if mode == "Dense" { "D" } else { "S" }
+        let op = if kind == "Diff" { "I" } else if mode == "Dense" { "D" } else { "S" }
         let rc = control_request(mut vm, "$op$state\x00$memory\x00")
         if rc < 0 { return bad("Snapshot failed ($rc)") }
         return done()
@@ -334,7 +390,7 @@ priv fn respond(data: [u8]) needs { Supervisor } {
     }
 }
 
-priv fn transaction(mut vm: ApiState, mut buf: [u8]) -> Reply needs { Supervisor } {
+priv fn transaction(mut vm: ApiState, mut buf: [u8]) -> Reply needs { Supervisor, Kvm } {
     let deadline = Supervisor.now_ms() + PEER_TIMEOUT_MS
     let used: u64 = 0
     let pos: u64 = 0
@@ -382,7 +438,7 @@ priv fn serve(path: str, config: str) -> u8 needs { Kvm, Supervisor, std.sys.Std
         if ready < 0 { return error("accept API client", ready) }
         if ready == 0 { return status.to_u8() }
         let reply = transaction(mut vm, mut buf)
-        let code = if reply.status == 200 { "200 OK" } else if reply.status == 204 { "204 No Content" } else { "400 Bad Request" }
+        let code = if reply.status == 200 { "200 OK" } else if reply.status == 202 { "202 Accepted" } else if reply.status == 204 { "204 No Content" } else { "400 Bad Request" }
         respond("HTTP/1.1 $code\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${reply.body.len}\r\n\r\n${reply.body}")
         if vm.lost { return error("lost guest control", -32) }
     }

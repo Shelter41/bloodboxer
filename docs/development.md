@@ -150,6 +150,80 @@ On Apple Silicon with Xcode Command Line Tools, the portable suite runs on
 macOS 15 or newer. The native macOS binary rejects VM execution. An emulated
 Linux build cannot establish hardware compatibility or performance.
 
+### Dirty pages and private restore
+
+[dirty.blood](../dirty.blood) keeps one pending bit per 4 KiB page in
+packed RAM order. While all CPUs are stopped, it reads both KVM slots
+when present. The Linux adapter merges the serial dispatcher's device
+marks, including virtio-block reads into guest buffers. KVM can clear
+bits during collection, so Blood keeps their union until the RAM and
+state files both sync and close. A partial kernel log read invalidates
+the baseline. A failed file save leaves the pending union intact.
+
+Each `BBXDIFF1` file carries bytes 8–39 of the new state prefix, the
+16-byte parent ID and a bitmap at byte 56. The lowest bit describes
+the first page. Data starts at the next 4 KiB boundary and includes
+one page per set bit in ascending order, even for zeroed pages.
+The extent scanner has a zero-allocation budget.
+
+Before registering guest RAM, restore maps the base privately and
+applies layers oldest first. It privately maps up to 256 runs of at
+least 16 pages per layer and copies smaller or excess runs into the
+private mapping. This bounds mapping count even on fragmented input.
+The final ID must match the supplied CPU state. See the
+[byte comparison and KVM tests](../benchmarks/intel-dirty/README.md#correctness).
+
+### Asynchronous publication
+
+[persistence.blood](../persistence.blood) builds a bounded list of
+offsets and lengths while the vCPU barrier also excludes device writes.
+A full save of fresh anonymous RAM includes present and swapped pages
+from Linux pagemap. Untouched pages read back as zeros. If the scan
+fails, the range limit is exceeded or the VM was restored from files,
+the writer copies all RAM. A delta uses the same dirty extent scanner
+and packed bitmap as a synchronous save.
+
+The [Linux writer](../persist.h) creates an exclusive generation directory
+and holds its lock across `fork`. The child inherits private mappings,
+including private delta overlays. It closes inherited KVM, disk, control
+and console descriptors. After a multithreaded fork it cannot safely
+enter Blood or use arbitrary libc services. Its work is limited to the
+prepared writes, syncs and publication. The parent never passes a live
+Blood allocation to a concurrent thread.
+
+The child syncs the parent directory, both files and the staging directory,
+then renames `pending` to `snapshot` in the same directory and syncs it.
+Process death releases the lock. Recovery retries the directory sync
+before validating state, RAM size, generation and packed delta length.
+A directory without the published pair cannot advance the chain.
+The next save settles the prior generation before reading the new
+kernel log. A failed writer leaves earlier dirty bits pending, so
+retries include writes both before and after the fork.
+
+### Learning the first command's working set
+
+[working_set.blood](../working_set.blood) reads the present bit from
+each Linux pagemap entry over the packed mapping of a paused clone.
+It discards the frame numbers. The [extent scanner](../dirty.blood)
+coalesces present pages into runs. A new snapshot save closes this
+training window because the sparse scanner can fault in unrelated RAM.
+
+A `BBXWORK1` file begins with the tag, page count and RAM size as
+little-endian 64-bit words, then the final snapshot's 16-byte ID.
+The remaining pairs of 32-bit words give the first page and length of
+each run in pages. The loader checks order, bounds, total, generation
+and size before issuing any hints. These checks do not authenticate
+the file. The base and delta formats are unchanged.
+
+Training measures the clone's mappings. On replay, `mincore` answers a
+different question about pages already in the host cache. Blood samples
+up to 16 evenly spaced pages across the profile and skips prefetch
+unless a majority are cold. This heuristic bounds probing cost even
+on fragmented images. A failed probe falls back to demand paging.
+A scoped Blood task issues `MADV_WILLNEED` against the final private
+mapping. It inherits blocked device signals and joins before RAM
+can be unmapped. Linux may ignore hints without affecting correctness.
+
 ### Resource ownership and snapshot compatibility
 
 The [ownership checks](../tests/check-ownership.sh) remove and duplicate each

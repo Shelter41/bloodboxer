@@ -1,0 +1,133 @@
+namespace bloodboxer
+
+// The child sees an immutable copy of the range list and guest pages.
+// Limit fragmentation so even a 16 GiB checkerboard cannot allocate a
+// large write plan or hold every CPU stopped building one.
+priv const MAX_WRITE_RUNS: u64 = 65536
+
+priv fn write_plan(bits: [u8], mut ranges: Vec<u64>) -> bool {
+    let page: u64 = 0
+    loop {
+        let .Some(run) = dirty_extent(bits, mut page) else { break }
+        if ranges.len() >= 2 * MAX_WRITE_RUNS { return false }
+        ranges.push(run.start)
+        ranges.push(run.end - run.start)
+    }
+    true
+}
+
+priv fn commit_generation(mut log: DirtyLog, id: [u8], depth: u64) {
+    for i in 0..16 { log.parent[i] = id[i] }
+    for i in 0..log.bits.len() { log.bits[i] = 0 }
+    log.depth = depth
+}
+
+// Full and incremental saves share the existing restore formats. On
+// restart validate the published pair without mapping the RAM or booting.
+priv fn saved_status(path: str, expected: [u8]) -> i32 needs { Kvm } {
+    let rc = Kvm.persist_status(path)
+    if rc < 0 { return rc }
+    let size: u64 = 0
+    let meta = own_file(Kvm.image_open("$path/snapshot/state", mut size)) catch { e => return e.rc }
+    defer close_handle(move meta)
+    let stride = Kvm.machine_size()
+    if size < stride || size > stride * MAX_CPUS || size % stride != 0 { return -22 }
+    let count = size / stride
+    let image = Vec.filled<u8>(size, 0)
+    rc = Kvm.image_read(meta.fd, 0, mut image)
+    if rc < 0 { return rc }
+    let bytes = std.bytes.load_u64_le(image, 16)
+    if !valid_memory(bytes) || !matching_pair(image, image[0..40], bytes, count) { return -22 }
+    if expected.len != 0 {
+        if expected.len != 16 { return -22 }
+        for i in 0..16 { if expected[i] != image[24 + i] { return -22 } }
+    }
+    let file = own_file(Kvm.image_open("$path/snapshot/memory", mut size)) catch { e => return e.rc }
+    defer close_handle(move file)
+    let header: [u8; 40] = [0; 40]
+    rc = Kvm.image_read(file.fd, 0, mut header)
+    if rc < 0 { return rc }
+    for i in 8..40 { if header[i] != image[i] { return -22 } }
+    let magic = std.bytes.load_u64_le(header, 0)
+    if magic == SNAP_MAGIC { return if size == SNAP_PAGE + bytes { 0 } else { -22 } }
+    if magic != DIFF_MAGIC { return -22 }
+    let n = bytes / (8 * SNAP_PAGE)
+    let bits = Vec.filled<u8>(n, 0)
+    rc = Kvm.image_read(file.fd, DIFF_HEADER, mut bits)
+    if rc < 0 { return rc }
+    let cursor: u64 = 0
+    let length = diff_offset(n)
+    loop {
+        let .Some(run) = dirty_extent(bits, mut cursor) else { break }
+        length += run.end - run.start
+    }
+    if size == length { 0 } else { -22 }
+}
+
+// Called at the next pause before draining another dirty log. Writes
+// since fork remain in KVM and the device bitmap. On failure retain the
+// previous union and parent, so a retry includes both time intervals.
+priv fn settle_save(mut log: DirtyLog) -> i32 needs { Kvm } {
+    if log.pending.len == 0 { return 0 }
+    let status = saved_status(log.pending, log.next_id)
+    if status == -11 { return -16 }
+    if status < 0 && status != -125 && status != -2 && status != -22 { return status }
+    if status == 0 && log.bits.len() > 0 {
+        let id = log.next_id
+        let depth = log.next_depth
+        commit_generation(mut log, id, depth)
+    } else if status != 0 && status != -125 {
+        // An unavailable or substituted generation is unsafe as a parent.
+        log.depth = MAX_DIFFS
+    }
+    log.pending = ""
+    0
+}
+
+priv fn full_plan(ram: Ram, mut ranges: Vec<u64>) needs { Kvm } {
+    // An absent page of a fresh private anonymous mapping reads as zero.
+    // Include swapped pages. For a restored file mapping even an absent
+    // page may contain guest data, so always copy the entire mapping.
+    if ram.anonymous {
+        let bits = Vec.filled<u8>(ram.bytes / (SNAP_PAGE * 8), 0)
+        if mapped_pages(ram, true, mut bits) == 0 && write_plan(bits, mut ranges) { return }
+        ranges = []
+    }
+    ranges.push(0)
+    ranges.push(ram.bytes)
+}
+
+priv fn start_save(ram: Ram, image: [u8], mut log: DirtyLog, path: [u8], diff: bool) -> i32 needs { Kvm } {
+    let directory = std.bytes.to_str(path) ?? return -22
+    if directory.len > 4079 { return -22 }
+    let n = if diff { diff_offset(log.bits.len()) } else { SNAP_PAGE }
+    let prefix = Vec.filled<u8>(n, 0)
+    let ranges: Vec<u64> = []
+    if diff {
+        encode_diff(mut prefix, image, log.parent)
+        for i in 0..log.bits.len() { prefix[DIFF_HEADER + i] = log.bits[i] }
+        if !write_plan(log.bits, mut ranges) { return -7 }
+    } else {
+        for i in 0..40 { prefix[i] = image[i] }
+        full_plan(ram, mut ranges)
+    }
+    let rc = Kvm.persist(path, ram.base, ram.bytes, image, prefix, ranges, if diff { 1 } else { 0 })
+    if rc < 0 { return rc }
+    log.pending = directory
+    for i in 0..16 { log.next_id[i] = image[24 + i] }
+    log.next_depth = if diff { log.depth + 1 } else { 0 }
+    0
+}
+
+test "async delta plan packs sparse runs and preserves zero-page positions" {
+    let bits: [u8; 3] = [3, 128, 131]
+    let runs: Vec<u64> = []
+    assert write_plan(bits, mut runs)
+    assert runs.len() == 6
+    assert runs[0] == 0 && runs[1] == 2 * SNAP_PAGE
+    assert runs[2] == 15 * SNAP_PAGE && runs[3] == 3 * SNAP_PAGE
+    assert runs[4] == 23 * SNAP_PAGE && runs[5] == SNAP_PAGE
+    let clean: [u8; 1] = [0]
+    let empty: Vec<u64> = []
+    assert write_plan(clean, mut empty) && empty.len() == 0
+}

@@ -199,7 +199,7 @@ priv fn controller_read(mut ctl: Controller, port: u16) -> u8 {
     ctl.response
 }
 
-priv fn run_loop(vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
+priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
     let cpu = cpus.fds[0]
     let area = cpus.pages[0]
     let bytes: u64 = 0
@@ -265,8 +265,8 @@ priv fn run_loop(vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32,
                     // Hold the device lock through the pause acknowledgement
                     // and resume. The worker cannot DMA while the guest sleeps.
                     let result = if route.worker {
-                        shared.with { mut _device => paused_vm(cpus, ram, state, initial, false) }
-                    } else { paused_vm(cpus, ram, state, initial, stdin && !socket && !net) }
+                        shared.with { mut _device => paused_vm(vm, mut log, cpus, ram, state, initial, false) }
+                    } else { paused_vm(vm, mut log, cpus, ram, state, initial, stdin && !socket && !net) }
                     initial = false
                     if result >= 0 && smp && !release_cpus(cpus.total) { return error("resume CPUs", -5) }
                     parked = 0

@@ -193,6 +193,7 @@ int main(int argc, char **argv) {
     char request;
     unsigned counter = 0;
     unsigned populated = 0;
+    unsigned char pattern = 0x5a;
     unsigned char *area = NULL;
     const unsigned mib = 1024 * 1024;
     while (read(channel, &request, 1) == 1) {
@@ -210,16 +211,26 @@ int main(int argc, char **argv) {
         }
         // Snapshot fixture. Touch real guest pages, then verify their contents
         // in each restored process after timing the first serial response.
+        if (request == 'X' || request == 'Y') {
+            if (!area || populated != 64) return 7;
+            pattern = request == 'X' ? 0xa5 : 0;
+            uint64_t start = now();
+            memset(area, pattern, 64 * mib);
+            uint64_t duration = now() - start;
+            if (dprintf(1, "%llu\n", (unsigned long long)duration) < 0) return 7;
+            continue;
+        }
         if (request == 'M' || request == 'H' || request == 'F' || request == 'V') {
             if (request == 'V') {
                 for (unsigned i = 0; i < populated * mib; ++i)
-                    if (area[i] != 0x5a) return 7;
+                    if (area[i] != pattern) return 7;
             } else {
                 if (!area) area = mmap(NULL, 208 * mib, PROT_READ | PROT_WRITE,
                                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
                 if (area == MAP_FAILED) return 7;
                 populated = request == 'M' ? 64 : request == 'H' ? 160 : 208;
-                memset(area, 0x5a, populated * mib);
+                pattern = 0x5a;
+                memset(area, pattern, populated * mib);
             }
             if (dprintf(1, "%u\n", populated) < 0) return 7;
             continue;

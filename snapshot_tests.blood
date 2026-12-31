@@ -113,3 +113,42 @@ test "SMP state requires a matching CPU count and a separate version" {
     assert !matching_pair(image, image[0..40], DEFAULT_RAM, 8)
     assert !matching_pair(image, image[0..40], DEFAULT_RAM, 0)
 }
+
+test "dirty runs cover each set page exactly once across bitmap byte boundaries" {
+    let bits: [u8; 3] = [0; 3]
+    for pattern in 0..256 {
+        bits[0] = 128
+        bits[1] = pattern.to_u8()
+        bits[2] = 1
+        let cursor: u64 = 0
+        let seen: u64 = 0
+        let end: u64 = 0
+        loop {
+            let .Some(run) = dirty_extent(bits, mut cursor) else { break }
+            assert run.start > end && run.end > run.start && run.end == cursor * SNAP_PAGE
+            for i in (run.start / SNAP_PAGE)..cursor { seen |= 1 << i }
+            end = run.end
+        }
+        assert seen == (128 | (pattern << 8) | 65536)
+    }
+    let empty: [u8; 2] = [0; 2]
+    let cursor: u64 = 0
+    assert dirty_extent(empty, mut cursor) is .None && cursor == 16
+    let full: [u8; 2] = [255; 2]
+    cursor = 0
+    assert dirty_extent(full, mut cursor) is .Some(run) && run.start == 0 && run.end == 65536
+}
+
+test "diff lineage checks version, RAM size and parent identity" {
+    let header: [u8; 40] = [0; 40]
+    let delta: [u8; 56] = [0; 56]
+    std.bytes.store_u64_le_slice(mut delta, 0, DIFF_MAGIC)
+    assert follows(header, delta)
+    for i in 8..40 {
+        header[i] = 1
+        assert !follows(header, delta)
+        header[i] = 0
+    }
+    assert !follows(header, delta[0..55])
+    assert diff_offset(4040) == 4096 && diff_offset(4041) == 8192
+}

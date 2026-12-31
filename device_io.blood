@@ -16,6 +16,7 @@ priv layer GuestMemory.Live(ram: Ram): GuestMemory needs { HostIo } {
     }
     fn write(addr: u64, src: [u8]) -> bool {
         let off = ram_offset(ram.bytes, addr, src.len) ?? return false
+        if ram.tracking { HostIo.mark_dirty(off, src.len) }
         HostIo.load(ram.base, ram.bytes, off, src) == 0
     }
 }
@@ -36,6 +37,8 @@ priv layer DeviceIo.Live(ram: Ram, input: i32, stream: i32, tap: i32): DeviceIo 
     fn disk_sync(fd: i32) -> i32 { HostIo.disk_sync(fd) }
     fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32 {
         let off = ram_offset(ram.bytes, addr, length) ?? return -14
+        // A short or failed pread can still have modified guest memory.
+        if ram.tracking && writing == 0 { HostIo.mark_dirty(off, length) }
         HostIo.disk_io(fd, ram.base, ram.bytes, off, length, offset, writing)
     }
     fn serial_recv(mut data: [u8]) -> i32 { HostIo.read_ready(input, mut data) }
@@ -54,14 +57,14 @@ priv fn socket_worker(shared: std.sync.Mutex<Vsock>, ram: Ram, stream: i32, kick
     }
 }
 
-priv fn run_linux(vm: i32, cpus: Cpus, size: u64, stdin: i32, ram: Ram, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
+priv fn run_linux(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: i32, ram: Ram, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
     let socket = new_vsock(ram.bytes)
     socket.concurrent = mode is .Eventfd
     let shared = std.sync.Mutex.new(move socket)
     defer { let _ = std.sync.Mutex.into_inner(move shared) }
     provide { GuestMemory.Live(ram), DeviceIo.Live(ram, stdin, stream, tap) } {
         if mode is .Signal {
-            return run_loop(vm, cpus, size, stdin >= 0, ram, fd, stream >= 0, devices, tap >= 0, Route { hardware, irq: -1, worker: false }, shared)
+            return run_loop(mut log, vm, cpus, size, stdin >= 0, ram, fd, stream >= 0, devices, tap >= 0, Route { hardware, irq: -1, worker: false }, shared)
         }
         let line = own_file(Kvm.event()) catch { e => return error("IRQ eventfd", e.rc) }
         defer close_handle(move line)
@@ -70,7 +73,7 @@ priv fn run_linux(vm: i32, cpus: Cpus, size: u64, stdin: i32, ram: Ram, fd: i32,
         if rc < 0 { return error("KVM_IRQFD", rc) }
         defer { let _ = Kvm.irqfd(vm, irq, SOCKET_IRQ, 1) }
         if mode is .Irqfd {
-            return run_loop(vm, cpus, size, false, ram, fd, true, devices, tap >= 0, Route { hardware, irq, worker: false }, shared)
+            return run_loop(mut log, vm, cpus, size, false, ram, fd, true, devices, tap >= 0, Route { hardware, irq, worker: false }, shared)
         }
         if std.tasks.Tasks.width() < 2 { return error("eventfd requires two task slots", -22) }
         let tx = own_file(Kvm.event()) catch { e => return error("TX eventfd", e.rc) }
@@ -85,7 +88,7 @@ priv fn run_linux(vm: i32, cpus: Cpus, size: u64, stdin: i32, ram: Ram, fd: i32,
         defer { let _ = Kvm.ioeventfd(vm, kick, SOCKET_MMIO + 0x50, 1, 1) }
         scope {
             let worker = fork { socket_worker(shared, ram, stream, kick, stop, irq) }
-            let status = run_loop(vm, cpus, size, false, ram, fd, true, devices, tap >= 0, Route { hardware, irq, worker: true }, shared)
+            let status = run_loop(mut log, vm, cpus, size, false, ram, fd, true, devices, tap >= 0, Route { hardware, irq, worker: true }, shared)
             let _ = HostIo.signal(stop)
             let ok = worker.join_ok()
             if ok { status } else { 1u8 }

@@ -107,16 +107,18 @@ int bb_wait_ack(int timeout, int *status) {
 }
 
 int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
-              int paused, int thp, uint32_t mib, uint32_t cpus) {
+              int paused, int thp, uint32_t mib, uint32_t cpus, int dirty,
+              const uint8_t *profile, size_t nprofile) {
     if (guest_pid > 0 || !len || len > 65536 || args[len-1] ||
+        nprofile >= PATH_MAX || (nprofile && memchr(profile, 0, nprofile)) ||
         ntap >= IFNAMSIZ || (ntap && memchr(tap, 0, ntap))) return -EINVAL;
     char name[IFNAMSIZ] = {0}, packed[65536];
     if (ntap) memcpy(name, tap, ntap);
     memcpy(packed, args, len);
-    char *argv[7] = {"bloodboxer"};
+    char *argv[70] = {"bloodboxer"};
     size_t argc = 1;
     for (size_t i = 0; i < len; i += strlen(packed + i) + 1) {
-        if (argc >= 6) return -EINVAL;
+        if (argc >= 69) return -EINVAL;
         argv[argc++] = packed + i;
     }
     int pair[2];
@@ -126,7 +128,8 @@ int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
     if (!pid) {
         // The supervisor is single threaded. Only the control socket and
         // standard streams are needed after exec. Keep the VMM tied to us.
-        char number[32], memory[16], count[16];
+        char number[32], memory[16], count[16], path[PATH_MAX] = {0};
+        if (nprofile) memcpy(path, profile, nprofile);
         snprintf(count, sizeof count, "%u", cpus);
         snprintf(memory, sizeof memory, "%u", mib);
         snprintf(number, sizeof number, "%d", pair[1]);
@@ -137,6 +140,8 @@ int bb_launch(const uint8_t *args, size_t len, const uint8_t *tap, size_t ntap,
             setenv("BLOODBOXER_TAP", name, 1) ||
             setenv("BLOODBOXER_VCPUS", count, 1) ||
             setenv("BLOODBOXER_MEMORY_MIB", memory, 1) ||
+            setenv("BLOODBOXER_TRACK_DIRTY", dirty ? "1" : "0", 1) ||
+            setenv("BLOODBOXER_PREFETCH", path, 1) ||
             setenv("BLOODBOXER_THP", thp ? "1" : "0", 1) ||
             (paused ? setenv("BLOODBOXER_PAUSED", "1", 1) : unsetenv("BLOODBOXER_PAUSED")))
             _exit(126);

@@ -1,0 +1,208 @@
+namespace bloodboxer
+
+// A profile is a hint for one immutable snapshot generation. It contains
+// packed RAM offsets only. Never persist host addresses or pagemap entries.
+priv const WORK_MAGIC: u64 = 0x314b524f57584242
+priv const WORK_HEADER: u64 = 40
+priv const WORK_BYTES: u64 = WORK_HEADER + 1024 * 8
+priv const WORK_PAGES: u64 = 8192
+
+// Only sample while paused. mincore would also report pages
+// cached by other processes, even before this VM has ever touched them.
+priv fn mapped_pages(ram: Ram, include_swap: bool, mut bits: [u8]) -> i32 needs { Kvm } {
+    let mask = if include_swap { 192u8 } else { 128u8 }
+    let source = own_file(Kvm.pagemap()) catch { e => return e.rc }
+    defer close_handle(move source)
+    let entries: [u8; 8192] = [0; 8192]
+    let pos: u64 = 0
+    while pos < bits.len {
+        let n = std.num.min<u64>(entries.len / 64, bits.len - pos)
+        let offset = ram.base / SNAP_PAGE * 8 + pos * 64
+        let rc = Kvm.image_read(source.fd, offset, mut entries[0..n * 64])
+        if rc < 0 { return rc }
+        for i in 0..n {
+            let marks: u8 = 0
+            for j in 0..8 {
+                // Bits 63 and 62 indicate present and swapped pages.
+                if entries[i * 64 + j * 8 + 7] & mask != 0 { marks |= 1u8 << j.to_u8() }
+            }
+            bits[pos + i] = marks
+        }
+        pos += n
+    }
+    0
+}
+
+// Bound both the amount of speculative I/O and the number of syscalls.
+// Reject an oversized training window instead of favouring low guest RAM.
+priv fn encode_work(bits: [u8], id: [u8], mut out: [u8]) -> u64 {
+    if id.len != 16 || out.len < WORK_HEADER { return 0 }
+    let at = WORK_HEADER
+    let pages: u64 = 0
+    let cursor: u64 = 0
+    loop {
+        let .Some(run) = dirty_extent(bits, mut cursor) else { break }
+        let count = (run.end - run.start) / SNAP_PAGE
+        pages += count
+        if at + 8 > out.len || at + 8 > WORK_BYTES || pages > WORK_PAGES { return 0 }
+        std.bytes.store_u32_le_slice(mut out, at, (run.start / SNAP_PAGE).to_u32())
+        std.bytes.store_u32_le_slice(mut out, at + 4, count.to_u32())
+        at += 8
+    }
+    if pages == 0 { return 0 }
+    std.bytes.store_u64_le_slice(mut out, 0, WORK_MAGIC)
+    std.bytes.store_u64_le_slice(mut out, 8, pages)
+    std.bytes.store_u64_le_slice(mut out, 16, bits.len * 8 * SNAP_PAGE)
+    for i in 0..16 { out[24 + i] = id[i] }
+    at
+}
+
+priv fn record_work(ram: Ram, id: [u8], path: [u8]) -> i32 needs { Kvm, HostIo } {
+    let bits = Vec.filled<u8>(ram.bytes / (SNAP_PAGE * 8), 0)
+    let rc = mapped_pages(ram, false, mut bits)
+    if rc < 0 { return rc }
+    let data = Vec.filled<u8>(WORK_BYTES, 0)
+    let n = encode_work(bits, id, mut data)
+    if n == 0 { return -7 }
+    let profile = own_file(Kvm.exclusive(path)) catch { e => return e.rc }
+    rc = Kvm.image_write(profile.fd, 0, data[0..n])
+    rc = finish_file(move profile, rc)
+    if rc < 0 { let _ = Kvm.remove_file(path) }
+    rc
+}
+
+priv fn valid_work(data: [u8], id: [u8], bytes: u64) -> bool {
+    if id.len != 16 || data.len <= WORK_HEADER || data.len > WORK_BYTES || data.len % 8 != 0
+        || std.bytes.load_u64_le(data, 0) != WORK_MAGIC || std.bytes.load_u64_le(data, 16) != bytes { return false }
+    for i in 0..16 { if data[24 + i] != id[i] { return false } }
+    let end: u64 = 0
+    let pages: u64 = 0
+    let at = WORK_HEADER
+    while at < data.len {
+        let first = std.bytes.load_u32_le(data, at).to_u64()
+        let count = std.bytes.load_u32_le(data, at + 4).to_u64()
+        if first < end || count == 0 || first + count > bytes / SNAP_PAGE { return false }
+        end = first + count
+        pages += count
+        at += 8
+    }
+    pages <= WORK_PAGES && pages == std.bytes.load_u64_le(data, 8)
+}
+
+priv fn read_work(ram: Ram, id: [u8], path: [u8], mut data: Vec<u8>) -> i32 needs { Kvm } {
+    let size: u64 = 0
+    let profile = own_file(Kvm.image_open(path, mut size)) catch { e => return e.rc }
+    defer close_handle(move profile)
+    if size <= WORK_HEADER || size > WORK_BYTES { return -22 }
+    data = Vec.filled<u8>(size, 0)
+    let rc = Kvm.image_read(profile.fd, 0, mut data)
+    if rc < 0 { return rc }
+    if !valid_work(data, id, ram.bytes) { return -22 }
+    0
+}
+
+// Sampling the midpoint of equal-sized groups of pages weights long runs
+// by their length. The input has already passed valid_work.
+@budget(max_heap_allocs: 0)
+priv fn sample_offsets(data: [u8], mut offsets: [u64]) -> u64 {
+    let pages = std.bytes.load_u64_le(data, 8)
+    let n = std.num.min<u64>(pages, offsets.len)
+    let at = WORK_HEADER
+    let pos: u64 = 0
+    let i: u64 = 0
+    while at < data.len && i < n {
+        let first = std.bytes.load_u32_le(data, at).to_u64()
+        let count = std.bytes.load_u32_le(data, at + 4).to_u64()
+        while i < n {
+            let target = (2 * i + 1) * pages / (2 * n)
+            if target >= pos + count { break }
+            offsets[i] = (first + target - pos) * SNAP_PAGE
+            i += 1
+        }
+        pos += count
+        at += 8
+    }
+    i
+}
+
+priv fn cold_work(ram: Ram, data: [u8]) -> bool needs { Kvm } {
+    let offsets: [u64; 16] = [0; 16]
+    let n = sample_offsets(data, mut offsets)
+    let cold: u64 = 0
+    for i in 0..n {
+        let cached = Kvm.cached(ram.base, ram.bytes, offsets[i])
+        if cached < 0 { return false }
+        if cached == 0 { cold += 1 }
+    }
+    // A worker costs more than a few isolated faults on the warm path.
+    cold * 2 > n
+}
+
+priv fn prefetch_work(ram: Ram, data: [u8]) needs { HostIo } {
+    // All mappings are final. Hints can safely overlap CPU setup and
+    // guest execution. Any cache miss still follows normal demand paging.
+    let at = WORK_HEADER
+    while at < data.len {
+        let first = std.bytes.load_u32_le(data, at).to_u64()
+        let count = std.bytes.load_u32_le(data, at + 4).to_u64()
+        HostIo.will_need(ram.base, ram.bytes, first * SNAP_PAGE, count * SNAP_PAGE)
+        at += 8
+    }
+}
+
+test "working set ranges preserve the first and last pages and reject stale profiles" {
+    let id: [u8; 16] = [9; 16]
+    let bits: [u8; 2] = [129, 131]
+    let buf: [u8; 64] = [0; 64]
+    let size = 16 * SNAP_PAGE
+    assert encode_work(bits, id, mut buf) == 64
+    assert valid_work(buf, id, size)
+    assert std.bytes.load_u64_le(buf, 8) == 5
+    assert std.bytes.load_u32_le(buf, 40) == 0 && std.bytes.load_u32_le(buf, 44) == 1
+    assert std.bytes.load_u32_le(buf, 48) == 7 && std.bytes.load_u32_le(buf, 52) == 3
+    assert std.bytes.load_u32_le(buf, 56) == 15 && std.bytes.load_u32_le(buf, 60) == 1
+    assert !valid_work(buf, id, size + SNAP_PAGE)
+    for i in 0..64 { assert !valid_work(buf[0..i], id, size) }
+    for i in 0..40 {
+        buf[i] ^= 1
+        assert !valid_work(buf, id, size)
+        buf[i] ^= 1
+    }
+    buf[56] = 16
+    assert !valid_work(buf, id, size)
+    buf[56] = 9
+    assert !valid_work(buf, id, size)
+    buf[60] = 0
+    buf[8] = 4
+    assert !valid_work(buf, id, size)
+}
+
+test "working set caps fragmentation and speculative reads without silently truncating" {
+    let id: [u8; 16] = [5; 16]
+    let buf = Vec.filled<u8>(WORK_BYTES + 8, 0)
+    let bits = Vec.filled<u8>(1025, 255)
+    assert encode_work(bits, id, mut buf) == 0
+    assert encode_work(bits[0..1024], id, mut buf) == 48
+    assert valid_work(buf[0..48], id, WORK_PAGES * SNAP_PAGE)
+    std.bytes.store_u64_le_slice(mut buf, 16, (WORK_PAGES + 1) * SNAP_PAGE)
+    std.bytes.store_u64_le_slice(mut buf, 8, WORK_PAGES + 1)
+    std.bytes.store_u32_le_slice(mut buf, 44, (WORK_PAGES + 1).to_u32())
+    assert !valid_work(buf[0..48], id, (WORK_PAGES + 1) * SNAP_PAGE)
+    for i in 0..257 { bits[i] = 85 }
+    assert encode_work(bits[0..256], id, mut buf) == WORK_BYTES
+    assert encode_work(bits[0..257], id, mut buf) == 0
+    let clean: [u8; 1] = [0]
+    assert encode_work(clean, id, mut buf) == 0
+}
+
+test "cache probes sample packed pages across gaps and weight longer ranges" {
+    let bits: [u8; 3] = [1, 0, 254]
+    let buf: [u8; 56] = [0; 56]
+    let id: [u8; 16] = [0; 16]
+    assert encode_work(bits, id, mut buf) == buf.len
+    let offsets: [u64; 16] = [0; 16]
+    assert sample_offsets(buf, mut offsets) == 8
+    assert offsets[0] == 0 && offsets[1] == 17 * SNAP_PAGE && offsets[7] == 23 * SNAP_PAGE
+    assert sample_offsets(buf, mut offsets[0..2]) == 2
+    assert offsets[0] == 18 * SNAP_PAGE && offsets[1] == 22 * SNAP_PAGE
+}

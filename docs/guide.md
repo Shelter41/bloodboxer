@@ -314,7 +314,7 @@ ends the instance because the supervisor cannot establish its state.
 | Configure | PUT /machine-config with 1–8 vCPUs and 256–16384 MiB, PUT /boot-source with a kernel and boot arguments, plus an initrd or one writable /drives/rootfs |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
-| Save | Pause, then PUT /snapshot/create with Full, snapshot_path and mem_file_path. Choose two unused paths. |
+| Save | Pause, then PUT /snapshot/create with Full or [Diff](#incremental-snapshots), snapshot_path and mem_file_path. Choose two unused paths. |
 | Load | On a fresh instance, PUT /snapshot/load with snapshot_path, a File mem_backend and optional resume_vm. Pass a private rootfs copy in drive_overrides for disk guests. |
 | Metadata | PUT and GET /mmds store JSON in the supervisor for host access only. |
 
@@ -370,6 +370,153 @@ pipe. For the end-to-end tests, prepare the command and disk fixtures,
 then run `./scripts/test-snapshot.py` and `./scripts/test-snapshot.py --disk`
 from the fixture directory on Linux KVM. Add `--measure-api` to include fresh
 supervisor processes.
+
+### Incremental snapshots
+
+Use incremental saves for a serial guest that you checkpoint repeatedly.
+Tracking costs time on the first write to each page after a save. It is
+off by default. See the [measurements](../benchmarks/intel-dirty/README.md)
+and [complete client example](../scripts/test-dirty.py).
+
+1. Set `"track_dirty_pages": true` in `PUT /machine-config` before boot.
+   Pause the VM and save a normal `Full` pair. Every successful full
+   save starts a new chain. Keep the base RAM file.
+2. Resume the guest, pause again and issue `PUT /snapshot/create` with
+   fresh paths for each checkpoint. Omit `memory_mode` for diffs.
+
+```json
+{
+  "snapshot_type": "Diff",
+  "snapshot_path": "step1.state",
+  "mem_file_path": "step1.diff"
+}
+```
+
+3. On a fresh supervisor, issue `PUT /snapshot/load` with the **last**
+   state file, the **full** RAM file and all deltas in save order.
+   `diff_paths` is a Bloodboxer extension. Enable tracking on load only
+   if you want to continue the chain.
+
+```json
+{
+  "snapshot_path": "step1.state",
+  "mem_backend": {
+    "backend_type": "File",
+    "backend_path": "base.mem",
+    "diff_paths": ["step1.diff"]
+  },
+  "track_dirty_pages": true,
+  "resume_vm": true
+}
+```
+
+For disk guests, also pass the matching private disk in `drive_overrides`.
+Keep the base and **all** delta files immutable for the VM's lifetime.
+The direct command is `./build/bloodboxer restore STATE BASE ROOTFS DIFF...`.
+Pass `''` for ROOTFS on an initramfs guest. Set `BLOODBOXER_TRACK_DIRTY=1`
+for tracking with the direct CLI.
+
+Take a new full snapshot after 64 deltas, or sooner to bound restore cost.
+A missing or out-of-order layer, mismatched state, or truncated file fails
+before the VM runs. Generation IDs do not detect arbitrary corruption.
+After a failed file write, retry with fresh paths. A failure to read the
+kernel dirty log requires a new full save. The two files are synced
+separately. A host crash can leave an incomplete pair.
+
+### Asynchronous snapshots
+
+This optional Bloodboxer API shortens the pause by writing a private
+copy-on-write view in a separate process. The normal `PUT /snapshot/create`
+remains synchronous. Use a private, trusted local filesystem that supports
+directory sync, advisory locks and `renameat2` with `RENAME_NOREPLACE`.
+The writer also requires Linux `close_range`. Reserve host memory for pages
+the running guest may replace before the save finishes. Heavy writes can
+approach an extra guest's worth of RAM.
+
+1. Pause the VM. For a disk guest, take a matching private snapshot of
+   the external disk before resuming. The writer saves RAM and VM state
+   only. Keep the disk and all ancestor files with the checkpoint.
+2. Send `PUT /snapshot/async` with a **new** directory in an existing
+   parent. Pick a unique absolute path so another process can recover it.
+
+```json
+{"snapshot_type":"Full","directory":"/var/lib/bloodboxer/point-1"}
+```
+
+3. After `202 Accepted`, the frozen view exists and the guest is still
+   paused. Send `PATCH /vm` with `{"state":"Resumed"}` when ready. Keep
+   the guest and supervisor alive until completion. Only one save may be
+   in flight. A second save while the writer is active fails.
+4. Poll `GET /snapshot/status` for the latest accepted asynchronous save.
+   After a disconnect or restart, use `PUT /snapshot/status` with
+   `{"directory":"/var/lib/bloodboxer/point-1"}`. This lookup is read-only
+   with respect to the snapshot contents and works on a fresh supervisor.
+
+| Response body | Action |
+| --- | --- |
+| `{"state":"Pending"}` | The writer holds the lock. Poll again. |
+| `{"state":"Complete"}` | Use `snapshot/state` and `snapshot/memory` under the requested directory with the usual load API. |
+| `{"state":"Failed"}` | No published pair exists. Keep the prior checkpoint. If the guest is alive, retry at a fresh path. |
+
+A missing directory, invalid pair or status I/O error returns HTTP 400.
+Use only completed pairs. Never load `pending/`. An interrupted writer
+can leave partial files there. Discard abandoned directories only after
+confirming failure and checking that no caller still needs them. Keep
+completed files immutable. A status check verifies the generation and
+file structure without authenticating the data.
+
+Use `"snapshot_type":"Diff"` for a tracked VM with a valid baseline.
+Append the completed `snapshot/memory` file to `diff_paths` and use its
+matching `snapshot/state`. Both synchronous and asynchronous saves can
+continue the same chain. A very fragmented delta exceeding 65,536 runs
+requires a synchronous save or a new full snapshot.
+
+See the [client example and crash tests](../scripts/test-persist.py) and
+[performance results](../benchmarks/intel-persist/README.md). Process
+failure tests do not establish power-loss safety on physical storage.
+
+### Working set prefetch
+
+This experimental Bloodboxer extension is for repeated restores of the
+**same snapshot**. It works with a full file or a chain of deltas. Dirty
+tracking is independent. Omit `prefetch_path` for ordinary demand paging.
+
+1. Restore a disposable clone without prefetch. Run the command that
+   future clones need first, then pause immediately. Before saving any
+   new snapshot, send `PUT /snapshot/working-set` with
+   `{"profile_path":"first-command.work"}`. Choose an unused path.
+2. Keep the profile next to the immutable snapshot files. On fresh
+   instances, include it in the File backend of `PUT /snapshot/load`.
+
+```json
+{
+  "snapshot_path": "step1.state",
+  "mem_backend": {
+    "backend_type": "File",
+    "backend_path": "base.mem",
+    "diff_paths": ["step1.diff"],
+    "prefetch_path": "first-command.work"
+  },
+  "resume_vm": true
+}
+```
+
+For a full snapshot, omit `diff_paths` and supply the matching full state.
+For direct restore, set `BLOODBOXER_PREFETCH` to the profile path.
+A missing, malformed or mismatched profile fails the load. Retry without
+it on the same supervisor. Treat profiles as private and trusted.
+
+The training VM must be able to read `/proc/self/pagemap`. A profile
+describes resident guest RAM pages, including pages mapped incidentally
+by Linux or while applying a delta. Capture fails for an empty working
+set or one exceeding 32 MiB or 1,024 runs. Use a shorter training window
+or ordinary demand paging in that case.
+
+Bloodboxer samples the file cache first. When most probes miss, it
+sends read hints for the recorded ranges. With `BLOOD_THREADS=2` a Blood
+task can overlap those hints with CPU setup. With one available task
+slot the same hints run synchronously. Check the [timings and
+limitations](../benchmarks/intel-prefetch/README.md) before enabling it.
 
 ## Compatibility reference
 

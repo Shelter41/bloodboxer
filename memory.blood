@@ -11,7 +11,7 @@ priv const HIGH_BASE: u64 = 4 * 1024 * MIB
 
 // Borrowed from the linear Mapping. No extra allocation for unused capacity.
 @derive(Copy)
-priv struct Ram { base: u64, bytes: u64 }
+priv struct Ram { base: u64, bytes: u64, tracking: bool, anonymous: bool }
 
 priv fn valid_memory(bytes: u64) -> bool {
     bytes >= DEFAULT_RAM && bytes <= MAX_RAM && bytes % MIB == 0
@@ -51,9 +51,10 @@ priv fn guest_address(offset: u64) -> u64 {
 
 priv fn register_memory(vm: i32, ram: Ram) -> i32 needs { Kvm } {
     let low = low_bytes(ram.bytes)
-    let rc = Kvm.register_ram(vm, 0, 0, ram.base, low)
+    let flag = if ram.tracking { 1i32 } else { 0i32 }
+    let rc = Kvm.register_ram(vm, 0, 0, ram.base, low, flag)
     if rc < 0 || low == ram.bytes { return rc }
-    Kvm.register_ram(vm, 1, HIGH_BASE, ram.base + low, ram.bytes - low)
+    Kvm.register_ram(vm, 1, HIGH_BASE, ram.base + low, ram.bytes - low, flag)
 }
 
 test "memory size bounds and the packed RAM mapping" {

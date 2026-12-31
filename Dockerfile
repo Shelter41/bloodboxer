@@ -5,7 +5,7 @@ WORKDIR /src
 COPY package.blood ./
 COPY scripts/setup.sh scripts/toolchains.sha256 scripts/
 RUN ./scripts/setup.sh
-COPY *.blood kvm_linux.c snapshot.h smp_linux.h api_linux.h ./
+COPY *.blood kvm_linux.c snapshot.h persist.h smp_linux.h api_linux.h ./
 COPY scripts/ scripts/
 COPY tests/ tests/
 RUN ./scripts/test.sh && clang -static -Os tests/init.c -o build/init

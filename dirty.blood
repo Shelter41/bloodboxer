@@ -1,0 +1,129 @@
+namespace bloodboxer
+
+// A diff file starts with a distinct tag, the other 32 bytes of its
+// snapshot prefix, its parent's 16-byte nonce, then the packed bitmap.
+// Data follows in ascending page order. A set bit always carries 4096
+// bytes, even when the guest has overwritten the whole page with zeros.
+priv const DIFF_MAGIC: u64 = 0x3146464944584242
+priv const MAX_DIFFS: u64 = 64
+priv const DIFF_HEADER: u64 = 56
+
+priv struct DirtyLog {
+    can_profile: bool = false,
+    pending: str = "",
+    next_id: [u8; 16],
+    next_depth: u64 = 0,
+    parent: [u8; 16],
+    depth: u64,
+    bits: Vec<u8>,
+}
+
+priv fn dirty_log(ram: Ram) -> DirtyLog {
+    let n = if ram.tracking { ram.bytes / (8 * SNAP_PAGE) } else { 0u64 }
+    DirtyLog { next_id: [0; 16], parent: [0; 16], depth: MAX_DIFFS, bits: Vec.filled<u8>(n, 0) }
+}
+
+// KVM_GET_DIRTY_LOG clears the kernel marks. Keep their union through
+// all failed saves, including failure to publish the final state file.
+priv fn collect_dirty(vm: i32, ram: Ram, mut log: DirtyLog) -> i32 needs { Kvm } {
+    let n = log.bits.len()
+    let fresh = Vec.filled<u8>(n, 0)
+    let split = low_bytes(ram.bytes) / (8 * SNAP_PAGE)
+    let rc = Kvm.dirty_log(vm, 0, mut fresh[0..split])
+    if rc == 0 && split < n { rc = Kvm.dirty_log(vm, 1, mut fresh[split..n]) }
+    if rc < 0 {
+        // A partial ioctl sequence might have consumed one slot's marks.
+        // Only a new full snapshot can establish a safe baseline.
+        log.depth = MAX_DIFFS
+        return rc
+    }
+    for i in 0..n { log.bits[i] |= fresh[i] }
+    0
+}
+
+priv fn diff_offset(n: u64) -> u64 {
+    (DIFF_HEADER + n + SNAP_PAGE - 1) / SNAP_PAGE * SNAP_PAGE
+}
+
+// Skip clean bitmap bytes and coalesce consecutive dirty pages into a
+// single I/O operation. Never read guest memory to decide if a page changed.
+@budget(max_heap_allocs: 0)
+priv fn dirty_extent(bits: [u8], mut page: u64) -> Option<Extent> {
+    let limit = bits.len * 8
+    while page < limit {
+        if bits[page / 8] == 0 { page = (page / 8 + 1) * 8; continue }
+        if bits[page / 8] & (1u8 << (page % 8).to_u8()) != 0 { break }
+        page += 1
+    }
+    if page == limit { return .None }
+    let start = page * SNAP_PAGE
+    while page < limit {
+        if bits[page / 8] == 255 { page = (page / 8 + 1) * 8; continue }
+        if bits[page / 8] & (1u8 << (page % 8).to_u8()) == 0 { break }
+        page += 1
+    }
+    .Some(Extent { start, end: page * SNAP_PAGE })
+}
+
+priv fn transfer_diff(fd: i32, ram: Ram, bits: [u8], writing: i32, size: u64) -> i32 needs { HostIo, Kvm } {
+    let at = diff_offset(bits.len)
+    let maps: u64 = 0
+    let page: u64 = 0
+    loop {
+        let .Some(run) = dirty_extent(bits, mut page) else { break }
+        let length = run.end - run.start
+        if writing == 0 && at + length > size { return -22 }
+        // Avoid copying large ranges on restore. Bound VMAs per layer so
+        // a fragmented bitmap cannot consume a mapping per guest page.
+        let rc = if writing == 0 && length >= 16 * SNAP_PAGE && maps < 256 {
+            maps += 1
+            Kvm.overlay(fd, ram.base, ram.bytes, run.start, length, at)
+        } else { HostIo.disk_io(fd, ram.base, ram.bytes, run.start, length, at, writing) }
+        if rc < 0 { return rc }
+        at += length
+    }
+    if writing == 0 && at != size { return -22 }
+    0
+}
+
+priv fn encode_diff(mut header: [u8], image: [u8], parent: [u8]) {
+    std.bytes.store_u64_le_slice(mut header, 0, DIFF_MAGIC)
+    for i in 8..40 { header[i] = image[i] }
+    for i in 0..16 { header[40 + i] = parent[i] }
+}
+
+priv fn write_diff(fd: i32, ram: Ram, image: [u8], log: DirtyLog) -> i32 needs { Kvm, HostIo } {
+    let header: [u8; 56] = [0; 56]
+    encode_diff(mut header, image, log.parent)
+    let rc = Kvm.resize_file(fd, diff_offset(log.bits.len()))
+    if rc == 0 { rc = Kvm.image_write(fd, 0, header) }
+    if rc == 0 { rc = Kvm.image_write(fd, DIFF_HEADER, log.bits) }
+    if rc < 0 { return rc }
+    transfer_diff(fd, ram, log.bits, 1, 0)
+}
+
+priv fn follows(parent: [u8], next: [u8]) -> bool {
+    if parent.len != 40 || next.len != DIFF_HEADER || std.bytes.load_u64_le(next, 0) != DIFF_MAGIC { return false }
+    for i in 8..24 { if next[i] != parent[i] { return false } }
+    for i in 0..16 { if next[i + 40] != parent[i + 24] { return false } }
+    true
+}
+
+priv fn apply_diff(path: [u8], ram: Ram, mut parent: [u8]) -> i32 needs { Kvm, HostIo } {
+    let size: u64 = 0
+    let file = own_file(Kvm.image_open(path, mut size)) catch { e => return e.rc }
+    defer close_handle(move file)
+    let n = ram.bytes / (8 * SNAP_PAGE)
+    if size < diff_offset(n) || size > diff_offset(n) + ram.bytes { return -22 }
+    let header: [u8; 56] = [0; 56]
+    let rc = Kvm.image_read(file.fd, 0, mut header)
+    if rc < 0 { return rc }
+    if !follows(parent, header) { return -22 }
+    let bits = Vec.filled<u8>(n, 0)
+    rc = Kvm.image_read(file.fd, DIFF_HEADER, mut bits)
+    if rc < 0 { return rc }
+    rc = transfer_diff(file.fd, ram, bits, 0, size)
+    if rc < 0 { return rc }
+    for i in 24..40 { parent[i] = header[i] }
+    0
+}

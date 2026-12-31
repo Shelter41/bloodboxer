@@ -1,0 +1,35 @@
+{
+  "supervisor": "native",
+  "settle_ms": 0,
+  "prewarm": false,
+  "host_kernel": "7.1.6",
+  "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 reboot=k panic=-1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd quiet loglevel=0",
+  "cpu_profile": "intel-no-pmu",
+  "sha256": {
+    "bloodboxer": "97be9e58c1b80e43bbd80cb700a2128023047a0d00fa9f03c5305e2b01373dd4",
+    "vmlinux": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "initramfs": "ab5dde74691b008368276eba8c82db50f4c748b6410ff8ca9a74621f61f41772",
+    "restore_with": "1825c1d342e89479ef72432fde72ca589c182c060675c3ef1be4209d195ab2ad"
+  },
+  "vcpus": 2,
+  "memory_mib": 256,
+  "disk": false,
+  "state_bytes": 32448,
+  "memory_bytes": 268439552,
+  "pause_ms": 0.286,
+  "snapshot_ms": 79.64,
+  "samples": [
+    {
+      "launch_to_ping_ms": 17.363,
+      "pss_kib": 9886,
+      "first_true_ms": 8.084,
+      "launch_to_true_ms": 25.031
+    }
+  ],
+  "median": {
+    "launch_to_ping_ms": 17.363,
+    "pss_kib": 9886,
+    "first_true_ms": 8.084,
+    "launch_to_true_ms": 25.031
+  }
+}

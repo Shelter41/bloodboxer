@@ -69,8 +69,30 @@ int bb_map_ram(uint64_t size, int thp, uint64_t *address) {
     if (!rc && thp) (void)madvise((void *)*address, size, MADV_HUGEPAGE);
     return rc;
 }
+int bb_pagemap(void) {
+    return result(open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC));
+}
+int bb_cached(uint64_t base, uint64_t bytes, uint64_t offset) {
+    if (offset > bytes || bytes - offset < 4096 || base > UINTPTR_MAX - bytes) return -EINVAL;
+    unsigned char state;
+    if (mincore((void *)(base + offset), 4096, &state)) return -errno;
+    return state & 1;
+}
+void bb_will_need(uint64_t base, uint64_t bytes, uint64_t offset, uint64_t length) {
+    if (offset > bytes || length > bytes - offset || base > UINTPTR_MAX - bytes) return;
+    (void)madvise((void *)(base + offset), length, MADV_WILLNEED);
+}
 int bb_map_file(int fd, uint64_t size, uint64_t offset, uint64_t *address) {
     return map(fd, size, MAP_PRIVATE, offset, address);
+}
+// Replace only whole pages inside our own still-unregistered RAM mapping.
+// The base and all layers remain immutable across multiple private clones.
+int bb_overlay(int fd, uint64_t base, uint64_t bytes, uint64_t at, uint64_t len, uint64_t offset) {
+    if (!len || ((base | at | len | offset) & 4095) || at > bytes || len > bytes - at ||
+        base > UINTPTR_MAX - bytes || offset > INT64_MAX - len) return -EINVAL;
+    void *p = mmap((void *)(base + at), len, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_FIXED, fd, offset);
+    return p == MAP_FAILED ? -errno : 0;
 }
 int bb_map_run(int cpu, uint64_t size, uint64_t *address) {
     return map(cpu, size, MAP_SHARED, 0, address);
@@ -78,9 +100,36 @@ int bb_map_run(int cpu, uint64_t size, uint64_t *address) {
 void bb_unmap(uint64_t address, uint64_t size) { munmap((void *)address, size); }
 void bb_close(int fd) { close(fd); }
 
-int bb_register(int vm, uint32_t slot, uint64_t gpa, uint64_t address, uint64_t size) {
+// Single-VM process. The serial dispatch thread is the sole device
+// writer when logging is enabled. Offsets refer to packed RAM.
+static uint8_t device_bits[1U << 19]; // one bit per 4 KiB, up to 16 GiB
+static size_t log_size[2];
+
+void bb_mark_dirty(uint64_t offset, uint64_t length) {
+    if (!length) return;
+    uint64_t first = offset / 4096, last = (offset + length - 1) / 4096;
+    if (last >= sizeof device_bits * 8 || last < first) abort();
+    for (uint64_t i = first; i <= last; i++) device_bits[i / 8] |= 1U << (i % 8);
+}
+
+int bb_dirty_log(int vm, uint32_t slot, uint8_t *bits, size_t len) {
+    // KVM infers the output size from the registered slot, not the slice.
+    if (slot > 1 || !len || len != log_size[slot]) return -EINVAL;
+    struct kvm_dirty_log log = { .slot = slot, .dirty_bitmap = bits };
+    if (ioctl(vm, KVM_GET_DIRTY_LOG, &log)) return -errno;
+    uint8_t *dma = device_bits + (slot ? log_size[0] : 0);
+    for (size_t i = 0; i < len; i++) bits[i] |= dma[i];
+    memset(dma, 0, len);
+    return 0;
+}
+
+int bb_register(int vm, uint32_t slot, uint64_t gpa, uint64_t address, uint64_t size, int dirty) {
+    if (slot > 1 || size % (4096 * 64)) return -EINVAL;
+    size_t bytes = size / (4096 * 8);
+    if (bytes > sizeof device_bits - (slot ? log_size[0] : 0)) return -EINVAL;
+    log_size[slot] = dirty ? bytes : 0;
     struct kvm_userspace_memory_region region = {
-        .slot = slot, .guest_phys_addr = gpa,
+        .slot = slot, .guest_phys_addr = gpa, .flags = dirty ? KVM_MEM_LOG_DIRTY_PAGES : 0,
         .userspace_addr = address, .memory_size = size,
     };
     return result(ioctl(vm, KVM_SET_USER_MEMORY_REGION, &region));
@@ -117,6 +166,16 @@ static void device_signal(int sig) {
     if (sig == SIGUSR1) pending |= 2;
     if (sig == SIGWINCH) pending |= 4;
     if (sig == SIGUSR2) pending |= 8;
+}
+
+int bb_block_wakes(void) {
+    sigset_t mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGIO);
+    sigaddset(&mask, SIGUSR1);
+    sigaddset(&mask, SIGUSR2);
+    sigaddset(&mask, SIGWINCH);
+    return result(sigprocmask(SIG_BLOCK, &mask, NULL));
 }
 
 static int wake_on(int cpu, int sig) {
@@ -476,3 +535,4 @@ void bb_mmio_reply(uint64_t area, uint32_t value) {
 
 #include "snapshot.h"
 #include "api_linux.h"
+#include "persist.h"

@@ -93,9 +93,16 @@ should run independently against the same test fixtures.
 7. Implement virtio-mem and expose live disk capacity refresh through
    `PATCH /drives/rootfs`. The current disk rescan uses `SIGUSR1`. Validate
    memory and disk growth under load.
-8. Full serial snapshots for 1–8 vCPUs save CPU, interrupt, device and clock
-   state plus full logical RAM. Support quiescing TAP and vsock next. Exercise
-   interrupted saves and recovery on persistent storage.
+8. Full and [incremental snapshots](benchmarks/intel-dirty/README.md) for
+   1–8 vCPU serial guests save CPU, interrupt, device and clock state.
+   Dirty tracking covers guest and device writes. Private restore accepts
+   a full base and up to 64 ordered deltas. [Working set profiles](benchmarks/intel-prefetch/README.md)
+   can guide selective prefetch on repeated restores. Test their impact
+   on physical storage, mixed cache states and concurrent clones.
+   [Asynchronous persistence](benchmarks/intel-persist/README.md)
+   passed writer and supervisor kill tests on RAM-backed filesystems.
+   Test power loss and writeback errors on persistent media, then measure
+   peak memory during heavy writes. Quiescing TAP and vsock remains open.
 9. Private file-backed restore passed [clock, counter and independent disk
    tests](benchmarks/intel-milestones/README.md) on one Intel host. Refresh
    identity before resume and validate resized guests. Direct Firecracker state interchange remains an open question.

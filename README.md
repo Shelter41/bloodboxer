@@ -22,7 +22,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
 | Networking | One [virtio-net interface](docs/guide.md#guest-networking) backed by a host TAP device. |
-| Snapshots | Full snapshots of a paused serial guest, sparse RAM files and private file-backed restore. Live TAP and vsock connections cannot be saved. |
+| Snapshots | Sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. Live TAP and vsock connections cannot be saved. |
 
 ## Quickstart
 
@@ -116,7 +116,38 @@ ran on an Intel Core i7-7700 with Linux 7.1.6, one vCPU, 256 MiB of RAM
 and a Linux 6.1.155 guest. Bloodboxer used its Intel no-PMU profile.
 Firecracker used its default CPU settings.
 
-### Snapshots and restore
+### Snapshot interruption
+
+[Asynchronous saves](docs/guide.md#asynchronous-snapshots) let a paused VM
+resume while a writer saves its frozen memory. With two vCPUs and 1 GiB
+of RAM, the guest replied **10.23 ms** after the pause request. Publication
+took **56.82 ms** from the save request. A 64 MiB delta interrupted the
+guest for less time but took longer to finish than a synchronous delta.
+See the [comparison and recovery tests](benchmarks/intel-persist/README.md).
+
+![Guest interruption and save completion for both Bloodboxer modes and Firecracker](.github/assets/intel-persist.png)
+
+### First command after restore
+
+With a 1 GiB guest and the RAM file evicted from the host page cache,
+[working set prefetch](benchmarks/intel-prefetch/README.md) cut the
+median time from load request to completed `/bin/true` from **24.57 ms
+to 20.02 ms**. Firecracker measured 25.35 ms. The same profile option
+slowed warm 1 GiB restores, so demand paging remains the default.
+Tests used RAM-backed storage.
+
+### Incremental snapshots
+
+![Incremental saves on a 1 GiB guest took 0.72 ms after one ping and 19.77 ms after rewriting 64 MiB.](.github/assets/intel-dirty.png)
+
+After one ping, [saving only changed pages](benchmarks/intel-dirty/README.md)
+cut Bloodboxer's median save from **57.56 ms to 0.72 ms**. Firecracker's
+incremental save took **1.09 ms**. Tracking is opt-in. It raised the guest's
+64 MiB rewrite time from 2.04 to 5.01 ms. Bloodboxer loaded four deltas
+directly and replied in 12.32 ms. Firecracker replied in 10.26 ms after
+a separate merge. These measurements used tmpfs.
+
+### Full snapshots and restore
 
 ![An idle guest's repeated full snapshot took 15.01 ms on Bloodboxer and 64.31 ms on Firecracker. The chart also compares first saves and API restore.](.github/assets/intel-snapshots.png)
 
