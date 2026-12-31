@@ -16,6 +16,7 @@ priv fn hot_range(addr: u64, len: u64, size: u64) -> bool {
 
 priv struct MemDevice {
     bus: Transport, host: u64, total: u64,
+    scaling: Scaling = Scaling {},
     inaccessible: bool = false,
     usable: u64 = 0, target: u64 = 0, plugged: u64 = 0, generation: u32 = 0,
     // One word for each 128 MiB slot. Each bit covers a 2 MiB block.
@@ -56,15 +57,23 @@ priv fn mem_target(mut d: MemDevice, bytes: u64) -> bool {
     true
 }
 
+priv fn set_mem_target(mut d: MemDevice, vm: i32, bytes: u64) -> i32 needs { Kvm } {
+    let asserted = d.bus.irq || d.bus.changed
+    if !mem_target(mut d, bytes) { return -22 }
+    if !asserted && Kvm.irq(vm, MEM_IRQ, 1) < 0 { return -5 }
+    0
+}
+
 // M followed by the target in MiB, or 0xffff for a read. The guest
 // driver owns progress. The supervisor never estimates it from the target.
 priv fn memory_control(mut d: MemDevice, vm: i32, msg: [u8]) -> i32 needs { Kvm } {
+    if d.total != 0 && msg.len > 0 && msg[0] == 'A' { return scale_control(mut d, msg) }
     if d.total == 0 || msg.len != 3 || msg[0] != 'M' { return -22 }
     let mib = std.bytes.load_u16_le(msg, 1)
     if mib != 65535 {
-        let asserted = d.bus.irq || d.bus.changed
-        if !mem_target(mut d, mib.to_u64() * MIB) { return -22 }
-        if !asserted && Kvm.irq(vm, MEM_IRQ, 1) < 0 { return -5 }
+        if d.scaling.policy.ceiling != 0 { return -16 }
+        let rc = set_mem_target(mut d, vm, mib.to_u64() * MIB)
+        if rc < 0 { return rc }
     }
     ((d.plugged / MIB) | ((d.target / MIB) << 16)).to_i32()
 }

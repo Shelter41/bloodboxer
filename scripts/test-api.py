@@ -115,10 +115,25 @@ def main():
                 check(call("/vm/config", expected=200) == before, "failed restore changed settings")
                 check(call("/", expected=200)["state"] == "Not started", "failed launch left stale state")
                 call("/machine-config", dict(vcpu_count=2, mem_size_mib=2048))
+                policy = dict(enabled=True, min_size_mib=2048, max_size_mib=8192, target_utilization=70,
+                              grow_threshold=85, shrink_threshold=40, shrink_delay_seconds=30)
+                scale = "/memory-autoscaling"
+                check(call(scale, expected=200) == {"policy": {"enabled": False}, "sample": None}, "default")
+                call(scale, policy, 400)  # no pool yet
                 call("/hotplug/memory", {"total_size_mib": 14336})
                 before = call("/vm/config", expected=200)
                 check(before["memory-hotplug"] == dict(total_size_mib=14336, slot_size_mib=128,
                                                        block_size_mib=2), "hotplug defaults")
+                call(scale, policy)
+                for change in (dict(enabled=1), dict(extra=True), dict(min_size_mib=2049),
+                               dict(max_size_mib=16386), dict(min_size_mib=1024),
+                               dict(shrink_threshold=70), dict(target_utilization=85),
+                               dict(grow_threshold=101), dict(shrink_delay_seconds=0)):
+                    call(scale, dict(policy, **change), 400)
+                call("/hotplug/memory", {"total_size_mib": 512}, 400)
+                check(call(scale, expected=200)["policy"] == policy, "invalid edits changed policy")
+                check(call("/vm/config", expected=200)["memory-autoscaling"] == policy, "export")
+                call(scale, dict(enabled=False))
                 for invalid in (0, -128, 1, 129, 14464, True, 128.5, None, "128"):
                     call("/hotplug/memory", {"total_size_mib": invalid}, 400)
                 for option in ({"block_size_mib": 4}, {"slot_size_mib": 64}, {"unknown": 1}):

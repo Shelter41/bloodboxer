@@ -103,6 +103,7 @@ extern service Kvm {
     fn set_cs(cpu: i32, selector: u16, base: u64) -> i32 = "bb_set_cs"
     fn set_regs(cpu: i32, ip: u64, flags: u64) -> i32 = "bb_set_regs"
     fn affinity() -> i32 = "bb_affinity"
+    fn scale_ms() -> i64 = "bb_mono_ms"
     fn cpu_file(path: [u8], mut buf: [u8]) -> i32 = "bb_cpu_file"
     fn runners_open() -> i32 = "bb_runners_open"
     fn runner_add(cpu: i32) -> i32 = "bb_runner_add"
@@ -341,7 +342,7 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
         let start = Kvm.device_offset()
         let decoded = decode_devices_at(image[start..start + DEVICE_BYTES], ram.bytes, ram.hot) ?? return error("snapshot devices", -22)
         if ram.hot != 0 {
-            let mem = decode_memory(image[image.len - HOT_RECORD..image.len], ram) ?? return error("hotplug device", -22)
+            let mem = decode_memory(image[cpus.total * Kvm.machine_size()..image.len], ram) ?? return error("hotplug device", -22)
             if decoded.block is .Some(disk) && !ring_accessible(disk.ring, mem) { return error("unplugged disk queue", -22) }
             decoded.memory = .Some(mem)
         }

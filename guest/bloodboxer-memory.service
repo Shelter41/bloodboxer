@@ -1,0 +1,13 @@
+[Unit]
+Description=Report guest memory pressure to Bloodboxer
+ConditionKernelCommandLine=bloodboxer.memory_reporter=1
+
+[Service]
+ExecStart=/usr/local/sbin/bloodboxer-memory
+CapabilityBoundingSet=CAP_SYS_RAWIO
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

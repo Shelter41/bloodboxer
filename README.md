@@ -19,6 +19,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 | --- | --- |
 | Machine | [1–8 vCPUs and 256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Tested on Intel Core i7-7700 and [AMD Ryzen 7 3700X](docs/amd-kvm.md) with KVM. Multiple vCPUs require an SMP guest with ACPI. |
 | Live memory resize | [Grow and shrink](docs/guide.md#resize-guest-memory-live) Linux guests with virtio-mem. Tested [growth to 16 GiB](benchmarks/intel-hotplug/README.md) and [8 → 4 → 2 → 8 GiB](benchmarks/intel-memory-resize/README.md) without a reboot. |
+| Memory autoscaling | [Opt in](docs/guide.md#optional-memory-autoscaling) to grow under pressure and release RAM after a quiet period. Requires a guest reporter. [Test results](benchmarks/intel-autoscale/README.md). |
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |

@@ -20,6 +20,7 @@ priv fn export_config(vm: ApiState) -> str {
     let hot = if vm.hot == 0 { "null" } else {
         "{\"total_size_mib\":${vm.hot},\"block_size_mib\":2,\"slot_size_mib\":128}"
     }
+    let scaling = if vm.policy.ceiling == 0 { "" } else { ",\"memory-autoscaling\":${scale_json(vm.policy)}" }
     let kernel = std.json.encode(vm.kernel)
     let initrd = optional_string(vm.initrd)
     let args = if vm.custom_args { std.json.encode(vm.cmd) } else { "null" }
@@ -39,7 +40,7 @@ priv fn export_config(vm: ApiState) -> str {
         let uds = std.json.encode(vm.vsock)
         "{\"guest_cid\":3,\"uds_path\":$uds}"
     }
-    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":null,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":null,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":$hot,\"device-passthrough\":[]}"
+    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":null,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":null,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":${hot}${scaling},\"device-passthrough\":[]}"
 }
 
 priv fn present(doc: std.json.Value, key: str) -> bool {
@@ -80,6 +81,7 @@ priv fn update_machine(mut vm: ApiState, doc: std.json.Value, patch: bool) -> Re
     // PUT resets omitted options. PATCH preserves them. Validate before
     // publishing any field so failed multi-field updates are atomic.
     if vm.hot != 0 && !valid_hotplug(if mib == 128 { 256 } else { mib }, vm.hot) { return bad(INVALID) }
+    if !valid_scale(vm.policy, if mib == 128 { 256 } else { mib }, vm.hot) { return bad(INVALID) }
     vm.cpus = cpus
     vm.memory = mib
     vm.dirty = dirty
@@ -192,6 +194,7 @@ priv fn configure_hotplug(mut vm: ApiState, doc: std.json.Value) -> bool {
     if !valid_hotplug(if vm.memory == 128 { 256 } else { vm.memory }, total) { return false }
     if has(doc, "block_size_mib") && std.json.encode(doc.get("block_size_mib") ?? return false) != "2" { return false }
     if has(doc, "slot_size_mib") && std.json.encode(doc.get("slot_size_mib") ?? return false) != "128" { return false }
+    if !valid_scale(vm.policy, if vm.memory == 128 { 256 } else { vm.memory }, total) { return false }
     vm.hot = total
     true
 }

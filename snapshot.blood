@@ -49,14 +49,14 @@ priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut addr
     let meta = own_file(Kvm.image_open(args[1], mut size)) catch { e => return e.rc }
     defer close_handle(move meta)
     let stride = Kvm.machine_size()
-    if size < stride || size > stride * MAX_CPUS + HOT_RECORD || stride <= HOT_RECORD { return -22 }
+    if size < stride || size > stride * MAX_CPUS + HOT_RECORD + SCALE_BYTES || stride <= HOT_RECORD + SCALE_BYTES { return -22 }
     let count = size / stride
     image = Vec.filled<u8>(size, 0)
     let rc = Kvm.image_read(meta.fd, 0, mut image)
     if rc < 0 { return rc }
     bytes = std.bytes.load_u64_le(image, 16)
     let hot = saved_hot(image)
-    let extra = if hot == 0 { 0u64 } else { HOT_RECORD }
+    let extra = if hot == 0 { 0u64 } else { size % stride }
     if !valid_memory(bytes) || hot >= bytes || !valid_memory(bytes - hot)
         || size != count * stride + extra || !matching_layout(image, image[0..40], bytes, count, hot) { return -22 }
     let ram = Ram { base: 0, bytes: bytes - hot, hot, tracking: false, anonymous: false }
@@ -181,7 +181,7 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
     if ram.hot != 0 {
         if kind == 'd' || kind == 'i' { return -95 }
         append_memory(mem, mut image)
-        if image.len() != stride * cpus.total + HOT_RECORD { return -22 }
+        if image.len() != stride * cpus.total + HOT_RECORD + (if mem.scaling.policy.ceiling != 0 { SCALE_BYTES } else { 0 }) { return -22 }
     }
     let rc: i32 = 0
     for i in 0..cpus.total {
@@ -272,6 +272,7 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
         let rc = pause_time(vm, cpus, mut stamp)
         if rc < 0 { return rc }
     }
+    mem.scaling = Scaling { policy: mem.scaling.policy }
     if Kvm.ack(if initial { launch_status(ram, cpus.total) } else { 0 }) < 0 { return -32 }
     let serial: Vec<u8> = []
     let msg: [u8; 8193] = [0; 8193]
@@ -285,8 +286,8 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
             }
             return Kvm.ack(0)
         }
-        if n == 3 && msg[0] == 'M' {
-            let rc = memory_control(mut mem, vm, msg[0..3])
+        if n > 0 && (msg[0] == 'M' || msg[0] == 'A') {
+            let rc = memory_control(mut mem, vm, msg[0..n.to_u64()])
             if rc == -5 || Kvm.ack(rc) < 0 { return -5 }
             continue
         }

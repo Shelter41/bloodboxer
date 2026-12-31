@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "min_size_mib": 2048,
+  "max_size_mib": 16384,
+  "target_utilization": 70,
+  "grow_threshold": 85,
+  "shrink_threshold": 40,
+  "shrink_delay_seconds": 30
+}

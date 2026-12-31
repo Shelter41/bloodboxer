@@ -12,6 +12,7 @@ priv struct ApiState {
     phase: str = "Not started",
     memory: u64 = 128,
     hot: u64 = 0,
+    policy: ScalePolicy = ScalePolicy {},
     cpus: u64 = 1,
     huge: str = "None",
     kernel: str = "",
@@ -147,7 +148,7 @@ priv const PEER_TIMEOUT_MS: i64 = 5000
 // already have applied it. A guest rejection leaves the channel usable.
 priv fn control_request(mut vm: ApiState, msg: [u8]) -> i32 needs { Supervisor } {
     let rc = if msg.len == 0 { Supervisor.interrupt_child() } else { Supervisor.request(msg) }
-    if rc == 0 && msg.len == 3 && msg[0] == 'M' && vm.phase == "Running" {
+    if rc == 0 && msg.len != 0 && (msg[0] == 'M' || msg[0] == 'A') && vm.phase == "Running" {
         rc = Supervisor.interrupt_child()
     }
     let status: i32 = 0
@@ -180,10 +181,24 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     }
     // Only a launch ack reports the active size. A restore takes it from
     // the validated snapshot pair, independent of boot configuration.
+    let before = vm.memory
+    let original_cpus = vm.cpus
     vm.memory = active.to_u64()
     vm.cpus = ((status >> 16) & 7).to_u64() + 1
     vm.hot = hot.to_u64()
     vm.phase = if paused { "Paused" } else { "Running" }
+    if vm.hot != 0 {
+        let ready = if args[0] == "restore" { restored_scale(mut vm) }
+            else { vm.policy.ceiling == 0 || send_scale(mut vm, vm.policy) }
+        if !ready {
+            Supervisor.stop_child()
+            vm.phase = "Not started"
+            vm.memory = before
+            vm.cpus = original_cpus
+            if args[0] == "restore" { vm.hot = 0 }
+            return bad("Memory policy initialization failed")
+        }
+    }
     done()
 }
 
@@ -286,6 +301,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         if body.len != 0 { return bad("GET request cannot have a body.") }
         if route == "/" { return ok("{\"id\":\"${vm.id}\",\"app_name\":\"Bloodboxer\",\"vmm_version\":\"0.0.0-dev\",\"state\":\"${vm.phase}\"}") }
         if route == "/version" { return ok("{\"firecracker_version\":\"$API_TARGET\"}") }
+        if route == "/memory-autoscaling" { return scale_status(mut vm) }
         if route == "/vm/config" { return ok(export_config(vm)) }
         if route == "/snapshot/status" { return job_status(vm.job) }
         if route == "/machine-config" { return ok(machine_json(vm)) }
@@ -308,6 +324,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     if method != "PUT" && method != "PATCH" { return invalid_route(method, route) }
     if body.len == 0 { return bad("Empty $method request.") }
     let doc = std.json.decode_value_bytes(body, 32) ?? return bad("Invalid JSON body")
+    if method == "PUT" && route == "/memory-autoscaling" { return configure_scale(mut vm, doc) }
     if !pre && route == "/mmds" { return bad(NO_METADATA) }
     if route == "/mmds" { return write_metadata(mut vm, doc, method == "PATCH") }
     if !(doc is .Object { .. }) { return bad(INVALID) }
@@ -319,6 +336,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         || std.text.starts_with(route, "/drives/") || std.text.starts_with(route, "/network-interfaces/") || std.text.starts_with(route, "/pmem/")) { return bad(PREBOOT) }
     if method == "PATCH" && route == "/hotplug/memory" {
         if vm.hot == 0 { return bad("Internal VMM error: Failed perform action on device: Device not found") }
+        if vm.policy.ceiling != 0 { return bad("Disable memory autoscaling before a manual resize") }
         if !fields(doc, ["requested_size_mib"]) { return bad(INVALID) }
         let raw = std.json.encode(doc.get("requested_size_mib") ?? return bad(INVALID))
         let target = if raw == "0" { 0u64 } else { positive_decimal(raw) ?? return bad(INVALID) }
@@ -404,7 +422,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
 priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
     let doc = std.json.decode_value_bytes(src, 32) ?? return false
     if !fields(doc, ["machine-config", "boot-source", "vsock", "drives", "network-interfaces", "balloon", "cpu-config",
-        "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "pmem", "device-passthrough"]) { return false }
+        "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "memory-autoscaling", "pmem", "device-passthrough"]) { return false }
     // GET /vm/config includes null and empty placeholders for absent devices.
     for key in ["balloon", "cpu-config", "logger", "metrics", "mmds-config", "entropy"] {
         if present(doc, key) { return false }
@@ -416,6 +434,7 @@ priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
         if present(doc, key) && !configure(mut vm, "/$key", doc.get(key) ?? return false) { return false }
     }
     if present(doc, "memory-hotplug") && !configure_hotplug(mut vm, doc.get("memory-hotplug") ?? return false) { return false }
+    if has(doc, "memory-autoscaling") && configure_scale(mut vm, doc.get("memory-autoscaling") ?? return false).status != 204 { return false }
     for key in ["drives", "network-interfaces"] {
         if has(doc, key) {
             let .List { items } = doc.get(key) ?? return false else { return false }

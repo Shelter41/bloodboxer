@@ -1,0 +1,280 @@
+namespace bloodboxer
+
+// A guest can ask for more memory but never selects its limits. All sizes
+// below are totals in MiB, including fixed boot RAM. A zero ceiling means off.
+@derive(Copy)
+priv struct ScalePolicy {
+    floor: u64 = 0, ceiling: u64 = 0, target: u64 = 0,
+    grow: u64 = 0, shrink: u64 = 0, delay: u64 = 0,
+}
+
+priv struct Scaling {
+    policy: ScalePolicy = ScalePolicy {},
+    last: u64 = 0, low_since: u64 = 0, changed: u64 = 0,
+    sample: u8 = 0, denied: bool = false,
+}
+
+priv fn valid_scale(p: ScalePolicy, boot: u64, pool: u64) -> bool {
+    if p.ceiling == 0 {
+        return p.floor == 0 && p.target == 0 && p.grow == 0 && p.shrink == 0 && p.delay == 0
+    }
+    pool > 0 && boot <= p.floor && p.floor < p.ceiling && p.ceiling <= boot + pool
+        && (p.floor - boot) % 2 == 0 && (p.ceiling - boot) % 2 == 0
+        && 0 < p.shrink && p.shrink < p.target && p.target < p.grow && p.grow <= 100
+        && p.delay >= 1 && p.delay <= 86400
+}
+
+// Always round up relative to the boot floor, even for odd-sized boot RAM.
+priv fn scale_size(p: ScalePolicy, mib: u64) -> u64 {
+    if mib <= p.floor { return p.floor }
+    std.num.min<u64>(p.ceiling, p.floor + ((mib - p.floor + 127) / 128) * 128)
+}
+
+// Only fresh reports can advance the idle window. Never queue a second
+// shrink. An increase in demand can interrupt an unfinished unplug.
+@budget(max_heap_allocs: 0)
+priv fn scale_goal(mut s: Scaling, now: u64, sample: u8, actual: u64, requested: u64) -> u64 {
+    let p = s.policy
+    let used = (sample & 127).to_u64()
+    if p.ceiling == 0 || used > 100 || now < s.last + 100 { return requested }
+    if now > s.last + 1000 { s.low_since = 0 }
+    s.last = now
+    s.sample = sample
+    if now >= s.changed + 500 { s.denied = false }
+    let pressure = sample >= 128
+    if pressure || used > p.shrink || requested != actual { s.low_since = 0 }
+    if requested > actual { return requested }
+    if requested < actual && (pressure || used >= p.target) {
+        return std.num.min<u64>(actual, p.ceiling)
+    }
+    if requested != actual || now < s.changed + 500 { return requested }
+    let desired = (actual * used + p.target - 1) / p.target
+    if actual < p.floor && used < p.grow && !pressure { return p.floor }
+    if actual < p.floor || used >= p.grow || (pressure && used >= p.target) {
+        if actual >= p.ceiling { return actual }
+        return scale_size(p, std.num.max<u64>(actual + actual / 2, desired))
+    }
+    if actual <= p.floor || pressure || used > p.shrink { return actual }
+    if s.low_since == 0 { s.low_since = now }
+    if now - s.low_since < p.delay * 1000 { return actual }
+    // Return at most a quarter per idle window, with a one-slot minimum step.
+    let step = std.num.max<u64>(128, actual / 4)
+    std.num.min<u64>(actual, scale_size(p, std.num.max<u64>(actual - step, desired)))
+}
+
+priv fn host_available(info: str) -> Option<u64> {
+    for line in std.text.split(info, "\n") {
+        if !std.text.starts_with(line, "MemAvailable:") { continue }
+        let pair = std.text.split_once(line, ":") ?? return .None
+        let amount = std.text.split_once(std.text.trim(pair.after), " ") ?? return .None
+        if std.text.trim(amount.after) != "kB" { return .None }
+        return .Some((positive_decimal(amount.before) ?? return .None) / 1024)
+    }
+    .None
+}
+
+priv fn fits_limit(limit: u64, current: u64, total: u64, add: u64) -> bool {
+    limit / MIB >= total && limit >= current && (limit - current) / MIB >= add
+}
+
+// Recheck host and visible cgroup v2 ancestors immediately before growth.
+// This is a local headroom check, not a reservation across concurrent VMs.
+priv fn can_grow(total: u64, add: u64) -> bool needs { Kvm } {
+    let buf: [u8; 8192] = [0; 8192]
+    let n = Kvm.cpu_file("/proc/meminfo", mut buf)
+    if n <= 0 { return false }
+    let available = host_available(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false) ?? return false
+    if available < add + 128 { return false }
+    n = Kvm.cpu_file("/proc/self/cgroup", mut buf)
+    if n <= 0 { return false }
+    let path = unified_path(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false) ?? return false
+    let dir = "/sys/fs/cgroup"
+    if Kvm.cpu_file("${dir}/cgroup.controllers", mut buf) < 0 { return false }
+    let parts = std.text.split(path, "/")
+    for i in 0..(parts.len() + 1) {
+        if i > 0 {
+            if parts[i - 1] == "" { continue }
+            dir.push("/")
+            dir.push(parts[i - 1])
+        }
+        n = Kvm.cpu_file("${dir}/memory.max", mut buf)
+        if n == -2 { continue }
+        if n <= 0 { return false }
+        let text = std.text.trim(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false)
+        if text == "max" { continue }
+        let limit = positive_decimal(text) ?? return false
+        n = Kvm.cpu_file("${dir}/memory.current", mut buf)
+        if n <= 0 { return false }
+        let current = positive_decimal(std.text.trim(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false)) ?? return false
+        if !fits_limit(limit, current, total, add) { return false }
+    }
+    true
+}
+
+priv fn scale_sample(mut d: MemDevice, vm: i32, sample: u8) -> bool needs { Kvm } {
+    if d.scaling.policy.ceiling == 0 || (d.bus.status & 4) == 0 { return true }
+    let boot = d.bus.ram_bytes / MIB
+    let actual = boot + d.plugged / MIB
+    let requested = boot + d.target / MIB
+    let now = Kvm.scale_ms().to_u64()
+    let goal = scale_goal(mut d.scaling, now, sample, actual, requested)
+    if goal == requested { return true }
+    d.scaling.low_since = 0
+    d.scaling.changed = now
+    if goal > actual && !can_grow(goal, goal - actual) {
+        d.scaling.denied = true
+        return true
+    }
+    set_mem_target(mut d, vm, (goal - boot) * MIB) == 0
+}
+
+// Three non-negative words for the existing control socket and snapshot
+// extension. A disable operation discards both policy and telemetry.
+priv const SCALE_BYTES: u64 = 12
+
+priv fn policy_word(p: ScalePolicy, index: u8) -> u32 {
+    if index == 0 { return (p.floor | (p.ceiling << 16)).to_u32() }
+    if index == 1 { return (p.target | (p.grow << 8) | (p.shrink << 16)).to_u32() }
+    p.delay.to_u32()
+}
+
+priv fn unpack_policy(a: u64, b: u64, c: u64) -> ScalePolicy {
+    ScalePolicy { floor: a & 65535, ceiling: a >> 16, target: b & 255,
+                  grow: (b >> 8) & 255, shrink: b >> 16, delay: c }
+}
+
+priv fn read_policy(bytes: [u8]) -> ScalePolicy {
+    unpack_policy(std.bytes.load_u32_le(bytes, 0).to_u64(), std.bytes.load_u32_le(bytes, 4).to_u64(),
+                  std.bytes.load_u32_le(bytes, 8).to_u64())
+}
+
+priv fn scale_control(mut d: MemDevice, msg: [u8]) -> i32 needs { Kvm } {
+    if msg.len == 2 && msg[1] < 3 { return policy_word(d.scaling.policy, msg[1]).to_i32() }
+    if msg.len == 2 && msg[1] == 3 {
+        if d.scaling.last == 0 || Kvm.scale_ms().to_u64() > d.scaling.last + 1000 { return 256 }
+        return d.scaling.sample.to_i32() + (if d.scaling.denied { 512 } else { 0 })
+    }
+    if msg.len != SCALE_BYTES + 1 { return -22 }
+    let p = read_policy(msg[1..msg.len])
+    let boot = d.bus.ram_bytes / MIB
+    if !valid_scale(p, boot, d.total / MIB) { return -22 }
+    if p.ceiling != 0 && boot + std.num.max<u64>(d.plugged, d.target) / MIB > p.ceiling { return -16 }
+    d.scaling = Scaling { policy: p }
+    0
+}
+
+priv fn scale_json(p: ScalePolicy) -> str {
+    if p.ceiling == 0 { return "{\"enabled\":false}" }
+    "{\"enabled\":true,\"min_size_mib\":${p.floor},\"max_size_mib\":${p.ceiling},\"target_utilization\":${p.target},\"grow_threshold\":${p.grow},\"shrink_threshold\":${p.shrink},\"shrink_delay_seconds\":${p.delay}}"
+}
+
+priv fn parse_scale(doc: std.json.Value, boot: u64, pool: u64) -> Option<ScalePolicy> {
+    let .Bool { value } = doc.get("enabled") ?? return .None else { return .None }
+    if !value {
+        if !fields(doc, ["enabled"]) { return .None }
+        return .Some(ScalePolicy {})
+    }
+    if !fields(doc, ["enabled", "min_size_mib", "max_size_mib", "target_utilization",
+                     "grow_threshold", "shrink_threshold", "shrink_delay_seconds"]) { return .None }
+    let p = ScalePolicy {
+        floor: positive_decimal(std.json.encode(doc.get("min_size_mib") ?? return .None)) ?? return .None,
+        ceiling: positive_decimal(std.json.encode(doc.get("max_size_mib") ?? return .None)) ?? return .None,
+        target: positive_decimal(std.json.encode(doc.get("target_utilization") ?? return .None)) ?? return .None,
+        grow: positive_decimal(std.json.encode(doc.get("grow_threshold") ?? return .None)) ?? return .None,
+        shrink: positive_decimal(std.json.encode(doc.get("shrink_threshold") ?? return .None)) ?? return .None,
+        delay: positive_decimal(std.json.encode(doc.get("shrink_delay_seconds") ?? return .None)) ?? return .None,
+    }
+    if !valid_scale(p, boot, pool) { return .None }
+    .Some(p)
+}
+
+priv fn send_scale(mut vm: ApiState, policy: ScalePolicy) -> bool needs { Supervisor } {
+    let msg: [u8; 13] = [0; 13]
+    msg[0] = 'A'
+    for i in 0..3 {
+        std.bytes.store_u32_le_slice(mut msg, 1 + 4 * i, policy_word(policy, i.to_u8()))
+    }
+    control_request(mut vm, msg) == 0
+}
+
+priv fn restored_scale(mut vm: ApiState) -> bool needs { Supervisor } {
+    let a = control_request(mut vm, ['A', 0])
+    if a <= 0 { return a == 0 }
+    let b = control_request(mut vm, ['A', 1])
+    if b < 0 { return false }
+    let c = control_request(mut vm, ['A', 2])
+    if c < 0 { return false }
+    let p = unpack_policy(a.to_u64(), b.to_u64(), c.to_u64())
+    if !valid_scale(p, vm.memory, vm.hot) { return false }
+    vm.policy = p
+    true
+}
+
+priv fn configure_scale(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervisor } {
+    let boot = if vm.memory == 128 { DEFAULT_RAM / MIB } else { vm.memory }
+    let p = parse_scale(doc, boot, vm.hot) ?? return bad(INVALID)
+    if vm.phase != "Not started" && vm.hot != 0 && !send_scale(mut vm, p) {
+        return bad("Cannot apply policy. Check the current and requested size against the maximum.")
+    }
+    vm.policy = p
+    done()
+}
+
+priv fn scale_status(mut vm: ApiState) -> Reply needs { Supervisor } {
+    let config = scale_json(vm.policy)
+    if vm.policy.ceiling == 0 || vm.phase != "Running" { return ok("{\"policy\":$config,\"sample\":null}") }
+    let rc = control_request(mut vm, ['A', 3])
+    if rc < 0 { return bad("Cannot read memory telemetry") }
+    if rc == 256 { return ok("{\"policy\":$config,\"sample\":null}") }
+    let usage = rc & 127
+    let pressure = (rc & 128) != 0
+    let denied = (rc & 512) != 0
+    ok("{\"policy\":$config,\"sample\":{\"utilization\":$usage,\"pressure\":$pressure,\"growth_blocked\":$denied}}")
+}
+
+test "autoscaling bounds, PSI, cooldown, gaps and interrupted shrink" {
+    let p = ScalePolicy { floor: 512, ceiling: 1024, target: 70, grow: 85, shrink: 40, delay: 2 }
+    assert valid_scale(p, 512, 512) && !valid_scale(p, 513, 512)
+    let s = Scaling { policy: p }
+    assert scale_goal(mut s, 1000, 84, 512, 512) == 512
+    assert scale_goal(mut s, 1250, 85, 512, 512) == 768
+    assert scale_goal(mut s, 1500, 199, 512, 512) == 768
+    assert scale_goal(mut s, 1750, 100, 768, 768) == 1024
+    assert scale_goal(mut s, 2000, 100, 1024, 1024) == 1024
+    assert scale_goal(mut s, 2250, 100, 512, 768) == 768
+    assert scale_goal(mut s, 2500, 85, 896, 768) == 896
+    s.changed = 2500
+    assert scale_goal(mut s, 2750, 88, 768, 768) == 768
+    assert scale_goal(mut s, 3000, 10, 1024, 1024) == 1024
+    assert scale_goal(mut s, 5500, 10, 1024, 1024) == 1024
+    assert scale_goal(mut s, 6500, 10, 1024, 1024) == 1024
+    assert scale_goal(mut s, 7500, 10, 1024, 1024) == 768
+    assert scale_goal(mut s, 7750, 129, 1024, 1024) == 1024 && s.low_since == 0
+    assert scale_goal(mut s, 8000, 127, 512, 512) == 512 && s.last == 7750
+    assert scale_goal(mut s, 8250, 1, 512, 512) == 512
+}
+
+test "autoscaling checks cgroup consumption and host available memory" {
+    assert host_available("MemFree: 1 kB\nMemAvailable:     524288 kB\n") is .Some(512)
+    assert host_available("MemAvailable: 524288 MB") is .None
+    assert !fits_limit(1024 * MIB, 900 * MIB, 1024, 128)
+    assert !fits_limit(768 * MIB, 300 * MIB, 1024, 128)
+    assert fits_limit(1024 * MIB, 512 * MIB, 768, 256)
+}
+
+test "saved policy uses a checked extension without telemetry or host deadlines" {
+    let ram = Ram { base: 0, bytes: 512 * MIB, hot: 512 * MIB, tracking: true, anonymous: true }
+    let d = memory_device(ram)
+    d.scaling.policy = ScalePolicy { floor: 640, ceiling: 1024, target: 70, grow: 85, shrink: 40, delay: 30 }
+    assert scale_goal(mut d.scaling, 1000, 5, 512, 512) == 640
+    d.scaling.low_since = 1000
+    let raw: Vec<u8> = []
+    append_memory(d, mut raw)
+    assert raw.len() == HOT_RECORD + SCALE_BYTES
+    let .Some(saved) = decode_memory(raw, ram) else { assert false; return }
+    assert scale_json(saved.scaling.policy) == scale_json(d.scaling.policy)
+    assert saved.scaling.last == 0 && saved.scaling.low_since == 0
+    assert decode_memory(raw[0..HOT_RECORD], ram) is .None
+    raw.put_u32_le(HOT_RECORD + 8, 0)
+    assert decode_memory(raw, ram) is .None
+}

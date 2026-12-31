@@ -1,0 +1,965 @@
+{
+  "host_kernel": "7.1.6",
+  "cpu_profile": "host",
+  "policy": {
+    "enabled": true,
+    "min_size_mib": 512,
+    "max_size_mib": 1024,
+    "target_utilization": 70,
+    "grow_threshold": 85,
+    "shrink_threshold": 40,
+    "shrink_delay_seconds": 1
+  },
+  "vcpus": 2,
+  "sha256": {
+    "bloodboxer": "057ce2283d52ff0fb017c26dc1af6683c502430ccd287953703a956fd9dc6776",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "manual": "6bb187643140d7ccfc7cdc3d8c1edb92afd6f38081238977d3206531e1c8e3e6",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "139f64925f402142b9991a6424cbc99dfd6af34e5c471b545b7245fc978084ae",
+    "cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4"
+  },
+  "medians": {
+    "bloodboxer_auto": {
+      "workload_ms": 2317.040077,
+      "release_ms": 4167.043016,
+      "guest_release_ms": 4168.547990499999,
+      "loaded_rss_kib": 780448.0,
+      "idle_rss_kib": 485562.0
+    },
+    "bloodboxer_fixed": {
+      "workload_ms": 2308.7074295,
+      "loaded_rss_kib": 781380.0,
+      "idle_rss_kib": 781380.0
+    },
+    "bloodboxer_manual": {
+      "workload_ms": 2360.7499655,
+      "release_ms": 94.6248775,
+      "guest_release_ms": 99.937416,
+      "loaded_rss_kib": 780260.0,
+      "idle_rss_kib": 259224.0
+    },
+    "firecracker_fixed": {
+      "workload_ms": 2299.8426879999997,
+      "loaded_rss_kib": 780188.0,
+      "idle_rss_kib": 780188.0
+    },
+    "firecracker_manual": {
+      "workload_ms": 2350.9896099999996,
+      "release_ms": 179.44462349999998,
+      "guest_release_ms": 211.335825,
+      "loaded_rss_kib": 780948.0,
+      "idle_rss_kib": 260042.0
+    },
+    "bloodboxer_small": {},
+    "firecracker_small": {}
+  },
+  "samples": {
+    "bloodboxer_auto": [
+      {
+        "first": {
+          "pid": 237,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 237,
+            "held_mib": 416,
+            "guest_mib": 482,
+            "command_ms": 469.180571,
+            "capacity_mib": 768
+          },
+          {
+            "pid": 237,
+            "held_mib": 656,
+            "guest_mib": 738,
+            "command_ms": 280.451038,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 237,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 62.489982,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2314.29331,
+        "release_ms": 4170.464529,
+        "last": {
+          "pid": 237,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 4171.139617,
+        "loaded_rss_kib": 779908,
+        "idle_rss_kib": 485012
+      },
+      {
+        "first": {
+          "pid": 236,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 236,
+            "held_mib": 416,
+            "guest_mib": 482,
+            "command_ms": 470.009789,
+            "capacity_mib": 768
+          },
+          {
+            "pid": 236,
+            "held_mib": 656,
+            "guest_mib": 738,
+            "command_ms": 279.791585,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 236,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 62.010089,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2314.274262,
+        "release_ms": 4178.876095,
+        "last": {
+          "pid": 236,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 4181.636887,
+        "loaded_rss_kib": 780860,
+        "idle_rss_kib": 485960
+      },
+      {
+        "first": {
+          "pid": 236,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 236,
+            "held_mib": 416,
+            "guest_mib": 482,
+            "command_ms": 473.409155,
+            "capacity_mib": 768
+          },
+          {
+            "pid": 236,
+            "held_mib": 656,
+            "guest_mib": 738,
+            "command_ms": 282.237372,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 236,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 61.929084,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2319.786844,
+        "release_ms": 4163.621503,
+        "last": {
+          "pid": 236,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 4165.956364,
+        "loaded_rss_kib": 780312,
+        "idle_rss_kib": 485428
+      },
+      {
+        "first": {
+          "pid": 237,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 237,
+            "held_mib": 416,
+            "guest_mib": 482,
+            "command_ms": 473.815777,
+            "capacity_mib": 768
+          },
+          {
+            "pid": 237,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 289.097976,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 237,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 62.950988,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2328.061889,
+        "release_ms": 4134.969626,
+        "last": {
+          "pid": 237,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 4135.777398,
+        "loaded_rss_kib": 780584,
+        "idle_rss_kib": 485696
+      }
+    ],
+    "bloodboxer_fixed": [
+      {
+        "first": {
+          "pid": 234,
+          "held_mib": 0,
+          "guest_mib": 985
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 234,
+            "held_mib": 416,
+            "guest_mib": 985,
+            "command_ms": 474.815832,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 234,
+            "held_mib": 656,
+            "guest_mib": 985,
+            "command_ms": 278.009765,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 234,
+            "held_mib": 704,
+            "guest_mib": 985,
+            "command_ms": 55.12709,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2308.301675,
+        "release_ms": null,
+        "last": {
+          "pid": 234,
+          "held_mib": 64,
+          "guest_mib": 985
+        },
+        "guest_release_ms": null,
+        "loaded_rss_kib": 781552,
+        "idle_rss_kib": 781552
+      },
+      {
+        "first": {
+          "pid": 233,
+          "held_mib": 0,
+          "guest_mib": 985
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 233,
+            "held_mib": 416,
+            "guest_mib": 985,
+            "command_ms": 465.906005,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 233,
+            "held_mib": 656,
+            "guest_mib": 985,
+            "command_ms": 277.682218,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 233,
+            "held_mib": 704,
+            "guest_mib": 985,
+            "command_ms": 61.347683,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2305.297271,
+        "release_ms": null,
+        "last": {
+          "pid": 233,
+          "held_mib": 64,
+          "guest_mib": 985
+        },
+        "guest_release_ms": null,
+        "loaded_rss_kib": 783028,
+        "idle_rss_kib": 783104
+      },
+      {
+        "first": {
+          "pid": 233,
+          "held_mib": 0,
+          "guest_mib": 985
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 233,
+            "held_mib": 416,
+            "guest_mib": 985,
+            "command_ms": 476.679325,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 233,
+            "held_mib": 656,
+            "guest_mib": 985,
+            "command_ms": 284.246388,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 233,
+            "held_mib": 704,
+            "guest_mib": 985,
+            "command_ms": 55.685906,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2316.978189,
+        "release_ms": null,
+        "last": {
+          "pid": 233,
+          "held_mib": 64,
+          "guest_mib": 985
+        },
+        "guest_release_ms": null,
+        "loaded_rss_kib": 780636,
+        "idle_rss_kib": 780664
+      },
+      {
+        "first": {
+          "pid": 234,
+          "held_mib": 0,
+          "guest_mib": 985
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 234,
+            "held_mib": 416,
+            "guest_mib": 985,
+            "command_ms": 467.120909,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 234,
+            "held_mib": 656,
+            "guest_mib": 985,
+            "command_ms": 279.919105,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 234,
+            "held_mib": 704,
+            "guest_mib": 985,
+            "command_ms": 61.695085,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2309.113184,
+        "release_ms": null,
+        "last": {
+          "pid": 234,
+          "held_mib": 64,
+          "guest_mib": 985
+        },
+        "guest_release_ms": null,
+        "loaded_rss_kib": 781208,
+        "idle_rss_kib": 781208
+      }
+    ],
+    "bloodboxer_manual": [
+      {
+        "first": {
+          "pid": 238,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 238,
+            "held_mib": 416,
+            "guest_mib": 994,
+            "command_ms": 505.524867,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 238,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 278.887609,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 238,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 62.467502,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2375.616884,
+        "release_ms": 84.142291,
+        "last": {
+          "pid": 238,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 89.336515,
+        "loaded_rss_kib": 780600,
+        "idle_rss_kib": 259112
+      },
+      {
+        "first": {
+          "pid": 236,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 236,
+            "held_mib": 416,
+            "guest_mib": 994,
+            "command_ms": 505.566016,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 236,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 278.368459,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 236,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 61.511072,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2399.609569,
+        "release_ms": 86.347083,
+        "last": {
+          "pid": 236,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 91.27034,
+        "loaded_rss_kib": 780260,
+        "idle_rss_kib": 259336
+      },
+      {
+        "first": {
+          "pid": 238,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 238,
+            "held_mib": 416,
+            "guest_mib": 994,
+            "command_ms": 477.086762,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 238,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 278.081306,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 238,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 62.12422,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2345.883047,
+        "release_ms": 103.807074,
+        "last": {
+          "pid": 238,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 116.455072,
+        "loaded_rss_kib": 780260,
+        "idle_rss_kib": 259452
+      },
+      {
+        "first": {
+          "pid": 236,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 236,
+            "held_mib": 416,
+            "guest_mib": 994,
+            "command_ms": 472.826282,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 236,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 272.847467,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 236,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 64.171145,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2338.228954,
+        "release_ms": 102.902672,
+        "last": {
+          "pid": 236,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 108.604492,
+        "loaded_rss_kib": 779696,
+        "idle_rss_kib": 258864
+      }
+    ],
+    "firecracker_fixed": [
+      {
+        "first": {
+          "pid": 243,
+          "held_mib": 0,
+          "guest_mib": 985
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 243,
+            "held_mib": 416,
+            "guest_mib": 985,
+            "command_ms": 466.07661,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 243,
+            "held_mib": 656,
+            "guest_mib": 985,
+            "command_ms": 273.521061,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 243,
+            "held_mib": 704,
+            "guest_mib": 985,
+            "command_ms": 59.85613,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2299.81445,
+        "release_ms": null,
+        "last": {
+          "pid": 243,
+          "held_mib": 64,
+          "guest_mib": 985
+        },
+        "guest_release_ms": null,
+        "loaded_rss_kib": 780420,
+        "idle_rss_kib": 780420
+      },
+      {
+        "first": {
+          "pid": 242,
+          "held_mib": 0,
+          "guest_mib": 985
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 242,
+            "held_mib": 416,
+            "guest_mib": 985,
+            "command_ms": 473.99399,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 242,
+            "held_mib": 656,
+            "guest_mib": 985,
+            "command_ms": 280.09623,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 242,
+            "held_mib": 704,
+            "guest_mib": 985,
+            "command_ms": 55.835578,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2310.282753,
+        "release_ms": null,
+        "last": {
+          "pid": 242,
+          "held_mib": 64,
+          "guest_mib": 985
+        },
+        "guest_release_ms": null,
+        "loaded_rss_kib": 780936,
+        "idle_rss_kib": 781012
+      },
+      {
+        "first": {
+          "pid": 242,
+          "held_mib": 0,
+          "guest_mib": 985
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 242,
+            "held_mib": 416,
+            "guest_mib": 985,
+            "command_ms": 466.367694,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 242,
+            "held_mib": 656,
+            "guest_mib": 985,
+            "command_ms": 276.406706,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 242,
+            "held_mib": 704,
+            "guest_mib": 985,
+            "command_ms": 54.157293,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2297.29158,
+        "release_ms": null,
+        "last": {
+          "pid": 242,
+          "held_mib": 64,
+          "guest_mib": 985
+        },
+        "guest_release_ms": null,
+        "loaded_rss_kib": 779956,
+        "idle_rss_kib": 779956
+      },
+      {
+        "first": {
+          "pid": 243,
+          "held_mib": 0,
+          "guest_mib": 985
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 243,
+            "held_mib": 416,
+            "guest_mib": 985,
+            "command_ms": 468.210164,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 243,
+            "held_mib": 656,
+            "guest_mib": 985,
+            "command_ms": 277.475329,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 243,
+            "held_mib": 704,
+            "guest_mib": 985,
+            "command_ms": 53.823192,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2299.870926,
+        "release_ms": null,
+        "last": {
+          "pid": 243,
+          "held_mib": 64,
+          "guest_mib": 985
+        },
+        "guest_release_ms": null,
+        "loaded_rss_kib": 779008,
+        "idle_rss_kib": 779008
+      }
+    ],
+    "firecracker_manual": [
+      {
+        "first": {
+          "pid": 245,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 245,
+            "held_mib": 416,
+            "guest_mib": 994,
+            "command_ms": 470.729324,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 245,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 272.516182,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 245,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 60.532083,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2332.281495,
+        "release_ms": 177.246619,
+        "last": {
+          "pid": 245,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 209.114693,
+        "loaded_rss_kib": 780872,
+        "idle_rss_kib": 260016
+      },
+      {
+        "first": {
+          "pid": 245,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 245,
+            "held_mib": 416,
+            "guest_mib": 994,
+            "command_ms": 468.538331,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 245,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 272.648291,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 245,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 59.932243,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2332.674205,
+        "release_ms": 179.842064,
+        "last": {
+          "pid": 245,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 211.705635,
+        "loaded_rss_kib": 780828,
+        "idle_rss_kib": 259940
+      },
+      {
+        "first": {
+          "pid": 245,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 245,
+            "held_mib": 416,
+            "guest_mib": 994,
+            "command_ms": 484.393258,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 245,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 269.444883,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 245,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 60.296393,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2369.305015,
+        "release_ms": 186.968091,
+        "last": {
+          "pid": 245,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 218.6779,
+        "loaded_rss_kib": 781024,
+        "idle_rss_kib": 260068
+      },
+      {
+        "first": {
+          "pid": 246,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "psi": true,
+        "samples": [
+          {
+            "pid": 246,
+            "held_mib": 416,
+            "guest_mib": 994,
+            "command_ms": 495.433997,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 246,
+            "held_mib": 656,
+            "guest_mib": 994,
+            "command_ms": 273.618576,
+            "capacity_mib": 1024
+          },
+          {
+            "pid": 246,
+            "held_mib": 704,
+            "guest_mib": 994,
+            "command_ms": 61.084665,
+            "capacity_mib": 1024
+          }
+        ],
+        "workload_ms": 2386.923308,
+        "release_ms": 179.047183,
+        "last": {
+          "pid": 246,
+          "held_mib": 64,
+          "guest_mib": 482
+        },
+        "guest_release_ms": 210.966015,
+        "loaded_rss_kib": 781472,
+        "idle_rss_kib": 260612
+      }
+    ],
+    "bloodboxer_small": [
+      {
+        "psi": true,
+        "first": {
+          "pid": 234,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "killed": true
+      },
+      {
+        "psi": true,
+        "first": {
+          "pid": 232,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "killed": true
+      },
+      {
+        "psi": true,
+        "first": {
+          "pid": 233,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "killed": true
+      },
+      {
+        "psi": true,
+        "first": {
+          "pid": 233,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "killed": true
+      }
+    ],
+    "firecracker_small": [
+      {
+        "psi": true,
+        "first": {
+          "pid": 241,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "killed": true
+      },
+      {
+        "psi": true,
+        "first": {
+          "pid": 239,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "killed": true
+      },
+      {
+        "psi": true,
+        "first": {
+          "pid": 241,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "killed": true
+      },
+      {
+        "psi": true,
+        "first": {
+          "pid": 241,
+          "held_mib": 0,
+          "guest_mib": 482
+        },
+        "killed": true
+      }
+    ]
+  }
+}

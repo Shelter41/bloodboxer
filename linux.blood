@@ -249,7 +249,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                     // A live memory query or update wakes the device loop
                     // without draining the vCPUs or synchronizing the disk.
                     if ram.hot != 0 && parked == 0 && !initial {
-                        let msg: [u8; 3] = [0; 3]
+                        let msg: [u8; 13] = [0; 13]
                         let n = Kvm.control_try(mut msg)
                         if n < 0 { return error("memory control", n) }
                         if n > 0 {
@@ -375,6 +375,10 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
         if event.direction == 3 { continue }
         let port = event.port
         let input = event.direction == 2
+        if port == 0x5b0 && !input && ram.hot != 0 {
+            if !scale_sample(mut mem, vm, event.value) { return error("memory resize", -5) }
+            continue
+        }
         if port >= 0x3f8 && port <= 0x3ff && route.hardware is .Compatible {
             let reg = port.to_u64() - 0x3f8
             // Acknowledge a transmitter-empty interrupt on IIR read. A new

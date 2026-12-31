@@ -37,9 +37,12 @@ priv fn append_memory(d: MemDevice, mut out: Vec<u8>) {
     out.push_u32_le(q.count)
     out.push_u16_le(q.cursor)
     out.push(if q.ready { 1 } else { 0 })
-    out.push(0)
+    out.push(if d.scaling.policy.ceiling == 0 { 0 } else { 1 })
     out.push_u64_le(MEM_BLOCK)
     for i in 0..128 { out.push_u64_le(d.bits[i]) }
+    if d.scaling.policy.ceiling != 0 {
+        for i in 0..3 { out.push_u32_le(policy_word(d.scaling.policy, i.to_u8())) }
+    }
 }
 
 priv fn plugged_block(d: MemDevice, i: u64) -> bool {
@@ -64,8 +67,8 @@ priv fn ring_accessible(q: Ring, d: MemDevice) -> bool {
 }
 
 priv fn decode_memory(raw: [u8], ram: Ram) -> Option<MemDevice> {
-    if raw.len != HOT_RECORD || !valid_hotplug(ram.bytes / MIB, ram.hot / MIB) || ram.hot % MEM_SLOT != 0 { return .None }
-    let r = std.bytes.Reader.new(raw)
+    if (raw.len != HOT_RECORD && raw.len != HOT_RECORD + SCALE_BYTES) || !valid_hotplug(ram.bytes / MIB, ram.hot / MIB) || ram.hot % MEM_SLOT != 0 { return .None }
+    let r = std.bytes.Reader.new(raw[0..HOT_RECORD])
     if (r.u64_le() ?? 0) != MEM_BASE || (r.u64_le() ?? 0) != ram.hot { return .None }
     let d = memory_device(ram)
     d.usable = r.u64_le() ?? return .None
@@ -90,7 +93,15 @@ priv fn decode_memory(raw: [u8], ram: Ram) -> Option<MemDevice> {
     q.count = r.u32_le() ?? return .None
     q.cursor = r.u16_le() ?? return .None
     q.ready = r.bool() ?? return .None
-    if (r.u8() ?? 1) != 0 || (r.u64_le() ?? 0) != MEM_BLOCK { return .None }
+    let extended = r.bool() ?? return .None
+    if extended != (raw.len > HOT_RECORD) { return .None }
+    if extended {
+        let p = read_policy(raw[HOT_RECORD..raw.len])
+        if p.ceiling == 0 || !valid_scale(p, ram.bytes / MIB, ram.hot / MIB)
+            || ram.bytes + std.num.max<u64>(d.plugged, d.target) > p.ceiling * MIB { return .None }
+        d.scaling.policy = p
+    }
+    if (r.u64_le() ?? 0) != MEM_BLOCK { return .None }
     if (d.bus.status & 8) != 0 && (!d.bus.modern || !d.inaccessible) { return .None }
     if (d.bus.status & 4) != 0 && ((d.bus.status & 15) != 15 || !q.ready) { return .None }
     let plugged = 0u64

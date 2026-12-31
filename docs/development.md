@@ -176,6 +176,48 @@ slots and validates the saved block ring. The first supervisor
 acknowledgement carries the active MiB and CPU counts, including on paused restore.
 The original 256 MiB layout is unchanged.
 
+### Memory autoscaling
+
+The [Blood policy](../autoscale.blood) is opt-in. The device loop owns
+the live policy, timestamps and target. The API supervisor sends validated
+updates over the existing control socket. Only the device loop raises the
+virtio-mem configuration interrupt. Manual PATCH requests are rejected
+while autoscaling owns the target. GET still reports actual progress.
+
+The Linux x86-64 [reporter](../guest/memory-reporter.c) reads guest procfs
+every 250 ms. It sends one byte with `OUT` on port `0x5b0`. Bits 0–6 hold
+100 minus the integer percentage of `MemAvailable` over `MemTotal`. Bit 7
+signals that the delta in PSI memory `some total` was at least 1% of the
+observation interval. Kernels without PSI still report utilization.
+The reporter needs neither the API socket nor a vsock device.
+
+Reports are untrusted hints. The VMM ignores utilization above 100 and
+samples less than 100 ms apart. A gap over one second restarts the quiet
+window. No guest report means no automatic decision. Pause clears history.
+The decision function has a zero-allocation budget. Growth separately
+reads host `MemAvailable` and visible cgroup v2 ancestors. Require the
+increment plus 128 MiB of host headroom, enough remaining cgroup allowance
+for the increment, and a total within every finite `memory.max`. Missing
+host availability or unified hierarchy information blocks growth. This
+check cannot reserve pages or see hidden ancestors.
+
+The policy uses the current plugged total. Growth aims for the larger of
+1.5 times that total and the size implied by target utilization. Low usage
+must persist for a full delay without pressure before each shrink. The
+requested reduction is limited to one quarter of capacity or 128 MiB,
+whichever is larger, and leaves room for target utilization. Round totals
+up to 128 MiB steps relative to the policy minimum and cap at the maximum.
+The controller waits 500 ms after a decision and avoids stacking requests.
+Pressure or renewed demand can reverse a pending shrink.
+
+For an enabled policy, byte 95 of the virtio-mem record is 1 and a
+12-byte extension follows the bitmap. The three little-endian words
+encode floor and ceiling (two 16-bit MiB values), utilization and growth
+and shrink thresholds (three bytes), then delay in seconds. A disabled
+policy keeps the original record unchanged. Old readers reject extended
+state. Restore validates the extension against RAM geometry and device
+sizes, then waits for fresh telemetry. The RAM layer format is unchanged.
+
 ## Blood and C responsibilities
 
 The [machine profile](../machine.blood) selects the virtual hardware and

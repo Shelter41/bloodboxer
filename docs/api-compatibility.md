@@ -41,7 +41,7 @@ absent devices. A response match on an error path never counts as support.
 | `PUT /entropy` | Missing | No virtio-rng. |
 | `PUT /hotplug/memory` | Partial | [Configure a pool](guide.md#resize-guest-memory-live) before boot. 2 MiB blocks, 128 MiB slots, 16 GiB combined ceiling. |
 | `GET /hotplug/memory` | Supported | Reports block, slot, pool, requested and plugged sizes while running or paused. |
-| `PATCH /hotplug/memory` | Partial | Set the pool target in 2 MiB steps. Lower targets request best-effort unplug down to boot RAM. |
+| `PATCH /hotplug/memory` | Partial | Set the pool target in 2 MiB steps. Lower targets request best-effort unplug down to boot RAM. Disable autoscaling before manual changes. |
 | `PUT /balloon` | Missing | No virtio-balloon. |
 | `GET /balloon` | Missing | No balloon state. |
 | `PATCH /balloon` | Missing | No balloon target changes. |
@@ -71,5 +71,7 @@ absent devices. A response match on an error path never counts as support.
   [measurements and reproduction steps](../benchmarks/intel-live-api/README.md).
 
 The supervisor closes each connection after one request. Request limits and
-some validation errors differ. Bloodboxer-specific asynchronous snapshots,
+some validation errors differ. Bloodboxer-specific
+[GET and PUT /memory-autoscaling](guide.md#optional-memory-autoscaling),
+asynchronous snapshots,
 working set profiles and incremental restore options are outside this inventory.

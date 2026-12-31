@@ -111,6 +111,9 @@ should run independently against the same test fixtures.
    through `/hotplug/memory` passed from 2 to 16 GiB on Intel KVM.
    [Best-effort shrink](benchmarks/intel-memory-resize/README.md) passed
    back to the boot floor, including recovery after memory pressure.
+   [Optional autoscaling](docs/guide.md#optional-memory-autoscaling) uses
+   guest memory and pressure reports. Native and portable profiles retain
+   the policy across snapshots.
    [Full and incremental saves](benchmarks/intel-hotplug-snapshots/README.md)
    preserve the queue, block map, target and plugged RAM. Further growth
    passed on Intel with native and portable-v2 profiles. Cross-vendor

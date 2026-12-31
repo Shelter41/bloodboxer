@@ -193,6 +193,82 @@ blocks and 128 MiB slots. The pool must be a positive multiple of 128 MiB.
 Boot RAM plus the pool cannot exceed 16384 MiB. Without this configuration
 the VM has no hotplug device.
 
+### Optional memory autoscaling
+
+Autoscaling is **off by default**. With the pool above, Bloodboxer can grow
+and shrink memory based on the guest's available RAM and memory stalls.
+The policy runs in the VMM. It needs one small reporter in each Linux guest.
+There is no network connection, host daemon or orchestration dependency.
+
+**Prepare the guest.** Use `memhp_default_state=online_movable psi=1` in
+the guest kernel arguments. The reporter needs procfs and permission to
+use the x86 port through `ioperm` (guest `CAP_SYS_RAWIO`). Use only inside
+a trusted Bloodboxer guest. Never run the reporter on the host.
+
+- For systemd guests, run `./scripts/prepare-memory-overlay.sh` in the
+  checkout. Include the contents of `build/memory-overlay/` at the root
+  of your guest image. The staged [service](../guest/bloodboxer-memory.service)
+  starts at multi-user boot when the kernel command line includes
+  `bloodboxer.memory_reporter=1`. This lets one image serve both use cases.
+- For other init systems, `./scripts/build-memory-reporter.sh` produces
+  a static `build/memory-reporter`. Include that binary in your image and
+  start one copy after mounting procfs. Both build scripts use a native
+  Linux x86-64 C compiler with static libc or the project's Docker builder.
+
+**Enable the policy.** Configure boot RAM and the hotplug pool first.
+Include the [example object](../examples/memory-autoscaling.json) under
+`memory-autoscaling` in the boot configuration, or send it directly with
+PUT before or after boot. This example uses a 2 GiB floor and 16 GiB ceiling.
+
+```sh
+curl --fail-with-body --unix-socket ./api.sock -X PUT http://localhost/memory-autoscaling \
+  -H 'Content-Type: application/json' --data-binary @examples/memory-autoscaling.json
+curl --fail-with-body --unix-socket ./api.sock http://localhost/memory-autoscaling
+curl --fail-with-body --unix-socket ./api.sock http://localhost/hotplug/memory
+```
+
+All six settings in an enabled policy are required. The minimum and maximum
+are totals including boot RAM. They must fit the configured range, align
+to 2 MiB steps from boot RAM and leave room between them. The maximum must
+cover both the current and requested size. The percentages must satisfy
+`0 < shrink_threshold < target_utilization < grow_threshold <= 100`.
+The shrink delay is 1–86,400 seconds.
+
+With the example settings, 85% usage triggers growth. Pressure can trigger
+growth early at 70%. Each increase aims for at least 50% more RAM, bounded
+by the ceiling and host checks. At or below 40% without pressure for
+30 continuous seconds, the policy tries one reduction toward 70% usage.
+Further reductions require another quiet window. Linux decides which
+blocks can be released. The target may take time to reach.
+
+GET returns `policy` and the latest `sample` with `utilization` (percent),
+`pressure` (boolean) and `growth_blocked` (boolean). A null sample means
+the policy is off, the VM is paused or there is no fresh report. Check
+the guest service and kernel arguments if it stays null while enabled.
+Without samples the VMM issues no new automatic targets. The hotplug
+endpoint reports requested and actual additional RAM.
+
+**Return to manual control.** While enabled, the policy owns the target.
+Disable it before sending manual PATCH requests. Disabling stops new
+decisions. An already accepted resize can still finish.
+
+```sh
+curl --fail-with-body --unix-socket ./api.sock -X PUT http://localhost/memory-autoscaling \
+  -H 'Content-Type: application/json' -d '{"enabled":false}'
+```
+
+Full and incremental saves preserve the policy. Pause and restore clear
+telemetry and restart the idle window. Restore paused to inspect or
+disable the policy before resuming on a different host.
+
+**Limits.** Fast allocations can outrun the reporter or hotplug and cause
+an out-of-memory kill. Size the boot floor for bursts. Set the ceiling to
+a capacity the host can support. The VMM checks Linux available memory
+and visible cgroup v2 limits before growth. Concurrent VMs can compete
+for the same capacity. A guest can misreport its usage. Keep independent
+host limits and admission controls. See the [measurements](../benchmarks/intel-autoscale/README.md)
+and [policy details](development.md#memory-autoscaling).
+
 ### Set a total in MiB
 
 After the guest driver starts, use the [Python 3 client](../scripts/resize-memory.py).
