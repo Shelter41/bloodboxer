@@ -30,6 +30,8 @@ if [ "$(uname -sm)" = "Linux x86_64" ]; then
     timeout 10 "$tmp/smp"
     clang -std=c11 -Wall -Wextra -Werror -O2 tests/hotplug.c -pthread -o "$tmp/protect"
     timeout 10 "$tmp/protect"
+    clang -std=c11 -Wall -Wextra -Werror -O2 tests/pool.c -pthread -o "$tmp/pool"
+    timeout 10 "$tmp/pool"
 else
     echo "Linux syscall simulation skipped on $(uname -sm)"
 fi

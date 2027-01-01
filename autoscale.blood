@@ -11,7 +11,7 @@ priv struct ScalePolicy {
 priv struct Scaling {
     policy: ScalePolicy = ScalePolicy {},
     last: u64 = 0, low_since: u64 = 0, changed: u64 = 0,
-    sample: u8 = 0, denied: bool = false,
+    sample: u8 = 0, denied: bool = false, waiting: bool = false,
 }
 
 priv fn valid_scale(p: ScalePolicy, boot: u64, pool: u64) -> bool {
@@ -57,6 +57,11 @@ priv fn scale_goal(mut s: Scaling, now: u64, sample: u8, actual: u64, requested:
     if actual <= p.floor || pressure || used > p.shrink { return actual }
     if s.low_since == 0 { s.low_since = now }
     if now - s.low_since < p.delay * 1000 { return actual }
+    idle_goal(p, actual, sample)
+}
+
+priv fn idle_goal(p: ScalePolicy, actual: u64, sample: u8) -> u64 {
+    let desired = (actual * (sample & 127).to_u64() + p.target - 1) / p.target
     // Return at most a quarter per idle window, with a one-slot minimum step.
     let step = std.num.max<u64>(128, actual / 4)
     std.num.min<u64>(actual, scale_size(p, std.num.max<u64>(actual - step, desired)))
@@ -78,13 +83,13 @@ priv fn fits_limit(limit: u64, current: u64, total: u64, add: u64) -> bool {
 }
 
 // Recheck host and visible cgroup v2 ancestors immediately before growth.
-// This is a local headroom check, not a reservation across concurrent VMs.
-priv fn can_grow(total: u64, add: u64) -> bool needs { Kvm } {
+// Pool admission adds a serialized commitment check to this local guard.
+priv fn growth_headroom(total: u64, add: u64, reserve: u64) -> bool needs { Kvm } {
     let buf: [u8; 8192] = [0; 8192]
     let n = Kvm.cpu_file("/proc/meminfo", mut buf)
     if n <= 0 { return false }
     let available = host_available(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false) ?? return false
-    if available < add + 128 { return false }
+    if available < add + reserve { return false }
     n = Kvm.cpu_file("/proc/self/cgroup", mut buf)
     if n <= 0 { return false }
     let path = unified_path(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false) ?? return false
@@ -118,14 +123,26 @@ priv fn scale_sample(mut d: MemDevice, vm: i32, sample: u8) -> bool needs { Kvm 
     let requested = boot + d.target / MIB
     let now = Kvm.scale_ms().to_u64()
     let goal = scale_goal(mut d.scaling, now, sample, actual, requested)
-    if goal == requested { return true }
+    if d.pool.fd >= 0 && goal == requested && d.scaling.last == now
+        && d.scaling.low_since != 0 && now >= d.scaling.low_since + 1000 && pool_pressure(d.pool) {
+        goal = idle_goal(d.scaling.policy, actual, d.scaling.sample)
+    }
+    if goal == requested {
+        if d.scaling.waiting && !d.scaling.denied { return signal_demand(mut d, false) }
+        return true
+    }
     d.scaling.low_since = 0
     d.scaling.changed = now
-    if goal > actual && !can_grow(goal, goal - actual) {
+    if d.pool.fd < 0 && goal > actual && !growth_headroom(goal, goal - actual, 128) {
         d.scaling.denied = true
         return true
     }
-    set_mem_target(mut d, vm, (goal - boot) * MIB) == 0
+    let rc = set_mem_target(mut d, vm, (goal - boot) * MIB)
+    if rc == -28 || rc == -11 || rc == -12 {
+        d.scaling.denied = true
+        return signal_demand(mut d, true)
+    }
+    rc == 0 && signal_demand(mut d, false)
 }
 
 // Three non-negative words for the existing control socket and snapshot
@@ -159,6 +176,9 @@ priv fn scale_control(mut d: MemDevice, msg: [u8]) -> i32 needs { Kvm } {
     let boot = d.bus.ram_bytes / MIB
     if !valid_scale(p, boot, d.total / MIB) { return -22 }
     if p.ceiling != 0 && boot + std.num.max<u64>(d.plugged, d.target) / MIB > p.ceiling { return -16 }
+    let rc = resize_charge(mut d, d.target, p.floor)
+    if rc < 0 { return rc }
+    if !signal_demand(mut d, false) { return -5 }
     d.scaling = Scaling { policy: p }
     0
 }

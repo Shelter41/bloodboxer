@@ -173,9 +173,9 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     // The reference reports 128 MiB before configuration. Preserve our
     // historical 256 MiB launch default when machine-config is omitted.
     let mib = if vm.memory == 128 { DEFAULT_RAM / MIB } else { vm.memory }
-    // Install preloaded metadata over the private channel before any
-    // guest instruction. Never put secrets in argv or the environment.
-    let hold = paused || (vm.metadata != "" && (vm.mmds || (args[0] == "restore" && vm.tap != "")))
+    // Install preloaded metadata and admit any higher guaranteed floor
+    // over the private channel before running the first guest instruction.
+    let hold = paused || vm.policy.floor > mib || (vm.metadata != "" && (vm.mmds || (args[0] == "restore" && vm.tap != "")))
     let rc = Supervisor.launch(packed, vm.tap, if hold { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, if realtime { 1 } else { 0 }, vm.hot.to_u32(), profile, vm.iface, if vm.mmds { 1 } else { 0 }, vm.mac, if vm.reporting { 1 } else { 0 })
     if rc < 0 { return bad("VMM launch failed ($rc)") }
     let status: i32 = 0

@@ -223,6 +223,33 @@ feature state and three rings. Restore validates active rings against
 accessible RAM. Process counters start again at zero. Snapshots without
 the device keep their previous format.
 
+### Host memory pool
+
+[Blood owns admission](../memory_pool.blood). The linear owner of the
+configuration descriptor outlives guest RAM. With the pool disabled no
+lock or host scan is needed for admission. Each active VM owns one of
+256 distinct 65,536-byte ranges beyond or overlapping the configuration
+file. Lock length encodes MiB. No configuration bytes are written.
+
+An exclusive flock serializes scanning and extending leases. During
+the scan, `F_OFD_GETLK` with a write probe finds read locks owned by
+other open descriptions. The caller adds its own charge separately.
+A running VM uses a nonblocking flock to avoid stalling the device loop.
+A shrink only unlocks the returned tail and can safely race a scan. The
+worst result is a temporary overestimate. Linux drops leases on last
+close, so a failed start or crash needs no PID table or recovery sweep.
+
+The VMM reserves pending growth before notifying virtio-mem. Only a
+successful unplug releases the corresponding plugged charge. On restore
+the target, plugged size and policy minimum are checked before RAM replay.
+The pool path, descriptor and leases stay out of snapshot files.
+
+Blocked autoscalers take shared locks on one additional byte, visible
+to peers even if one of several waiters exits. A new accepted goal,
+cleared demand, policy update, pause or exit clears the hint. A stalled
+reporter can leave its hint set until then. Idle peers still need fresh
+local samples before acting. See [the operating limits](guide.md#share-a-host-memory-budget).
+
 ### Memory autoscaling
 
 The [Blood policy](../autoscale.blood) is opt-in. The device loop owns
@@ -243,14 +270,14 @@ samples less than 100 ms apart. A gap over one second restarts the quiet
 window. No guest report means no automatic decision. Pause clears history.
 The decision function has a zero-allocation budget. Growth separately
 reads host `MemAvailable` and visible cgroup v2 ancestors. Require the
-increment plus 128 MiB of host headroom, enough remaining cgroup allowance
+increment plus 128 MiB of host headroom (or the configured pool reserve), enough remaining cgroup allowance
 for the increment, and a total within every finite `memory.max`. Missing
 host availability or unified hierarchy information blocks growth. This
 check cannot reserve pages or see hidden ancestors.
 
 The policy uses the current plugged total. Growth aims for the larger of
 1.5 times that total and the size implied by target utilization. Low usage
-must persist for a full delay without pressure before each shrink. The
+must normally persist for a full delay without guest pressure before each shrink. The
 requested reduction is limited to one quarter of capacity or 128 MiB,
 whichever is larger, and leaves room for target utilization. Round totals
 up to 128 MiB steps relative to the policy minimum and cap at the maximum.

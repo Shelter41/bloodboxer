@@ -1,0 +1,160 @@
+namespace bloodboxer
+
+// An immutable local configuration file doubles as the coordination inode.
+// Each process holds a read lock whose length is its charge in MiB. Slots
+// never overlap. Linux drops the lease on last close, even after SIGKILL.
+priv const POOL_STRIDE: u64 = 65536
+priv const POOL_SLOTS: u64 = 256
+
+@derive(Copy)
+priv struct MemoryPool {
+    fd: i32 = -1, budget: u32 = 0, overhead: u32 = 0, reserve: u64 = 0,
+    slot: u32 = 256, held: u32 = 0,
+}
+
+@derive(Copy)
+priv struct PoolUsage {
+    used: u64 = 0, members: u64 = 0, empty: u64 = POOL_SLOTS,
+}
+
+priv fn pool_config(raw: [u8]) -> Option<MemoryPool> {
+    let doc = std.json.decode_value_bytes(raw, 4) ?? return .None
+    if !fields(doc, ["budget_mib", "overhead_mib", "host_reserve_mib"]) { return .None }
+    let budget = positive_decimal(std.json.encode(doc.get("budget_mib") ?? return .None)) ?? return .None
+    let overhead = positive_decimal(std.json.encode(doc.get("overhead_mib") ?? return .None)) ?? return .None
+    let reserve = positive_decimal(std.json.encode(doc.get("host_reserve_mib") ?? return .None)) ?? return .None
+    if overhead > 16384 || budget < overhead + 256 || budget > POOL_STRIDE * POOL_SLOTS
+        || reserve < 128 || reserve > POOL_STRIDE * POOL_SLOTS { return .None }
+    .Some(MemoryPool { budget: budget.to_u32(), overhead: overhead.to_u32(), reserve })
+}
+
+priv fn open_pool(path: str, mut pool: MemoryPool) -> FileHandle needs { Kvm } fails { AcquireError } {
+    if path == "" { return FileHandle { fd: -1 } }
+    if !std.text.starts_with(path, "/") { fail AcquireError { rc: -22 } }
+    let size = 0u64
+    let fd = Kvm.image_open(path, mut size)
+    if fd < 0 { fail AcquireError { rc: fd } }
+    let raw: [u8; 4096] = [0; 4096]
+    if size > 4096 || Kvm.image_read(fd, 0, mut raw[0..size]) < 0 {
+        Kvm.close(fd)
+        fail AcquireError { rc: -22 }
+    }
+    let .Some(config) = pool_config(raw[0..size]) else {
+        Kvm.close(fd)
+        fail AcquireError { rc: -22 }
+    }
+    pool = config
+    pool.fd = fd
+    FileHandle { fd }
+}
+
+// The caller holds flock across observation and growth. GETLK ignores
+// locks from the same open file description, so count our own explicitly.
+priv fn pool_usage(pool: MemoryPool) -> Option<PoolUsage> needs { Kvm } {
+    let usage = PoolUsage {}
+    for i in 0..POOL_SLOTS {
+        let n = if i == pool.slot.to_u64() { pool.held.to_i32() }
+            else { Kvm.lease_size(pool.fd, i * POOL_STRIDE, POOL_STRIDE) }
+        if n < 0 { return .None }
+        if n == 0 {
+            if usage.empty == POOL_SLOTS { usage.empty = i }
+        } else {
+            usage.used += n.to_u64()
+            usage.members += 1
+        }
+    }
+    if usage.used > pool.budget.to_u64() { return .None }
+    .Some(usage)
+}
+
+priv fn commitment(boot: u64, plugged: u64, target: u64, floor: u64) -> u64 {
+    std.num.max<u64>(floor, boot + std.num.max<u64>(plugged, target))
+}
+
+priv fn pool_fits(pool: MemoryPool, usage: PoolUsage, charge: u64) -> bool {
+    (pool.slot.to_u64() < POOL_SLOTS || usage.empty < POOL_SLOTS) && usage.used >= pool.held.to_u64()
+        && charge <= pool.budget.to_u64() && usage.used - pool.held.to_u64() <= pool.budget.to_u64() - charge
+}
+
+priv fn reserve_memory(mut pool: MemoryPool, total: u64) -> i32 needs { Kvm } {
+    if pool.fd < 0 { return 0 }
+    let charge = total + pool.overhead.to_u64()
+    if charge == pool.held.to_u64() { return 0 }
+    if charge < pool.held.to_u64() {
+        // Shrinking concurrently with a scan can only overestimate usage.
+        let rc = Kvm.lease(pool.fd, pool.slot.to_u64() * POOL_STRIDE + charge, pool.held.to_u64() - charge, 0)
+        if rc == 0 { pool.held = charge.to_u32() }
+        return rc
+    }
+    // Never block a running vCPU on another monitor. Automatic growth
+    // retries on a later guest report. Cold launches can serialize.
+    let rc = Kvm.pool_lock(pool.fd, if pool.held.to_u64() == 0 { 1 } else { 2 })
+    if rc < 0 { return rc }
+    defer { let _ = Kvm.pool_lock(pool.fd, 0) }
+    let usage = pool_usage(pool) ?? return -5
+    if !pool_fits(pool, usage, charge) { return -28 }
+    if !growth_headroom(charge, charge - pool.held.to_u64(), pool.reserve) { return -12 }
+    let slot = if pool.held.to_u64() == 0 { usage.empty } else { pool.slot.to_u64() }
+    rc = Kvm.lease(pool.fd, slot * POOL_STRIDE, charge, 1)
+    if rc == 0 {
+        pool.slot = slot.to_u32()
+        pool.held = charge.to_u32()
+    }
+    rc
+}
+
+priv fn resize_charge(mut d: MemDevice, target: u64, floor: u64) -> i32 needs { Kvm } {
+    let total = commitment(d.bus.ram_bytes / MIB, d.plugged / MIB, target / MIB, floor)
+    reserve_memory(mut d.pool, total)
+}
+
+// A single shared byte outside the lease slots signals outstanding
+// automatic demand. A partial return may still leave the requester short.
+// Only fresh low-use reports can accelerate shrink in a peer.
+priv const WAIT_BYTE: u64 = POOL_SLOTS * POOL_STRIDE
+
+priv fn signal_demand(mut d: MemDevice, waiting: bool) -> bool needs { Kvm } {
+    if d.pool.fd < 0 || d.scaling.waiting == waiting { return true }
+    if Kvm.lease(d.pool.fd, WAIT_BYTE, 1, if waiting { 1 } else { 0 }) < 0 { return false }
+    d.scaling.waiting = waiting
+    true
+}
+
+priv fn pool_pressure(pool: MemoryPool) -> bool needs { Kvm } {
+    Kvm.lease_size(pool.fd, WAIT_BYTE, 2) == 1 || !growth_headroom(pool.held.to_u64(), 128, pool.reserve)
+}
+
+priv fn pool_status(path: str) -> u8 needs { Kvm, std.sys.Stdio } {
+    let pool = MemoryPool {}
+    let owner = open_pool(path, mut pool) catch { e => return error("open memory pool", e.rc) }
+    defer close_handle(move owner)
+    if pool.fd < 0 || Kvm.pool_lock(pool.fd, 1) < 0 { return error("lock memory pool", -5) }
+    let usage = pool_usage(pool) ?? return error("inspect memory pool", -5)
+    let demand = Kvm.lease_size(pool.fd, WAIT_BYTE, 2)
+    if demand < 0 { return error("inspect pool demand", demand) }
+    let waiting = demand == 1
+    let free = pool.budget.to_u64() - usage.used
+    std.sys.Stdio.write_out("{\"budget_mib\":${pool.budget},\"charged_mib\":${usage.used},\"free_mib\":$free,\"growth_waiting\":$waiting,\"members\":${usage.members},\"overhead_mib\":${pool.overhead},\"host_reserve_mib\":${pool.reserve}}\n") ?? return 1
+    0
+}
+
+test "pool charges pending growth, retained blocks, guarantees and overhead exactly once" {
+    assert commitment(512, 0, 256, 512) == 768
+    assert commitment(512, 256, 0, 512) == 768
+    assert commitment(512, 0, 0, 640) == 640
+    let pool = MemoryPool { budget: 1536, held: 640, slot: 1 }
+    let usage = PoolUsage { used: 1280 }
+    assert pool_fits(pool, usage, 896) && !pool_fits(pool, usage, 897)
+    pool.held = 0
+    pool.slot = POOL_SLOTS.to_u32()
+    assert !pool_fits(pool, usage, 256)
+    usage.empty = 3
+    assert pool_fits(pool, usage, 256) && !pool_fits(pool, usage, 257)
+}
+
+test "pool configuration requires explicit limits and refuses invalid or unknown fields" {
+    assert pool_config("{\"budget_mib\":1024,\"overhead_mib\":128,\"host_reserve_mib\":256}") is .Some(_)
+    assert pool_config("{\"budget_mib\":1024,\"overhead_mib\":128}") is .None
+    assert pool_config("{\"budget_mib\":256,\"overhead_mib\":128,\"host_reserve_mib\":128}") is .None
+    assert pool_config("{\"budget_mib\":1024,\"overhead_mib\":128,\"host_reserve_mib\":128,\"x\":1}") is .None
+}

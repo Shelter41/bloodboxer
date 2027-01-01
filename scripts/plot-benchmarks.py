@@ -281,11 +281,45 @@ def reclamation():
     fig.savefig(ASSETS / "intel-reclaim.png", dpi=180)
 
 
+def memory_pool():
+    runs = [load(f"pool/{case}")["trials"] for case in ("paired", "combined")]
+    modes = ["pool", "local", "firecracker"]
+    labels = ["Bloodboxer pool", "Bloodboxer local", "Firecracker fixed"]
+    fig = Figure(figsize=(10, 4.7), facecolor=BG)
+    fig.text(.035, .89, "Four guests sharing one host", fontsize=19, weight="bold", color=TEXT)
+    fig.text(.035, .81, "Intel i7-7700   /   1 vCPU each   /   416 MiB per workload, then 64 MiB   /   Median of 3 runs",
+             fontsize=11, color=MUTED)
+
+    def totals(rows, measure):
+        return [statistics.median(measure(r) for r in rows if r["mode"] == mode) for mode in modes]
+
+    sizes = totals(runs[0], lambda r: sum(r["loaded"]["guest_mib"]))
+    idle = [totals(rows, lambda r: r["idle"]["pss_kib"] / 1024) for rows in runs]
+    left = fig.add_axes([.21, .19, .32, .44], facecolor=BG)
+    right = fig.add_axes([.59, .19, .35, .44], facecolor=BG)
+    for ax, title, maximum in [(left, "Guest capacity at load", 5200), (right, "Host PSS after 3 s idle", 2450)]:
+        ax.set_ylim(2.5, -.5)
+        ax.set_xlim(0, maximum)
+        ax.set_axis_off()
+        ax.set_title(title + " (MiB)", color=TEXT, fontsize=12, weight="bold", pad=18)
+    for i, label in enumerate(labels):
+        left.annotate(label, (0, i), (-8, 0), textcoords="offset points", ha="right", va="center", color=TEXT)
+        for ax, y, value, color in [(left, i, sizes[i], GRAY),
+                                    (right, i - .18, idle[0][i], RED), (right, i + .18, idle[1][i], BLUE)]:
+            ax.barh(y, value, color=color, height=.42 if ax is left else .27)
+            ax.annotate(f"{value:,.0f}", (value, y), (5, 0), textcoords="offset points", va="center", color=TEXT)
+    fig.text(.035, .071, "■   Guest RAM", color=GRAY, weight="bold", fontsize=11)
+    fig.text(.31, .071, "■   Free-page reporting off", color=RED, weight="bold", fontsize=11)
+    fig.text(.67, .071, "■   Free-page reporting on", color=BLUE, weight="bold", fontsize=11)
+    fig.savefig(ASSETS / "intel-pool.png", dpi=180)
+
+
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     clones("clones", "clones/paired", "Network restore to first command reply", "1 vCPU, 256 MiB per guest")
     clones("cow", "cow/reflink", "Ubuntu disk clone to first synced command reply",
            "RAM-backed XFS   /   Reflinks for both VMMs")
+    memory_pool()
     reclamation()
     highlights()
     dirty()

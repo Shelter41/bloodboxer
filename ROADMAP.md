@@ -117,6 +117,10 @@ should run independently against the same test fixtures.
    [Optional autoscaling](docs/guide.md#optional-memory-autoscaling) uses
    guest memory and pressure reports. Native and portable profiles retain
    the policy across snapshots.
+   [Host memory pools](docs/guide.md#share-a-host-memory-budget) coordinate
+   launch, restore, manual growth and autoscaling on one host. The
+   [contention test](benchmarks/intel-pool/README.md) checks handoff
+   between competing VMs and cleanup after a crash.
    [Full and incremental saves](benchmarks/intel-hotplug-snapshots/README.md)
    preserve the queue, block map, target and plugged RAM. Further growth
    passed on Intel with native and portable-v2 profiles. Cross-vendor

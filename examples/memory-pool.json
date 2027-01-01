@@ -1,0 +1,5 @@
+{
+  "budget_mib": 3072,
+  "overhead_mib": 128,
+  "host_reserve_mib": 512
+}

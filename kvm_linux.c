@@ -272,6 +272,26 @@ int bb_disk_open(int cpu, const uint8_t *path, size_t len) {
     return fd;
 }
 
+// flock serializes admission. OFD record locks survive independent closes
+// within the process and disappear when the owning description is closed.
+int bb_pool_lock(int fd, int mode) {
+    return result(flock(fd, mode == 0 ? LOCK_UN : LOCK_EX | (mode == 2 ? LOCK_NB : 0)));
+}
+int bb_lease(int fd, uint64_t start, uint64_t length, int take) {
+    struct flock lock = {.l_type = take ? F_RDLCK : F_UNLCK, .l_whence = SEEK_SET,
+                         .l_start = start, .l_len = length};
+    return result(fcntl(fd, F_OFD_SETLK, &lock));
+}
+int bb_lease_size(int fd, uint64_t start, uint64_t length) {
+    struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET,
+                         .l_start = start, .l_len = length};
+    if (fcntl(fd, F_OFD_GETLK, &lock)) return -errno;
+    if (lock.l_type == F_UNLCK) return 0;
+    if (lock.l_type != F_RDLCK || lock.l_pid != -1 || lock.l_start != (off_t)start ||
+        lock.l_len <= 0 || lock.l_len >= (off_t)length || lock.l_len > INT_MAX) return -EINVAL;
+    return (int)lock.l_len;
+}
+
 int bb_shared_lock(int fd) { return result(flock(fd, LOCK_SH | LOCK_NB)); }
 
 int bb_clone_dir(const uint8_t *path, size_t len) {

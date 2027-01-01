@@ -44,7 +44,7 @@ priv fn matching_layout(image: [u8], header: [u8], bytes: u64, count: u64, hot: 
     true
 }
 
-priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut address: u64) -> i32 needs { Kvm, HostIo } {
+priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut address: u64, mut pool: MemoryPool) -> i32 needs { Kvm, HostIo } {
     let size: u64 = 0
     let meta = own_file(Kvm.image_open(args[1], mut size)) catch { e => return e.rc }
     defer close_handle(move meta)
@@ -64,6 +64,13 @@ priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut addr
     let device = if hot != 0 {
         decode_memory(image[size - extra..size - tail], ram) ?? return -22
     } else { memory_device(ram) }
+    // A snapshot carries guest state only. Admit the larger of its live
+    // and pending sizes on this host before mapping or replaying RAM.
+    if pool.fd >= 0 {
+        let needed = commitment(ram.bytes / MIB, device.plugged / MIB, device.target / MIB, device.scaling.policy.floor)
+        let admitted = reserve_memory(mut pool, needed)
+        if admitted < 0 { return admitted }
+    }
     let backing = own_file(Kvm.image_open(args[2], mut size)) catch { e => return e.rc }
     defer close_handle(move backing)
     if size != bytes + SNAP_PAGE { return -22 }
@@ -275,6 +282,7 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
         let rc = pause_time(vm, cpus, mut stamp)
         if rc < 0 { return rc }
     }
+    if !signal_demand(mut mem, false) { return -5 }
     mem.scaling = Scaling { policy: mem.scaling.policy }
     let ack = if initial { ack_machine(ram, cpus.total, nic) } else { Kvm.ack(0) }
     if ack < 0 { return -32 }

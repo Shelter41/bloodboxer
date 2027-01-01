@@ -11,7 +11,7 @@ priv const HIGH_BASE: u64 = 4 * 1024 * MIB
 
 // Borrowed from the linear Mapping. No extra allocation for unused capacity.
 @derive(Copy)
-priv struct Ram { base: u64, bytes: u64, tracking: bool, anonymous: bool, hot: u64 = 0, reporting: bool = false }
+priv struct Ram { base: u64, bytes: u64, tracking: bool, anonymous: bool, hot: u64 = 0, reporting: bool = false, pool: MemoryPool = MemoryPool {} }
 
 priv fn valid_memory(bytes: u64) -> bool {
     bytes >= DEFAULT_RAM && bytes <= MAX_RAM && bytes % MIB == 0

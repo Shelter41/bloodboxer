@@ -174,7 +174,7 @@ before boot. Bloodboxer leaves the guest's choice unchanged.
   allocations can leave some added memory plugged indefinitely.
 
 Leave enough physical memory on the host for the intended working set.
-The API does not enforce host admission or cgroup limits.
+Manual growth checks host capacity only when a [host memory pool](#share-a-host-memory-budget) is configured.
 
 For a 2 GiB boot and a 16 GiB ceiling, include these fields alongside
 `boot-source` in the boot configuration.
@@ -303,10 +303,68 @@ disable the policy before resuming on a different host.
 **Limits.** Fast allocations can outrun the reporter or hotplug and cause
 an out-of-memory kill. Size the boot floor for bursts. Set the ceiling to
 a capacity the host can support. The VMM checks Linux available memory
-and visible cgroup v2 limits before growth. Concurrent VMs can compete
-for the same capacity. A guest can misreport its usage. Keep independent
+and visible cgroup v2 limits before growth. Without a shared host budget,
+concurrent VMs can compete for the same capacity. A guest can misreport its usage. Keep independent
 host limits and admission controls. See the [measurements](../benchmarks/intel-autoscale/README.md)
 and [policy details](development.md#memory-autoscaling).
+
+### Share a host memory budget
+
+By default each VM makes its own resize decisions. For several VMs on
+one Linux host, use one local [pool configuration](../examples/memory-pool.json)
+to bound their combined commitments. This works with direct Linux launches
+and the API supervisor. No daemon or cluster is required.
+
+```sh
+export BLOODBOXER_MEMORY_POOL="$PWD/examples/memory-pool.json"
+./build/bloodboxer memory-pool "$BLOODBOXER_MEMORY_POOL"
+./build/bloodboxer --api-sock ./vm1.sock
+```
+
+Start each participating VM with the same environment and a distinct
+socket. The API client cannot choose a different pool. The example uses
+a 3,072 MiB budget, 128 MiB of overhead per VM and a 512 MiB host reserve.
+For the [four-VM test](../benchmarks/intel-pool/README.md), each VM boots
+with 512 MiB and has a 512 MiB hotplug region. Four boot commitments
+consume 2,560 MiB, leaving room for two 256 MiB bursts. For automatic
+handoff, enable the [guest reporter and autoscaler](#optional-memory-autoscaling)
+with a 512 MiB minimum and 1,024 MiB maximum. Free-page reporting is optional.
+
+- **Budget.** Choose `budget_mib` to fit the host and any shared cgroup
+  after leaving room for the OS, other workloads and snapshot writers.
+  Each VM costs `overhead_mib` plus the largest of the configured minimum,
+  current total and requested total. Totals include boot RAM. The minimum
+  reserves capacity in the pool. Actual growth still depends on host
+  headroom, the guest and its driver.
+- **Headroom.** Before admission or growth the VMM also checks Linux
+  available memory for the increase plus `host_reserve_mib` (at least
+  128 MiB) and checks visible cgroup v2 limits. This is a point-in-time
+  guard. The pool neither pins physical RAM nor limits external processes.
+- **Pressure.** An automatic request that cannot fit retries on later
+  reports. Waiting demand or low headroom lets idle peers shrink after
+  one second of continuous low usage per step. The usual minimum and
+  guest-pressure checks still apply. Manual requests fail if busy or
+  over budget. Retry after inspecting the pool. Requests have no FIFO
+  guarantee. Missing telemetry can delay handoff.
+- **Lifecycle.** Paused VMs retain capacity. A requested reduction only
+  releases budget as the guest actually returns blocks. Free-page reports
+  can reduce physical usage without changing the charge. Restore joins the
+  destination process's pool and checks the saved sizes again. Exiting
+  processes release their leases automatically.
+
+Run `./build/bloodboxer memory-pool "$BLOODBOXER_MEMORY_POOL"` from
+another terminal to read `members`, `charged_mib`, `free_mib` and
+`growth_waiting` alongside the limits. Use `GET /memory-autoscaling` on
+a VM to see its own `growth_blocked` flag. The shared budget covers only
+participating VMs. It leaves external scheduler reservations unchanged.
+
+**Use a stable file.** All participants must see the same local Linux
+inode with flock and OFD locking support. Use an absolute path on a
+trusted local filesystem such as tmpfs. Keep it unchanged until every
+member exits. Replacing the file creates a separate lock domain. Copies,
+network filesystems and independently mounted configuration files are
+unsuitable. Each pool supports up to 256 VMs. Use independent OS resource
+limits for untrusted workloads.
 
 ### Set a total in MiB
 

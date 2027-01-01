@@ -1,6 +1,6 @@
 namespace bloodboxer
 
-priv const HELP: str = "Usage: bloodboxer probe | probe-portable | hello | linux[-stdio] VMLINUX INITRAMFS CMDLINE | linux-vsock VMLINUX INITRAMFS CMDLINE UDS_BASE | linux-block[-stdio] VMLINUX ROOTFS CMDLINE [UDS_BASE] | clone-disk SOURCE DEST | restore STATE MEMORY [ROOTFS [DIFF...]] | --api-sock PATH [--config-file FILE] [--id ID] | --help\n"
+priv const HELP: str = "Usage: bloodboxer probe | probe-portable | memory-pool PATH | hello | linux[-stdio] VMLINUX INITRAMFS CMDLINE | linux-vsock VMLINUX INITRAMFS CMDLINE UDS_BASE | linux-block[-stdio] VMLINUX ROOTFS CMDLINE [UDS_BASE] | clone-disk SOURCE DEST | restore STATE MEMORY [ROOTFS [DIFF...]] | --api-sock PATH [--config-file FILE] [--id ID] | --help\n"
 priv const GREETING: str = "Hello from Bloodboxer!\n"
 priv const DEBUG_PORT: u8 = 0xe9
 priv const ENTRY: u64 = 0x1000
@@ -40,7 +40,7 @@ extern service Kvm {
     fn block_wakes() -> i32 = "bb_block_wakes"
     fn overlay(fd: i32, base: u64, bytes: u64, at: u64, length: u64, offset: u64) -> i32 = "bb_overlay"
     fn map_file(fd: i32, size: u64, offset: u64, mut address: u64) -> i32 = "bb_map_file"
-    fn control_open(kvm: i32, vm: i32, cpu: i32, restore: i32) -> i32 = "bb_control_open"
+    fn control_open(kvm: i32, vm: i32, cpu: i32) -> i32 = "bb_control_open"
     fn control_mode() -> i32 = "bb_control_mode"
     fn discard(address: u64, size: u64) -> i32 = "bb_discard"
     fn protect(address: u64, size: u64, enable: i32) -> i32 = "bb_protect"
@@ -84,6 +84,9 @@ extern service Kvm {
     fn disk_open(cpu: i32, path: [u8]) -> i32 = "bb_disk_open"
     fn disk_matches(fd: i32, path: [u8]) -> i32 = "bb_disk_matches"
     fn huge_hint(address: u64, size: u64) = "bb_huge_hint"
+    fn pool_lock(fd: i32, mode: i32) -> i32 = "bb_pool_lock"
+    fn lease(fd: i32, start: u64, length: u64, take: i32) -> i32 = "bb_lease"
+    fn lease_size(fd: i32, start: u64, length: u64) -> i32 = "bb_lease_size"
     fn shared_lock(fd: i32) -> i32 = "bb_shared_lock"
     fn clone_dir(path: [u8]) -> i32 = "bb_clone_dir"
     fn clone_tmp(dir: i32) -> i32 = "bb_clone_tmp"
@@ -206,7 +209,15 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
         }
         mib * MIB
     }
-    let memory = map_guest(capacity + hot, linux_guest && thp == "1", args, mut image) catch {
+    let pool = MemoryPool {}
+    let pool_path = if linux_guest { std.os.env("BLOODBOXER_MEMORY_POOL") ?? "" } else { "" }
+    let pool_owner = open_pool(pool_path, mut pool) catch { e => return error("open memory pool", e.rc) }
+    defer close_handle(move pool_owner)
+    if !restore && pool.fd >= 0 {
+        let admitted = reserve_memory(mut pool, capacity / MIB)
+        if admitted < 0 { return error("memory pool admission", admitted) }
+    }
+    let memory = map_guest(capacity + hot, linux_guest && thp == "1", args, mut image, mut pool) catch {
         e => return error("map guest RAM", e.rc),
     }
     defer release_mapping(move memory)
@@ -221,7 +232,7 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     let setting = std.os.env("BLOODBOXER_FREE_PAGE_REPORTING") ?? "0"
     if setting != "0" && (setting != "1" || !linux_guest || restore) { return error("invalid free-page reporting setting", -22) }
     let reporting = if restore { report_size(image) != 0 } else { setting == "1" }
-    let ram = Ram { base: memory.address, bytes: memory.size - hot, tracking, anonymous: !restore, hot, reporting }
+    let ram = Ram { base: memory.address, bytes: memory.size - hot, tracking, anonymous: !restore, hot, reporting, pool }
     let profile = if restore { std.os.env("BLOODBOXER_PREFETCH") ?? "" } else { "" }
     if profile != "" {
         if hot != 0 || tap != "" { return error("prefetch unavailable", -95) }
@@ -339,7 +350,7 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     let restore = args[0] == "restore"
     let rc: i32 = 0
     let block = args[0] == "linux-block" || args[0] == "linux-block-stdio" || (restore && args.len() >= 4 && args[3] != "")
-    rc = Kvm.control_open(fd, vm, cpu, if restore { 1 } else { 0 })
+    rc = Kvm.control_open(fd, vm, cpu)
     if rc < 0 { return error("prepare control or restore", rc) }
     if cpus.freeze && Kvm.control_mode() != 0 {
         // Check before launch. A partially shifted machine must never run.
@@ -468,6 +479,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     if args.len() > 0 && args[0] == "--version" && args.len() == 1 {
         std.sys.Stdio.write_out("Bloodboxer 0.0.0-dev (Firecracker API target $API_TARGET)\n") ?? return 1
         return 0
+    }
+    if args.len() == 2 && args[0] == "memory-pool" && std.os.linux() {
+        provide { Kvm } { return pool_status(args[1]) }
     }
     if args.len() == 3 && args[0] == "clone-disk" && std.os.linux() {
         provide { Kvm, HostIo } {

@@ -224,6 +224,9 @@ priv fn live_hotplug(mut vm: ApiState, mib: u64) -> Reply needs { Supervisor } {
     let msg: [u8; 3] = ['M', 0, 0]
     std.bytes.store_u16_le_slice(mut msg, 1, mib.to_u16())
     let status = control_request(mut vm, msg)
+    if status == -28 { return bad("Memory pool exhausted") }
+    if status == -11 { return bad("Memory pool busy, retry resize") }
+    if status == -12 { return bad("Insufficient host or cgroup headroom") }
     if status < 0 { return bad("Memory hotplug request failed ($status)") }
     if mib != 65535 { return done() }
     let plugged = status & 65535

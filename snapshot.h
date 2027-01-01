@@ -253,10 +253,9 @@ int bb_remove_file(const uint8_t *path, size_t len) {
 int bb_close_file(int fd) { return result(close(fd)); }
 
 static int control = -1;
-static int restoring;
 int bb_control_mode(void) {
     if (control < 0) return 0;
-    return (restoring || (getenv("BLOODBOXER_MMDS") && *getenv("BLOODBOXER_MMDS"))) && getenv("BLOODBOXER_PAUSED") ? 2 : 1;
+    return getenv("BLOODBOXER_PAUSED") ? 2 : 1;
 }
 
 int bb_ack(int rc) {
@@ -275,8 +274,7 @@ int bb_control_recv(uint8_t *msg, size_t len) {
     return n <= 0 || (size_t)n > len ? -EPIPE : (int)n;
 }
 
-int bb_control_open(int kvm, int vm, int cpu, int restore) {
-    restoring = restore;
+int bb_control_open(int kvm, int vm, int cpu) {
     host_kvm = kvm;
     host_vm = vm;
     const char *raw = getenv("BLOODBOXER_CONTROL_FD");
