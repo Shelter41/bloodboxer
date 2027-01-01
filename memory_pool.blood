@@ -113,10 +113,23 @@ priv fn resize_charge(mut d: MemDevice, target: u64, floor: u64) -> i32 needs { 
 // Only fresh low-use reports can accelerate shrink in a peer.
 priv const WAIT_BYTE: u64 = POOL_SLOTS * POOL_STRIDE
 
-priv fn signal_demand(mut d: MemDevice, waiting: bool) -> bool needs { Kvm } {
-    if d.pool.fd < 0 || d.scaling.waiting == waiting { return true }
-    if kvm_lease(d.pool.fd, WAIT_BYTE, 1, if waiting { 1 } else { 0 }) < 0 { return false }
-    d.scaling.waiting = waiting
+// Retain the shared flag for older peers. The status command reads
+// disjoint ranges to count requests without slowing down admission.
+// A separate gap keeps adjacent OFD locks from coalescing.
+priv fn demand_offset(slot: u64) -> u64 {
+    WAIT_BYTE + (slot + 1) * POOL_STRIDE
+}
+
+priv fn signal_demand(mut d: MemDevice, mib: u64) -> bool needs { Kvm } {
+    let old = d.scaling.waiting_mib
+    if d.pool.fd < 0 || old == mib { return true }
+    let start = demand_offset(d.pool.slot.to_u64())
+    if mib < old && kvm_lease(d.pool.fd, start + mib, old - mib, 0) < 0 { return false }
+    if mib > old && kvm_lease(d.pool.fd, start, mib, 1) < 0 { return false }
+    if (old == 0 || mib == 0) && kvm_lease(d.pool.fd, WAIT_BYTE, 1, if mib > 0 { 1 } else { 0 }) < 0 {
+        return false
+    }
+    d.scaling.waiting_mib = mib
     true
 }
 
@@ -132,9 +145,21 @@ priv fn pool_status(path: str) -> u8 needs { Kvm, std.sys.Stdio } {
     let usage = pool_usage(pool) ?? return error("inspect memory pool", -5)
     let demand = kvm_lease_size(pool.fd, WAIT_BYTE, 2)
     if demand < 0 { return error("inspect pool demand", demand) }
+    let waiters = 0u64
+    let pending = 0u64
+    if demand == 1 {
+        for i in 0..POOL_SLOTS {
+            let n = kvm_lease_size(pool.fd, demand_offset(i), POOL_STRIDE)
+            if n < 0 { return error("inspect pool requests", n) }
+            if n > 0 {
+                waiters += 1
+                pending += n.to_u64()
+            }
+        }
+    }
     let waiting = demand == 1
     let free = pool.budget.to_u64() - usage.used
-    std.sys.Stdio.write_out("{\"budget_mib\":${pool.budget},\"charged_mib\":${usage.used},\"free_mib\":$free,\"growth_waiting\":$waiting,\"members\":${usage.members},\"overhead_mib\":${pool.overhead},\"host_reserve_mib\":${pool.reserve}}\n") ?? return 1
+    std.sys.Stdio.write_out("{\"budget_mib\":${pool.budget},\"charged_mib\":${usage.used},\"free_mib\":$free,\"growth_waiting\":$waiting,\"waiting_members\":$waiters,\"waiting_mib\":$pending,\"members\":${usage.members},\"overhead_mib\":${pool.overhead},\"host_reserve_mib\":${pool.reserve}}\n") ?? return 1
     0
 }
 

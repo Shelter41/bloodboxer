@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <sys/io.h>
+#include <sys/sysinfo.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -54,6 +55,21 @@ int main(void) {
     for (;;) {
         int percent = utilization();
         if (percent >= 0) outb(percent | (stalled() ? 128 : 0), REPORT_PORT);
-        usleep(250000);
+        // Avoid frequent wakeups in lightly loaded guests. During a fill,
+        // check free pages between reports until the early growth threshold.
+        // Confirm demand with MemAvailable before notifying the host.
+        struct sysinfo info;
+        if (percent < 25 || percent >= 70 || sysinfo(&info) ||
+            info.totalram * info.mem_unit > 768UL * 1024 * 1024) {
+            usleep(250000);
+            continue;
+        }
+        unsigned long start = info.freeram;
+        for (int i = 0; i < 10; i++) {
+            usleep(25000);
+            if (sysinfo(&info)) break;
+            if (info.freeram * 100 <= info.totalram * 30 &&
+                info.freeram + info.totalram / 100 < start) break;
+        }
     }
 }

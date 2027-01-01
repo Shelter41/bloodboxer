@@ -73,14 +73,25 @@ def transfer(binary, root, pool):
         until(lambda: sorted(sizes()) == [512, 768])
         first = sizes().index(768)
         second = 1 - first
-        until(lambda: (get(socks[second], SCALE)["sample"] or {}).get("growth_blocked"))
+        def waiting():
+            sample = get(socks[second], SCALE)["sample"]
+            return sample and sample["growth_blocked"] and sample["reason"] == "pool_full"
+        until(waiting)
         report = status(binary, pool)
         check(report["free_mib"] == 0 and report["growth_waiting"], report)
+        check(report["waiting_members"] == 1 and report["waiting_mib"] == 256, report)
+        patch(socks[second], "/vm", {"state": "Paused"})
+        report = status(binary, pool)
+        check(report["charged_mib"] == 1536 and not report["growth_waiting"], report)
+        check(report["waiting_members"] == report["waiting_mib"] == 0, report)
+        patch(socks[second], "/vm", {"state": "Resumed"})
+        until(waiting)
         begin = time.monotonic()
         work(guests[first], b"D", 64)
         until(lambda: capacity(socks[second]) == 768 and capacity(socks[first]) == 512, 10)
         report = status(binary, pool)
         check(report["charged_mib"] == 1536 and not report["growth_waiting"], report)
+        check(report["waiting_members"] == report["waiting_mib"] == 0, report)
         work(guests[second], b"V", 416)
         work(guests[first], b"V", 64)
         print(f"Automatic transfer under pressure in {time.monotonic() - begin:.2f} s with a 30 s idle delay")

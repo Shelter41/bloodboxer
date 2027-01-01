@@ -11,7 +11,7 @@ priv struct ScalePolicy {
 priv struct Scaling {
     policy: ScalePolicy = ScalePolicy {},
     last: u64 = 0, low_since: u64 = 0, changed: u64 = 0,
-    sample: u8 = 0, denied: bool = false, waiting: bool = false,
+    sample: u8 = 0, denial: i32 = 0, waiting_mib: u64 = 0,
 }
 
 priv fn valid_scale(p: ScalePolicy, boot: u64, pool: u64) -> bool {
@@ -37,21 +37,28 @@ priv fn scale_size(p: ScalePolicy, mib: u64) -> u64 {
 priv fn scale_goal(mut s: Scaling, now: u64, sample: u8, actual: u64, requested: u64) -> u64 {
     let p = s.policy
     let used = (sample & 127).to_u64()
-    if p.ceiling == 0 || used > 100 || now < s.last + 100 { return requested }
+    // On small elastic guests the normal 85% trigger leaves at most
+    // 115 MiB for page metadata and writes during the hotplug latency.
+    // Accept the crossing even just after a regular report, but space
+    // grants by 100 ms and retain the full backoff on a capacity denial.
+    let early = p.elastic && actual <= 768 && actual < p.ceiling && requested == actual && used >= p.target
+    let quick = (early && s.denial == 0) || s.denial == -11
+    let ready = now >= s.changed + (if quick { 100u64 } else { 500u64 })
+    if p.ceiling == 0 || used > 100 || (now < s.last + 100 && !(early && quick && ready)) { return requested }
     if now > s.last + 1000 { s.low_since = 0 }
     s.last = now
     s.sample = sample
-    if now >= s.changed + 500 { s.denied = false }
+    if ready { s.denial = 0 }
     let pressure = sample >= 128
     if pressure || used > p.shrink || requested != actual { s.low_since = 0 }
     if requested > actual { return requested }
     if requested < actual && (pressure || used >= p.target) {
         return std.num.min<u64>(actual, p.ceiling)
     }
-    if requested != actual || now < s.changed + 500 { return requested }
+    if requested != actual || !ready { return requested }
     let desired = (actual * used + p.target - 1) / p.target
     if actual < p.floor && used < p.grow && !pressure { return p.floor }
-    if actual < p.floor || used >= p.grow || (pressure && used >= p.target) {
+    if early || actual < p.floor || used >= p.grow || (pressure && used >= p.target) {
         if actual >= p.ceiling { return actual }
         return scale_size(p, std.num.max<u64>(actual + actual / 2, desired))
     }
@@ -129,21 +136,23 @@ priv fn scale_sample(mut d: MemDevice, vm: i32, sample: u8) -> bool needs { Kvm 
         goal = idle_goal(d.scaling.policy, actual, d.scaling.sample)
     }
     if goal == requested {
-        if d.scaling.waiting && !d.scaling.denied { return signal_demand(mut d, false) }
+        if d.scaling.waiting_mib != 0 && d.scaling.denial == 0 { return signal_demand(mut d, 0) }
         return true
     }
     d.scaling.low_since = 0
     d.scaling.changed = now
     if d.pool.fd < 0 && goal > actual && !growth_headroom(goal, goal - actual, 128) {
-        d.scaling.denied = true
+        d.scaling.denial = -12
         return true
     }
     let rc = set_mem_target(mut d, vm, (goal - boot) * MIB)
     if rc == -28 || rc == -11 || rc == -12 {
-        d.scaling.denied = true
-        return signal_demand(mut d, true)
+        d.scaling.denial = rc
+        // Lock contention alone is not evidence that a peer should shrink.
+        if rc == -11 { return true }
+        return signal_demand(mut d, goal - actual)
     }
-    rc == 0 && signal_demand(mut d, false)
+    rc == 0 && signal_demand(mut d, 0)
 }
 
 // Three non-negative words for the existing control socket and snapshot
@@ -167,6 +176,41 @@ priv fn read_policy(bytes: [u8]) -> ScalePolicy {
                   std.bytes.load_u32_le(bytes, 8).to_u64())
 }
 
+// Only report what the VMM observes. In particular a pending plug
+// does not prove that the guest ran out of kernel memory.
+priv fn scale_reason(d: MemDevice) -> i32 {
+    let s = d.scaling
+    if s.denial == -28 { return 1 }
+    if s.denial == -11 { return 2 }
+    if s.denial == -12 { return 3 }
+    if d.target > d.plugged { return 4 }
+    if d.target < d.plugged { return 5 }
+    if s.low_since != 0 { return 6 }
+    let actual = (d.bus.ram_bytes + d.plugged) / MIB
+    let used = (s.sample & 127).to_u64()
+    if actual >= s.policy.ceiling && used >= s.policy.target { return 7 }
+    if actual <= s.policy.floor && used <= s.policy.shrink { return 8 }
+    if s.sample >= 128 && used < s.policy.target { return 9 }
+    if s.changed != 0 && s.last < s.changed + 500 { return 10 }
+    0
+}
+
+priv fn reason_name(code: i32) -> str {
+    match code {
+        1 => "pool_full",
+        2 => "pool_busy",
+        3 => "host_or_cgroup",
+        4 => "guest_plug",
+        5 => "guest_unplug",
+        6 => "idle_delay",
+        7 => "ceiling",
+        8 => "floor",
+        9 => "pressure",
+        10 => "cooldown",
+        _ => "steady",
+    }
+}
+
 priv fn scale_control(mut d: MemDevice, msg: [u8]) -> i32 needs { Kvm } {
     if msg.len == 2 && msg[1] < 3 { return policy_word(d.scaling.policy, msg[1]).to_i32() }
     if msg.len == 2 && msg[1] == 4 && d.scaling.policy.elastic {
@@ -174,7 +218,8 @@ priv fn scale_control(mut d: MemDevice, msg: [u8]) -> i32 needs { Kvm } {
     }
     if msg.len == 2 && msg[1] == 3 {
         if d.scaling.last == 0 || kvm_scale_ms().to_u64() > d.scaling.last + 1000 { return 256 }
-        return d.scaling.sample.to_i32() + (if d.scaling.denied { 512 } else { 0 })
+        return d.scaling.sample.to_i32() | (scale_reason(d) << 10)
+            | (if d.scaling.denial != 0 { 512 } else { 0 })
     }
     if msg.len != SCALE_BYTES + 1 { return -22 }
     let p = read_policy(msg[1..msg.len])
@@ -183,7 +228,7 @@ priv fn scale_control(mut d: MemDevice, msg: [u8]) -> i32 needs { Kvm } {
     if p.ceiling != 0 && boot + std.num.max<u64>(d.plugged, d.target) / MIB > p.ceiling { return -16 }
     let rc = resize_charge(mut d, d.target, p.floor)
     if rc < 0 { return rc }
-    if !signal_demand(mut d, false) { return -5 }
+    if !signal_demand(mut d, 0) { return -5 }
     d.scaling = Scaling { policy: p }
     0
 }
@@ -255,7 +300,8 @@ priv fn scale_status(mut vm: ApiState) -> Reply needs { Supervisor } {
     let usage = rc & 127
     let pressure = (rc & 128) != 0
     let denied = (rc & 512) != 0
-    ok("{\"policy\":$config,\"sample\":{\"utilization\":$usage,\"pressure\":$pressure,\"growth_blocked\":$denied}}")
+    let reason = reason_name(rc >> 10)
+    ok("{\"policy\":$config,\"sample\":{\"utilization\":$usage,\"pressure\":$pressure,\"growth_blocked\":$denied,\"reason\":\"$reason\"}}")
 }
 
 test "autoscaling bounds, PSI, cooldown, gaps and interrupted shrink" {
@@ -303,4 +349,45 @@ test "saved policy uses a checked extension without telemetry or host deadlines"
     assert decode_memory(raw[0..HOT_RECORD], ram) is .None
     raw.put_u32_le(HOT_RECORD + 8, 0)
     assert decode_memory(raw, ram) is .None
+}
+
+test "elastic growth protects boot RAM on both early steps and backs off on capacity denial" {
+    let s = Scaling { policy: ScalePolicy { elastic: true, floor: 512, ceiling: 4096,
+                      target: 70, grow: 85, shrink: 40, delay: 30 } }
+    assert scale_goal(mut s, 1000, 69, 512, 512) == 512
+    assert scale_goal(mut s, 1050, 70, 512, 512) == 768
+    s.changed = 1050
+    assert scale_goal(mut s, 1100, 70, 768, 768) == 768
+    assert scale_goal(mut s, 1150, 70, 768, 768) == 1152
+    s.changed = 1150
+    s.denial = -28
+    assert scale_goal(mut s, 1500, 92, 768, 768) == 768 && s.denial == -28
+    assert scale_goal(mut s, 1650, 92, 768, 768) == 1152 && s.denial == 0
+    s.changed = 1650
+    s.denial = -11
+    assert scale_goal(mut s, 1750, 75, 768, 768) == 1152 && s.denial == 0
+    assert scale_goal(mut s, 2300, 84, 1152, 1152) == 1152
+    assert scale_goal(mut s, 2400, 85, 1152, 1152) == 1792
+}
+
+test "resize status distinguishes denied admission from a pending guest operation" {
+    let ram = Ram { base: 0, bytes: 512 * MIB, hot: 3584 * MIB, tracking: true, anonymous: true }
+    let d = memory_device(ram)
+    d.scaling.policy = ScalePolicy { elastic: true, floor: 512, ceiling: 4096,
+                                   target: 70, grow: 85, shrink: 40, delay: 30 }
+    assert reason_name(scale_reason(d)) == "floor"
+    d.scaling.denial = -28
+    assert reason_name(scale_reason(d)) == "pool_full"
+    d.scaling.denial = -12
+    assert reason_name(scale_reason(d)) == "host_or_cgroup"
+    d.scaling.denial = -11
+    assert reason_name(scale_reason(d)) == "pool_busy"
+    d.scaling.denial = 0
+    d.target = 256 * MIB
+    assert reason_name(scale_reason(d)) == "guest_plug"
+    d.plugged = 384 * MIB
+    assert reason_name(scale_reason(d)) == "guest_unplug"
+    d.plugged = d.target
+    d.scaling.low_since = 1000
+    assert reason_name(scale_reason(d)) == "idle_delay"
 }

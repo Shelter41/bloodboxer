@@ -13,4 +13,4 @@ docker run --rm --network none --platform linux/amd64 -v "$tmp:/out" bloodboxer-
     cp /usr/bin/gzip /out/gzip'
 cp build/memory-reporter "$tmp/"
 (cd "$tmp" && printf '%s\n' init memory-reporter gzip lib64 lib64/ld-linux-x86-64.so.2 lib lib/x86_64-linux-gnu lib/x86_64-linux-gnu/libc.so.6 | cpio -o -H newc) > "$dest/reservation.cpio"
-cp scripts/benchmark-reservation.py "$dest/scripts/"
+cp scripts/benchmark-reservation.py scripts/benchmark-bursts.py scripts/benchmark-reporter.py "$dest/scripts/"

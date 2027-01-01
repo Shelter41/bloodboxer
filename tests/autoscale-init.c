@@ -31,6 +31,25 @@ static int workload(int fd) {
     char c;
     while (read(fd, &c, 1) == 1) {
         if (c == 'Q') return 0;
+#ifdef ELASTIC_WORKLOAD
+        if (c == 'Z') {
+            FILE *zones = fopen("/proc/zoneinfo", "r");
+            if (!zones) return 8;
+            char line[256], name[32];
+            unsigned long pages, kernel = 0, movable = 0;
+            int hot = 0;
+            while (fgets(line, sizeof line, zones)) {
+                if (sscanf(line, "Node %*d, zone %31s", name) == 1) hot = name[0] == 'M';
+                if (sscanf(line, " pages free %lu", &pages) == 1) {
+                    if (hot) movable += pages;
+                    else kernel += pages;
+                }
+            }
+            fclose(zones);
+            dprintf(fd, "%lu %lu\n", kernel * 4, movable * 4);
+            continue;
+        }
+#endif
         size_t goal = c == 'A' ? 416 : c == 'B' ? 656 : c == 'C' ? 704 : c == 'D' ? 64 : held;
 #ifdef ELASTIC_WORKLOAD
         if (c == 'G' && compress_logs()) return 7;

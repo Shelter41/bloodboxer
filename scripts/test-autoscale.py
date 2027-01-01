@@ -137,6 +137,7 @@ def check_budget(binary, cpus, root):
         start(p, sock, cpus, "auto")
         work(p, b"A", 416)
         until(lambda: (get(sock, SCALE)["sample"] or {}).get("growth_blocked"))
+        check(get(sock, SCALE)["sample"]["reason"] == "host_or_cgroup", "wrong reason")
         check(capacity(sock) == 512 and get(sock, POOL)["requested_size_mib"] == 0, "exceeded budget")
         work(p, b"V", 416)
     print("Verified blocked growth under a host cgroup memory limit")

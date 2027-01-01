@@ -7,18 +7,13 @@ should run independently against the same test fixtures.
 
 ## Product priorities after the Linux rewrite
 
-1. **Make elastic memory predictable.** Reproduce the [continuous growth
-   stall](benchmarks/intel-reservation/README.md#growth-and-reclaim) from
-   a 512 MiB guarantee. Measure guest page metadata pressure separately
-   from host capacity. Test earlier growth and coordinated admission under
-   simultaneous bursts across 50 VMs. Expose why a grant or release stalled.
-2. **Pause and resume networked elastic guests.** Measure time to the first
+1. **Pause and resume networked elastic guests.** Measure time to the first
    verified command, durability after failure, safe disk and RAM pairing,
    and shared versus private memory across clones of one template.
-3. **Harden isolation and cloning.** Verify process limits, network and
+2. **Harden isolation and cloning.** Verify process limits, network and
    identity separation, clone cleanup, and upgrades and rollback with
    existing snapshots before expanding the supported host matrix.
-4. **Improve CPU scheduling and persistent commands.** Track tail latency
+3. **Improve CPU scheduling and persistent commands.** Track tail latency
    under contention and across pauses. Extend cross-host migration,
    storage, networking and [Firecracker API compatibility](docs/api-compatibility.md)
    against shared workloads.
@@ -146,6 +141,11 @@ should run independently against the same test fixtures.
    [Elastic reservations](docs/guide.md#elastic-sandbox-reservations) bind
    a guaranteed boot size and ceiling to the pool. The [density benchmark](benchmarks/intel-reservation/README.md)
    exercises concurrent gzip jobs in 10, 25 and 50 live guests.
+   [Earlier automatic growth](benchmarks/intel-bursts/README.md) kept
+   3 GiB live in one job starting at 512 MiB. All 50 synchronized
+   requesters received grants from a pool with room for 14 at once.
+   The pool exposes waiting demand and the API reports resize reasons.
+   Fast allocations can still outrun admission and guest hotplug.
    [Full and incremental saves](benchmarks/intel-hotplug-snapshots/README.md)
    preserve the queue, block map, target and plugged RAM. Further growth
    passed on Intel with native and portable-v2 profiles. Cross-vendor

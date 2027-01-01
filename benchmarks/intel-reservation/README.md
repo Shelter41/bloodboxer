@@ -58,6 +58,9 @@ reporting. The test shortens the shrink delay to one second.
 
 ## Growth and reclaim
 
+The [follow-up experiment](../intel-bursts/README.md) tests earlier
+growth with an updated guest reporter on this workload.
+
 The separate single-VM check uses a pool with room for the full 4 GiB
 plus overhead. Both runs touched and verified 3 GiB of data, released
 all but 64 MiB and returned to their initial pool charge.

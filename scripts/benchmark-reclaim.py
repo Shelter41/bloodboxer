@@ -17,7 +17,7 @@ CONFIG = dict(amount_mib=0, deflate_on_oom=False, stats_polling_interval_s=0,
               free_page_hinting=False, free_page_reporting=True)
 
 
-def pss(pid):
+def processes(pid):
     # Include the API supervisor and its VMM child. Shared pages count
     # proportionally. Linux may not expose task/children on every host.
     procs = [Path("/proc") / str(pid)]
@@ -27,7 +27,11 @@ def pss(pid):
                 procs.append(stat.parent)
         except (FileNotFoundError, ProcessLookupError):
             continue
-    return sum(int(line.split()[1]) for proc in procs
+    return procs
+
+
+def pss(pid):
+    return sum(int(line.split()[1]) for proc in processes(pid)
                for line in (proc / "smaps_rollup").read_text().splitlines() if line.startswith("Pss:"))
 
 

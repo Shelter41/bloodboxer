@@ -282,7 +282,7 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
         let rc = pause_time(vm, cpus, mut stamp)
         if rc < 0 { return rc }
     }
-    if !signal_demand(mut mem, false) { return -5 }
+    if !signal_demand(mut mem, 0) { return -5 }
     mem.scaling = Scaling { policy: mem.scaling.policy }
     let ack = if initial { ack_machine(ram, cpus, nic) } else { control_ack(cpus.control, 0) }
     if ack < 0 { return -32 }

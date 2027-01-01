@@ -274,8 +274,13 @@ successful unplug releases the corresponding plugged charge. On restore
 the target, plugged size and policy minimum are checked before RAM replay.
 The pool path, descriptor and leases stay out of snapshot files.
 
-Blocked autoscalers take shared locks on one additional byte, visible
-to peers even if one of several waiters exits. A new accepted goal,
+Capacity-blocked autoscalers take shared locks on one additional byte,
+visible to peers even if one of several waiters exits. Each also locks
+a separate range indexed by its slot, with length equal to the requested
+increase in MiB. Only the status command scans these demand ranges.
+The shared hint remains compatible with older builds. Failing to acquire
+the admission lock alone triggers a retry without signaling new pressure.
+A new accepted goal,
 cleared demand, policy update, pause or exit clears the hint. A stalled
 reporter can leave its hint set until then. Idle peers still need fresh
 local samples before acting. See [the operating limits](guide.md#share-a-host-memory-budget).
@@ -289,19 +294,25 @@ virtio-mem configuration interrupt. Manual PATCH requests are rejected
 while autoscaling owns the target. GET still reports actual progress.
 
 The Linux x86-64 [reporter](../guest/memory-reporter.c) reads guest procfs
-every 250 ms. It sends one byte with `OUT` on port `0x5b0`. Bits 0–6 hold
+on a nominal 250 ms interval. With at most 768 MiB usable and the last
+reading at 25–69%, it also checks `sysinfo` every 25 ms. If free pages
+drop by more than 1% of RAM to at most 30%, it samples procfs early.
+The reporter sends one byte with `OUT` on port `0x5b0`. Bits 0–6 hold
 100 minus the integer percentage of `MemAvailable` over `MemTotal`. Bit 7
 signals that the delta in PSI memory `some total` was at least 1% of the
 observation interval. Kernels without PSI still report utilization.
 The reporter needs neither the API socket nor a vsock device.
 
-Reports are untrusted hints. The VMM ignores utilization above 100 and
-samples less than 100 ms apart. A gap over one second restarts the quiet
-window. No guest report means no automatic decision. Pause clears history.
+Reports are untrusted hints. The VMM ignores utilization above 100.
+It normally ignores samples less than 100 ms apart. An eligible early
+elastic growth crossing can bypass the sample filter, still respecting
+the decision cooldown. A gap over one second restarts the quiet window.
+No guest report means no automatic decision. Pause clears history.
 The decision function has a zero-allocation budget. Growth separately
 reads host `MemAvailable` and visible cgroup v2 ancestors. Require the
-increment plus 128 MiB of host headroom (or the configured pool reserve), enough remaining cgroup allowance
-for the increment, and a total within every finite `memory.max`. Missing
+increment plus 128 MiB of host headroom (or the configured pool reserve),
+enough remaining cgroup allowance for the increment, and a total within
+every finite `memory.max`. Missing
 host availability or unified hierarchy information blocks growth. This
 check cannot reserve pages or see hidden ancestors.
 
@@ -311,8 +322,14 @@ must normally persist for a full delay without guest pressure before each shrink
 requested reduction is limited to one quarter of capacity or 128 MiB,
 whichever is larger, and leaves room for target utilization. Round totals
 up to 128 MiB steps relative to the policy minimum and cap at the maximum.
-The controller waits 500 ms after a decision and avoids stacking requests.
-Pressure or renewed demand can reverse a pending shrink.
+The normal decision interval is 500 ms. For elastic guests at up to
+768 MiB total, utilization at the target can trigger a grant after 100 ms
+to leave room for kernel metadata in boot RAM. A busy pool lock also
+allows retry after 100 ms. Capacity denials keep the full interval.
+Pressure or renewed demand can reverse a pending shrink. The private
+telemetry reply retains the low sample byte, stale marker and denial bit.
+Bits 10 and up identify the [reason](guide.md#optional-memory-autoscaling).
+No telemetry enters the snapshot.
 
 For an enabled policy, byte 95 of the virtio-mem record is 1 and a
 12-byte extension follows the bitmap. The three little-endian words

@@ -9,6 +9,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 | [Copy-on-write Ubuntu disks](intel-cow/README.md) | Reflinks and regular copies, networked restore through a synced guest write, private file data at up to 50 clones |
 | [Networked clones](intel-clones/README.md) | Concurrent restore, fresh guest metadata, first command, p95 and per-clone memory |
 | [Snapshots after live growth](intel-hotplug-snapshots/README.md) | Full saves, storage, paused load, first reply and further growth after restore |
+| [Continuous growth and concurrent bursts](intel-bursts/README.md) | Growth from 512 MiB to 4 GiB, guest free pages, shared demand and 50 simultaneous gzip jobs |
 | [Elastic reservations](intel-reservation/README.md) | Concurrent gzip jobs, reservations and host PSS across 10, 25 and 50 live guests |
 | [Shared host memory budget](intel-pool/README.md) | Four simultaneous guests, admission limits, burst transfer and measured process memory |
 | [Free-page reporting](intel-reclaim/README.md) | Host memory after freeing 704 MiB, guest reuse latency and a Full → Diff restore check |

@@ -1,0 +1,16 @@
+{'total_size_mib': 3584, 'block_size_mib': 2, 'slot_size_mib': 128, 'requested_size_mib': 256, 'plugged_size_mib': 256}
+{'total_size_mib': 3584, 'block_size_mib': 2, 'slot_size_mib': 128, 'requested_size_mib': 640, 'plugged_size_mib': 640}
+{'total_size_mib': 3584, 'block_size_mib': 2, 'slot_size_mib': 128, 'requested_size_mib': 1280, 'plugged_size_mib': 1280}
+{'total_size_mib': 3584, 'block_size_mib': 2, 'slot_size_mib': 128, 'requested_size_mib': 2176, 'plugged_size_mib': 2176}
+[    8.412565] kworker/0:1: vmemmap alloc failure: order:9, mode:0x4cc0(GFP_KERNEL|__GFP_RETRY_MAYFAIL), nodemask=(null),cpuset=/,mems_allowed=0
+[    8.425701]  vmemmap_alloc_block+0x8a/0xe2
+[    8.426947]  vmemmap_alloc_block_buf+0xe8/0xf2
+[    8.428310]  vmemmap_populate_hugepages+0xb5/0x22d
+[    8.429744]  vmemmap_populate+0x2e/0x50
+[    8.439600]  virtio_mem_add_memory+0x46/0xb0
+[    8.456877] Node 0 DMA32 free:1620kB boost:0kB min:428kB low:904kB high:1380kB reserved_highatomic:0KB active_anon:276kB inactive_anon:430912kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB present:507904kB managed:478392kB mlocked:0kB bounce:0kB free_pcp:172kB local_pcp:172kB free_cma:0kB
+[    8.635428]  virtio_mem_add_memory+0x46/0xb0
+[    8.644396] virtio_mem virtio0: adding memory failed: -12
+{'total_size_mib': 3584, 'block_size_mib': 2, 'slot_size_mib': 128, 'requested_size_mib': 3584, 'plugged_size_mib': 2688}
+[    9.484211] Node 0 DMA32 free:380kB boost:0kB min:412kB low:888kB high:1364kB reserved_highatomic:0KB active_anon:276kB inactive_anon:430912kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB present:507904kB managed:478392kB mlocked:0kB bounce:0kB free_pcp:544kB local_pcp:544kB free_cma:0kB
+[    9.496944] Out of memory: Killed process 230 (init) total-vm:3146748kB, anon-rss:2392112kB, file-rss:0kB, shmem-rss:388kB, UID:0 pgtables:4720kB oom_score_adj:0

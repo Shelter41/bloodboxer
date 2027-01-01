@@ -281,11 +281,26 @@ Further reductions require another quiet window. Linux decides which
 blocks can be released. The target may take time to reach.
 
 GET returns `policy` and the latest `sample` with `utilization` (percent),
-`pressure` (boolean) and `growth_blocked` (boolean). A null sample means
-the policy is off, the VM is paused or there is no fresh report. Check
+`pressure` and `growth_blocked` (booleans), and a `reason` string.
+A null sample means the policy is off, the VM is paused or there is
+no fresh report. Check
 the guest service and kernel arguments if it stays null while enabled.
 Without samples the VMM issues no new automatic targets. The hotplug
 endpoint reports requested and actual additional RAM.
+
+| Sample reason | What to check |
+| --- | --- |
+| `pool_full` | Check free capacity and waiting demand with the [pool command](#share-a-host-memory-budget). |
+| `pool_busy` | Another process was admitting a request. Bloodboxer retries on a later report, after at least 100 ms. |
+| `host_or_cgroup` | Check host available memory, the reserve and visible cgroup limits. This also covers unreadable limits. |
+| `guest_plug`, `guest_unplug` | The target differs from the plugged size. If progress stops, check driver logs and guest memory zones. The pool retains the charge. |
+| `idle_delay`, `pressure`, `cooldown` | Reclaim needs more low-use samples, pressure is preventing reclaim, or a decision just occurred. |
+| `floor`, `ceiling`, `steady` | Usage is low at the minimum, high at the maximum, or within the working range. |
+
+The first three reasons set `growth_blocked`. The two guest reasons
+describe an operation in progress. A plugged block can still be offline
+in Linux. Verify usable memory inside the guest before dispatching a
+large job.
 
 **Return to manual control.** While enabled, the policy owns the target.
 Disable it before sending manual PATCH requests. Disabling stops new
@@ -325,13 +340,13 @@ automatic growth will not start. Size the guarantee for startup and
 unpredictable bursts. Sudden allocations can outrun hotplug and cause
 an out-of-memory kill.
 
-**Choose a guarantee for the workload.** Linux needs space in boot RAM
-for kernel data structures as it brings new memory online. In our
-[KVM test](../benchmarks/intel-reservation/README.md#growth-and-reclaim),
-a guest starting at 512 MiB reached 4 GiB across two jobs. A single job
-that kept its early allocations sometimes stalled below the ceiling.
-For that job, starting at 1,152 MiB let it reach 4 GiB and shrink fully.
-Test the peak startup allocation and growth pattern with your own kernel.
+**Choose a guarantee for the workload.** Linux uses boot RAM for kernel
+data structures as it brings movable memory online. On small elastic
+guests, Bloodboxer requests growth earlier to keep some of that RAM free.
+With the updated reporter a [continuous KVM job](../benchmarks/intel-bursts/README.md)
+kept 3 GiB of data live after growing from a 512 MiB guarantee to 4 GiB.
+A guest that fills boot RAM before a grant can still stall. Test your own
+startup workload and size the guarantee for bursts that cannot wait.
 
 **Start the supervisor.** Choose a [shared host budget](#share-a-host-memory-budget)
 that fits your machine. The [example](../examples/reservation-pool.json)
@@ -357,10 +372,22 @@ Set `guaranteed_mib` to at least 256 and `maximum_mib` to at most
 16,384. The difference must be a positive multiple of 128 MiB. If you
 configure `machine-config`, use the guarantee for `mem_size_mib`. Omit
 separate balloon, hotplug and autoscaling configuration. The profile
-enables reporting and uses the existing 85% growth, 70% target and 40%
-shrink thresholds. The optional `shrink_delay_seconds` defaults to 30
+enables reporting and uses a 70% target and 40% shrink threshold.
+At up to 768 MiB total, elastic growth can start at 70% with a 100 ms
+minimum interval. Above that, the normal 85% growth threshold applies,
+with earlier growth on pressure. Capacity denials still back off for
+500 ms. The optional `shrink_delay_seconds` defaults to 30
 and accepts 1–86,400. Pool pressure can shorten the idle delay. The
 profile owns the memory policy until shutdown.
+
+**Update the reporter in existing images.** The one-byte protocol is
+unchanged. The old reporter can miss a fast initial fill between 250 ms
+reports. In guests with at most 768 MiB of usable RAM and 25–69% usage,
+the new reporter checks free pages every 25 ms between reports.
+A rapid drop triggers another read of `MemAvailable` and pressure.
+This adds timer wakeups while usage stays in that range. The VM still needs
+a fresh report and a successful pool grant to grow. Restoring a saved
+guest also restores its original reporter.
 
 **Inspect the VM.** GET returns the profile and a null allocation before
 launch. Once running or paused, `allocation` includes the total pool
@@ -428,8 +455,12 @@ with a 512 MiB minimum and 1,024 MiB maximum. Free-page reporting is optional.
 
 Run `./build/bloodboxer memory-pool "$BLOODBOXER_MEMORY_POOL"` from
 another terminal to read `members`, `charged_mib`, `free_mib` and
-`growth_waiting` alongside the limits. Use `GET /memory-autoscaling` on
-a VM to see its own `growth_blocked` flag. The shared budget covers only
+`growth_waiting` alongside the limits. `waiting_members` counts VMs with
+outstanding automatic demand and `waiting_mib` sums their requested
+increases. These are observations of pending demand, separate from the
+charge. They can change during the scan. Older VMMs signal only the shared
+flag. A busy admission lock alone no longer signals peers to reclaim.
+Check each VM's `GET /memory-autoscaling` for its reason. The shared budget covers only
 participating VMs. It leaves external scheduler reservations unchanged.
 
 **Use a stable file.** All participants must see the same local Linux
