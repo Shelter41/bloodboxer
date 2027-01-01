@@ -131,10 +131,10 @@ priv fn load_linux(ram: Ram, args: Vec<str>, cmd: str, net: bool, hardware: Mach
     let entry = std.bytes.load_u64_le(header, 24)
     let .Some(kernel) = parse_segments(table, entry, size, address) else { return .None }
     let .Some(low) = low_memory(cmd, if disk { 0 } else { address }, length, ram.bytes) else { return .None }
-    if (count > 1 || ram.hot != 0) && std.text.contains(cmd, "acpi=off") { return .None }
-    if ram.hot != 0 || count > 1 || disk || net || args.len() == 5 {
+    if (ram.reporting || count > 1 || ram.hot != 0) && std.text.contains(cmd, "acpi=off") { return .None }
+    if ram.reporting || ram.hot != 0 || count > 1 || disk || net || args.len() == 5 {
         low.put_u64_le(PARAMS + 0x70, RSDP)
-        let tables = machine_tables(args.len() == 5, disk, net, hardware, count, ram.hot != 0)
+        let tables = machine_tables(args.len() == 5, disk, net, hardware, count, ram.hot != 0, ram.reporting)
         if HostIo.load(ram.base, ram.bytes, RSDP, tables) < 0 { return .None }
     }
     if HostIo.load(ram.base, ram.bytes, 0, low) < 0 || (!disk && HostIo.disk_io(init, ram.base, ram.bytes, address, length, 0, 0) < 0) {
@@ -206,6 +206,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
     if fd >= 0 && Kvm.disk_size(fd, mut bytes) < 0 { return 1 }
     let disk = Disk { bus: transport(1, BLOCK_FEATURES, ram.bytes), fd, sectors: bytes / 512, generation: 0 }
     let vsock = new_vsock(ram.bytes)
+    let balloon = devices.balloon ?? new_balloon(ram.bytes, ram.hot)
     let nic = devices.nic ?? Nic { bus: transport(2, 0, ram.bytes) }
     let meta = Metadata { enabled: nic.mmds }
     let mem = devices.memory ?? memory_device(ram)
@@ -249,12 +250,13 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                 .Pause => {
                     // A live metadata or memory update wakes the device loop
                     // without draining the vCPUs or synchronizing the disk.
-                    if (ram.hot != 0 || meta.enabled) && parked == 0 && !initial {
+                    if (ram.reporting || ram.hot != 0 || meta.enabled) && parked == 0 && !initial {
                         let msg: [u8; 51201] = [0; 51201]
                         let n = Kvm.control_try(mut msg)
                         if n < 0 { return error("device control", n) }
                         if n > 0 {
-                            let rc = if msg[0] == 'N' { metadata_control(mut meta, msg[0..n.to_u64()]) }
+                            let rc = if msg[0] == 'F' && ram.reporting { report_status(balloon) }
+                                else if msg[0] == 'N' { metadata_control(mut meta, msg[0..n.to_u64()]) }
                                 else { memory_control(mut mem, vm, msg[0..n.to_u64()]) }
                             if rc == -5 || Kvm.ack(rc) < 0 { return error("device control", -5) }
                             continue
@@ -281,8 +283,8 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                     // Hold the device lock through the pause acknowledgement
                     // and resume. The worker cannot DMA while the guest sleeps.
                     let result = if route.worker {
-                        shared.with { mut _device => paused_vm(vm, mut log, cpus, ram, regs, ctl, mut disk, mut mem, nic, mut meta, initial, false) }
-                    } else { paused_vm(vm, mut log, cpus, ram, regs, ctl, mut disk, mut mem, nic, mut meta, initial, stdin && !socket) }
+                        shared.with { mut _device => paused_vm(vm, mut log, cpus, ram, regs, ctl, mut disk, mut mem, nic, balloon, mut meta, initial, false) }
+                    } else { paused_vm(vm, mut log, cpus, ram, regs, ctl, mut disk, mut mem, nic, balloon, mut meta, initial, stdin && !socket) }
                     // TAP I/O is synchronous on this loop. No host buffers
                     // survive a save. Recheck readiness after the barrier.
                     if net { pending |= WAKE_TAP }
@@ -374,6 +376,10 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                     shared.with { mut device => socket_exit(mut device, vm, area, route, .Some(io)) }
                 } else { socket && socket_exit(mut vsock, vm, area, route, .Some(io)) },
                 .Network => net && net_exit(mut nic.bus, mut meta, vm, area, .Some(io)),
+                .Balloon => if !ram.reporting { false } else if route.worker {
+                    // Exclude asynchronous vsock DMA while replacing a file mapping.
+                    shared.with { mut _device => balloon_exit(mut balloon, ram, mem, vm, area, io) }
+                } else { balloon_exit(mut balloon, ram, mem, vm, area, io) },
                 .Memory => ram.hot != 0 && memory_exit(mut mem, vm, area, io),
                 .Disk => fd >= 0 && disk_exit(mut disk, vm, area, .Some(io)),
             }

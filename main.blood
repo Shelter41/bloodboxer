@@ -42,6 +42,7 @@ extern service Kvm {
     fn map_file(fd: i32, size: u64, offset: u64, mut address: u64) -> i32 = "bb_map_file"
     fn control_open(kvm: i32, vm: i32, cpu: i32, restore: i32) -> i32 = "bb_control_open"
     fn control_mode() -> i32 = "bb_control_mode"
+    fn discard(address: u64, size: u64) -> i32 = "bb_discard"
     fn protect(address: u64, size: u64, enable: i32) -> i32 = "bb_protect"
     fn control_try(mut msg: [u8]) -> i32 = "bb_control_try"
     fn control_recv(mut msg: [u8]) -> i32 = "bb_control_recv"
@@ -217,7 +218,10 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     }
     let tracking = linux_guest && (std.os.env("BLOODBOXER_TRACK_DIRTY") ?? "0") == "1"
     if tracking && (tap != "" || (!restore && args.len() == 5)) { return error("dirty tracking requires serial devices", -95) }
-    let ram = Ram { base: memory.address, bytes: memory.size - hot, tracking, anonymous: !restore, hot }
+    let setting = std.os.env("BLOODBOXER_FREE_PAGE_REPORTING") ?? "0"
+    if setting != "0" && (setting != "1" || !linux_guest || restore) { return error("invalid free-page reporting setting", -22) }
+    let reporting = if restore { report_size(image) != 0 } else { setting == "1" }
+    let ram = Ram { base: memory.address, bytes: memory.size - hot, tracking, anonymous: !restore, hot, reporting }
     let profile = if restore { std.os.env("BLOODBOXER_PREFETCH") ?? "" } else { "" }
     if profile != "" {
         if hot != 0 || tap != "" { return error("prefetch unavailable", -95) }
@@ -347,9 +351,14 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
         let start = Kvm.device_offset()
         let decoded = decode_devices_at(image[start..start + DEVICE_BYTES], ram.bytes, ram.hot) ?? return error("snapshot devices", -22)
         if ram.hot != 0 {
-            let mem = decode_memory(image[cpus.total * Kvm.machine_size()..image.len - net_size(image)], ram) ?? return error("hotplug device", -22)
+            let mem = decode_memory(image[cpus.total * Kvm.machine_size()..image.len - net_size(image) - report_size(image)], ram) ?? return error("hotplug device", -22)
             if decoded.block is .Some(disk) && !ring_accessible(disk.ring, mem) { return error("unplugged disk queue", -22) }
             decoded.memory = .Some(mem)
+        }
+        if ram.reporting {
+            let end = image.len - net_size(image)
+            let balloon = decode_balloon(image[end - REPORT_RECORD..end], decoded.memory ?? memory_device(ram)) ?? return error("snapshot balloon", -22)
+            decoded.balloon = .Some(balloon)
         }
         decoded
     }

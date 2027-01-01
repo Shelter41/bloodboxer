@@ -201,6 +201,28 @@ slots and validates the saved block ring. The first supervisor
 acknowledgement carries the active MiB and CPU counts, including on paused restore.
 The original 256 MiB layout is unchanged.
 
+### Free-page reporting
+
+The optional [balloon](../balloon.blood) advertises device ID 5 and
+REPORTING at 0xd0004000, IRQ 11. The target stays zero. With statistics
+and hinting omitted the reporting queue is index 2. Blood validates a
+bounded chain of writable 4 KiB-aligned descriptors before any discard.
+It checks plugged blocks, avoids its own rings and coalesces adjacent
+ranges with fixed stack storage. The vsock worker shares the device lock
+during remapping.
+
+For anonymous boot RAM the host uses `MADV_DONTNEED`. A private restore
+mapping could expose the underlying file again after that call. Instead,
+the host replaces the reported range with writable anonymous zero pages.
+The device marks the packed offsets dirty so even zeroes supersede old
+pages in the next Diff. The current Diff format stores those pages in full.
+
+Tag bit 9 adds 116 bytes after the optional memory records and before the
+network record. It stores transport selectors, status, IRQ, negotiated
+feature state and three rings. Restore validates active rings against
+accessible RAM. Process counters start again at zero. Snapshots without
+the device keep their previous format.
+
 ### Memory autoscaling
 
 The [Blood policy](../autoscale.blood) is opt-in. The device loop owns

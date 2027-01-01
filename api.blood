@@ -11,6 +11,7 @@ priv struct ApiState {
     job: str = "",
     phase: str = "Not started",
     memory: u64 = 128,
+    reporting: bool = false,
     hot: u64 = 0,
     policy: ScalePolicy = ScalePolicy {},
     cpus: u64 = 1,
@@ -65,7 +66,7 @@ extern service Supervisor {
     fn now_ms() -> i64 = "bb_mono_ms"
     fn receive(mut dst: [u8], timeout: i32) -> i32 = "bb_receive"
     fn respond(data: [u8], timeout: i32) -> i32 = "bb_respond"
-    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32, dirty: i32, realtime: i32, hot: u32, profile: [u8], iface: [u8], mmds: i32, mac: [u8]) -> i32 = "bb_launch"
+    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32, dirty: i32, realtime: i32, hot: u32, profile: [u8], iface: [u8], mmds: i32, mac: [u8], reporting: i32) -> i32 = "bb_launch"
     fn interrupt_child() -> i32 = "bb_interrupt_child"
     fn wait_ack(timeout: i32, mut status: i32) -> i32 = "bb_wait_ack"
     fn stop_child() = "bb_stop_child"
@@ -96,6 +97,7 @@ priv fn path_field(doc: std.json.Value, key: str) -> str fails { NotFound } {
 }
 
 priv fn configure(mut vm: ApiState, route: str, doc: std.json.Value) -> bool {
+    if route == "/balloon" { return configure_balloon(mut vm, doc) }
     if route == "/hotplug/memory" { return configure_hotplug(mut vm, doc) }
     if route == "/machine-config" {
         return update_machine(mut vm, doc, false).status == 204
@@ -152,7 +154,7 @@ priv const PEER_TIMEOUT_MS: i64 = 5000
 // already have applied it. A guest rejection leaves the channel usable.
 priv fn control_request(mut vm: ApiState, msg: [u8]) -> i32 needs { Supervisor } {
     let rc = if msg.len == 0 { Supervisor.interrupt_child() } else { Supervisor.request(msg) }
-    if rc == 0 && msg.len != 0 && (msg[0] == 'M' || msg[0] == 'A' || msg[0] == 'N') && vm.phase == "Running" {
+    if rc == 0 && msg.len != 0 && (msg[0] == 'M' || msg[0] == 'A' || msg[0] == 'N' || msg[0] == 'F') && vm.phase == "Running" {
         rc = Supervisor.interrupt_child()
     }
     let status: i32 = 0
@@ -174,7 +176,7 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     // Install preloaded metadata over the private channel before any
     // guest instruction. Never put secrets in argv or the environment.
     let hold = paused || (vm.metadata != "" && (vm.mmds || (args[0] == "restore" && vm.tap != "")))
-    let rc = Supervisor.launch(packed, vm.tap, if hold { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, if realtime { 1 } else { 0 }, vm.hot.to_u32(), profile, vm.iface, if vm.mmds { 1 } else { 0 }, vm.mac)
+    let rc = Supervisor.launch(packed, vm.tap, if hold { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, if realtime { 1 } else { 0 }, vm.hot.to_u32(), profile, vm.iface, if vm.mmds { 1 } else { 0 }, vm.mac, if vm.reporting { 1 } else { 0 })
     if rc < 0 { return bad("VMM launch failed ($rc)") }
     let status: i32 = 0
     rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status)
@@ -222,6 +224,7 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     }
     vm.phase = if paused { "Paused" } else { "Running" }
     vm.mac = mac
+    vm.reporting = (status & REPORT_READY) != 0
     vm.mmds = (status & MMDS_READY) != 0
     done()
 }
@@ -242,7 +245,7 @@ priv fn start_vm(mut vm: ApiState) -> Reply needs { Supervisor } {
 }
 
 priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervisor } {
-    if vm.hot != 0 || vm.kernel != "" || vm.disk != "" || vm.tap != "" || vm.vsock != ""
+    if vm.reporting || vm.hot != 0 || vm.kernel != "" || vm.disk != "" || vm.tap != "" || vm.vsock != ""
         || !fields(doc, ["snapshot_path", "mem_backend", "mem_file_path", "resume_vm", "drive_overrides", "track_dirty_pages", "enable_diff_snapshots", "clock_realtime", "network_overrides", "pmem_overrides", "huge_pages"]) { return bad(INVALID) }
     if has(doc, "pmem_overrides") && std.json.encode(doc.get("pmem_overrides") ?? return bad(INVALID)) != "[]" { return bad(INVALID) }
     let iface = ""
@@ -340,6 +343,16 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         if route == "/" { return ok("{\"id\":\"${vm.id}\",\"app_name\":\"Bloodboxer\",\"vmm_version\":\"0.0.0-dev\",\"state\":\"${vm.phase}\"}") }
         if route == "/version" { return ok("{\"firecracker_version\":\"$API_TARGET\"}") }
         if route == "/memory-autoscaling" { return scale_status(mut vm) }
+        if route == "/balloon" && vm.reporting { return ok(balloon_json()) }
+        if route == "/memory-reclamation" {
+            if !vm.reporting { return bad("Free-page reporting is disabled") }
+            if pre { return bad(PREBOOT) }
+            let status = control_request(mut vm, "F")
+            if status < 0 { return bad("Cannot query free-page reporting") }
+            let active = (status & REPORT_ACTIVE) != 0
+            let pages = status & 0x3fffffff
+            return ok("{\"active\":$active,\"reported_pages\":$pages}")
+        }
         if route == "/vm/config" { return ok(export_config(vm)) }
         if route == "/snapshot/status" { return job_status(vm.job) }
         if route == "/machine-config" { return ok(machine_json(vm)) }
@@ -483,13 +496,13 @@ priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
     if !fields(doc, ["machine-config", "boot-source", "vsock", "drives", "network-interfaces", "balloon", "cpu-config",
         "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "memory-autoscaling", "pmem", "device-passthrough"]) { return false }
     // GET /vm/config includes null and empty placeholders for absent devices.
-    for key in ["balloon", "cpu-config", "logger", "metrics", "entropy"] {
+    for key in ["cpu-config", "logger", "metrics", "entropy"] {
         if present(doc, key) { return false }
     }
     for key in ["pmem", "device-passthrough"] {
         if has(doc, key) && std.json.encode(doc.get(key) ?? return false) != "[]" { return false }
     }
-    for key in ["machine-config", "boot-source", "vsock"] {
+    for key in ["machine-config", "boot-source", "vsock", "balloon"] {
         if present(doc, key) && !configure(mut vm, "/$key", doc.get(key) ?? return false) { return false }
     }
     if present(doc, "memory-hotplug") && !configure_hotplug(mut vm, doc.get("memory-hotplug") ?? return false) { return false }

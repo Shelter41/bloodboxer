@@ -193,6 +193,45 @@ blocks and 128 MiB slots. The pool must be a positive multiple of 128 MiB.
 Boot RAM plus the pool cannot exceed 16384 MiB. Without this configuration
 the VM has no hotplug device.
 
+### Return free pages to the host
+
+A VM can finish a large job and keep the same amount of RAM available for
+the next one. Enable **free-page reporting** before boot to let Linux tell
+Bloodboxer which unused pages the host can discard. This is off by default.
+It works with a fixed memory size and does not require the autoscaling agent.
+
+Use a Linux guest with ACPI, virtio MMIO, the virtio balloon driver and
+page reporting. Send the first request before `InstanceStart`. Alternatively,
+put the same object under `balloon` in the boot configuration. For direct
+Linux launches set `BLOODBOXER_FREE_PAGE_REPORTING=1` on the boot process.
+
+```sh
+curl --fail-with-body --unix-socket ./api.sock -X PUT http://localhost/balloon \
+  -H 'Content-Type: application/json' \
+  -d '{"amount_mib":0,"deflate_on_oom":false,"free_page_reporting":true}'
+curl --fail-with-body --unix-socket ./api.sock http://localhost/balloon
+```
+
+After boot, inspect the running or paused VM.
+
+```sh
+curl --fail-with-body --unix-socket ./api.sock http://localhost/memory-reclamation
+```
+
+`active` means the driver negotiated the feature and enabled its queue.
+`reported_pages` counts accepted 4 KiB pages since launch or restore,
+saturating at 1,073,741,823. A page may be reported repeatedly or have no
+physical backing. For actual host usage, measure the VMM and supervisor
+with `/proc/PID/smaps_rollup` as in the [benchmark](../benchmarks/intel-reclaim/README.md).
+
+The guest chooses when and what to report. Reclamation can take seconds,
+and fragmented memory, caches or driver settings can limit it. A workload
+can immediately allocate the memory again, incurring page faults. Keep
+headroom for that burst. Reporting leaves scheduler reservations unchanged.
+There is no inflation, deflation, hinting or statistics polling. Snapshots
+retain the device automatically. Leave the boot setting unset on restore.
+A large release can increase the next incremental snapshot size.
+
 ### Optional memory autoscaling
 
 Autoscaling is **off by default**. With the pool above, Bloodboxer can grow
@@ -619,6 +658,7 @@ ends the instance because the supervisor cannot establish its state.
 | --- | --- |
 | Inspect | GET / for instance details, GET /version for the API target and GET /vm/config for the current configuration |
 | Configure | PUT /machine-config with 1–8 vCPUs and 256–16384 MiB. PATCH changes individual fields before boot. PUT /boot-source takes a kernel and optional boot arguments. Choose an initrd or one writable root drive. |
+| Reclamation | PUT /balloon before boot. GET /balloon reads the configuration and GET /memory-reclamation reports [driver activity](#return-free-pages-to-the-host). |
 | Memory | PUT /hotplug/memory before boot. PATCH updates the [pool target](#resize-guest-memory-live) and GET reports progress. |
 | Disk | PUT /drives/{drive_id} before boot. PATCH the same ID and path to [refresh capacity](#boot-a-writable-root-disk). |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |

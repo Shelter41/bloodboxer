@@ -1,0 +1,305 @@
+{
+  "host": "7.1.6",
+  "cpu": "Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz",
+  "sha256": {
+    "bloodboxer": "a5dfb8d33d34c4e62a96e3f4998a8fb9cfbcf9322abea2c272c4095e18decfc0",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "vmlinux": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "reclaim.cpio": "5328e1ff281042b8f5c5703ed8e4998cc4cabab94e232f47d87e8695852a8af6"
+  },
+  "trials": [
+    {
+      "vmm": "Bloodboxer",
+      "reporting": false,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1265.932,
+      "free_ms": 36.723,
+      "reuse_ms": 641.845,
+      "peak_pss_kib": 842583,
+      "after_free_pss_kib": [
+        842659,
+        842659,
+        842667,
+        842667,
+        842667,
+        842667,
+        842667,
+        842667,
+        842648,
+        842667
+      ],
+      "reuse_pss_kib": 862423,
+      "status": null
+    },
+    {
+      "vmm": "Bloodboxer",
+      "reporting": true,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1268.985,
+      "free_ms": 37.305,
+      "reuse_ms": 1194.156,
+      "peak_pss_kib": 842492,
+      "after_free_pss_kib": [
+        594760,
+        594767,
+        332623,
+        332623,
+        144207,
+        144207,
+        144207,
+        144207,
+        144207,
+        144207
+      ],
+      "reuse_pss_kib": 862387,
+      "status": {
+        "active": true,
+        "reported_pages": 221184
+      }
+    },
+    {
+      "vmm": "Firecracker",
+      "reporting": false,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1241.136,
+      "free_ms": 35.586,
+      "reuse_ms": 589.471,
+      "peak_pss_kib": 846004,
+      "after_free_pss_kib": [
+        846004,
+        846004,
+        846004,
+        846004,
+        846004,
+        846004,
+        846004,
+        846004,
+        846004,
+        846004
+      ],
+      "reuse_pss_kib": 848812,
+      "status": null
+    },
+    {
+      "vmm": "Firecracker",
+      "reporting": true,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1229.707,
+      "free_ms": 35.755,
+      "reuse_ms": 1144.165,
+      "peak_pss_kib": 844192,
+      "after_free_pss_kib": [
+        596384,
+        596384,
+        334240,
+        334240,
+        145824,
+        145824,
+        145824,
+        145824,
+        145824,
+        145824
+      ],
+      "reuse_pss_kib": 844244,
+      "status": null
+    },
+    {
+      "vmm": "Firecracker",
+      "reporting": true,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1257.746,
+      "free_ms": 36.077,
+      "reuse_ms": 1184.439,
+      "peak_pss_kib": 844772,
+      "after_free_pss_kib": [
+        592944,
+        592944,
+        330800,
+        330800,
+        146480,
+        146480,
+        146480,
+        146480,
+        146480,
+        146480
+      ],
+      "reuse_pss_kib": 864468,
+      "status": null
+    },
+    {
+      "vmm": "Firecracker",
+      "reporting": false,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1236.266,
+      "free_ms": 36.071,
+      "reuse_ms": 590.579,
+      "peak_pss_kib": 845856,
+      "after_free_pss_kib": [
+        845860,
+        845860,
+        845860,
+        845860,
+        845860,
+        845860,
+        845860,
+        845860,
+        845860,
+        845860
+      ],
+      "reuse_pss_kib": 848544,
+      "status": null
+    },
+    {
+      "vmm": "Bloodboxer",
+      "reporting": true,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1258.282,
+      "free_ms": 37.207,
+      "reuse_ms": 1191.358,
+      "peak_pss_kib": 842952,
+      "after_free_pss_kib": [
+        595220,
+        595220,
+        333077,
+        333067,
+        144637,
+        144637,
+        144637,
+        144637,
+        144638,
+        144638
+      ],
+      "reuse_pss_kib": 862633,
+      "status": {
+        "active": true,
+        "reported_pages": 221184
+      }
+    },
+    {
+      "vmm": "Bloodboxer",
+      "reporting": false,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1255.797,
+      "free_ms": 36.798,
+      "reuse_ms": 632.299,
+      "peak_pss_kib": 842627,
+      "after_free_pss_kib": [
+        842703,
+        842702,
+        842707,
+        842708,
+        842708,
+        842707,
+        842707,
+        842707,
+        842707,
+        842707
+      ],
+      "reuse_pss_kib": 862339,
+      "status": null
+    },
+    {
+      "vmm": "Bloodboxer",
+      "reporting": false,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1264.683,
+      "free_ms": 36.819,
+      "reuse_ms": 639.22,
+      "peak_pss_kib": 843428,
+      "after_free_pss_kib": [
+        843504,
+        843504,
+        843509,
+        843509,
+        843509,
+        843509,
+        843509,
+        843509,
+        843496,
+        843498
+      ],
+      "reuse_pss_kib": 862285,
+      "status": null
+    },
+    {
+      "vmm": "Bloodboxer",
+      "reporting": true,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1268.87,
+      "free_ms": 37.365,
+      "reuse_ms": 1148.14,
+      "peak_pss_kib": 842578,
+      "after_free_pss_kib": [
+        594846,
+        594851,
+        332707,
+        332707,
+        144290,
+        144290,
+        144291,
+        144291,
+        144291,
+        144291
+      ],
+      "reuse_pss_kib": 842658,
+      "status": {
+        "active": true,
+        "reported_pages": 221184
+      }
+    },
+    {
+      "vmm": "Firecracker",
+      "reporting": false,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1243.802,
+      "free_ms": 35.441,
+      "reuse_ms": 587.962,
+      "peak_pss_kib": 844512,
+      "after_free_pss_kib": [
+        844512,
+        844512,
+        844512,
+        844512,
+        844512,
+        844512,
+        844512,
+        844512,
+        844512,
+        844512
+      ],
+      "reuse_pss_kib": 847316,
+      "status": null
+    },
+    {
+      "vmm": "Firecracker",
+      "reporting": true,
+      "guest_bytes": 1033113600,
+      "grow_ms": 1234.326,
+      "free_ms": 35.875,
+      "reuse_ms": 1177.653,
+      "peak_pss_kib": 845356,
+      "after_free_pss_kib": [
+        593452,
+        593452,
+        331308,
+        331308,
+        146988,
+        146988,
+        146988,
+        146988,
+        146988,
+        146988
+      ],
+      "reuse_pss_kib": 865184,
+      "status": null
+    }
+  ],
+  "restored_before_diff": {
+    "status": {
+      "active": true,
+      "reported_pages": 220672
+    },
+    "nonzero_to_zero_pages": 174944,
+    "diff_bytes": 918061056
+  }
+}

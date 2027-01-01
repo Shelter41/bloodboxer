@@ -150,12 +150,15 @@ int bb_register(int vm, uint32_t slot, uint64_t gpa, uint64_t address, uint64_t 
     };
     return result(ioctl(vm, KVM_SET_USER_MEMORY_REGION, &region));
 }
+int bb_discard(uint64_t address, uint64_t size) {
+    return result(madvise((void *)address, size, MADV_DONTNEED));
+}
 int bb_protect(uint64_t address, uint64_t size, int enable) {
     void *p = (void *)address;
     if (enable == 1) return result(mprotect(p, size, PROT_READ | PROT_WRITE));
     // DONTNEED on MAP_PRIVATE would resurrect old snapshot data. Replace
-    // the validated range with zero-filled pages, writable only while
-    // replaying an incremental layer before registration.
+    // the validated range with zero-filled pages, writable for
+    // incremental replay and guest free-page reports.
     int prot = enable == 2 ? PROT_READ | PROT_WRITE : PROT_NONE;
     return mmap(p, size, prot, MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE, -1, 0) == MAP_FAILED ? -errno : 0;
 }

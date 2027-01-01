@@ -185,3 +185,45 @@ priv fn transfer(q: Ring, first: u32, mut packet: [u8], out: u64) -> u64 needs {
     }
     0
 }
+
+// Network and balloon snapshot records share the same little-endian fields.
+priv fn append_transport(v: Transport, mut out: Vec<u8>) {
+    out.push_u32_le(v.selected)
+    out.push_u32_le(v.dev_sel)
+    out.push_u32_le(v.driver_sel)
+    out.push_u32_le(v.status)
+    out.push(if v.modern { 1 } else { 0 })
+    out.push(if v.irq { 1 } else { 0 })
+}
+
+priv fn append_ring(q: Ring, mut out: Vec<u8>) {
+    out.push_u64_le(q.desc)
+    out.push_u64_le(q.avail)
+    out.push_u64_le(q.used)
+    out.push_u32_le(q.count)
+    out.push_u16_le(q.cursor)
+    out.push(if q.ready { 1 } else { 0 })
+    out.push(0)
+}
+
+priv fn decode_transport(mut v: Transport, mut r: std.bytes.Reader) -> bool {
+    v.selected = r.u32_le() ?? return false
+    v.dev_sel = r.u32_le() ?? return false
+    v.driver_sel = r.u32_le() ?? return false
+    v.status = r.u32_le() ?? return false
+    v.modern = r.bool() ?? return false
+    v.irq = r.bool() ?? return false
+    ((v.status & 8) == 0 || v.modern) && ((v.status & 4) == 0 || (v.status & 15) == 15)
+}
+
+priv fn decode_ring(mut r: std.bytes.Reader, mem: MemDevice) -> Option<Ring> {
+    let q = empty_ring()
+    q.desc = r.u64_le() ?? return .None
+    q.avail = r.u64_le() ?? return .None
+    q.used = r.u64_le() ?? return .None
+    q.count = r.u32_le() ?? return .None
+    q.cursor = r.u16_le() ?? return .None
+    q.ready = r.bool() ?? return .None
+    if (r.u8() ?? 1) != 0 || !ring_accessible(q, mem) { return .None }
+    .Some(q)
+}

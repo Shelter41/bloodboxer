@@ -42,8 +42,8 @@ absent devices. A response match on an error path never counts as support.
 | `PUT /hotplug/memory` | Partial | [Configure a pool](guide.md#resize-guest-memory-live) before boot. 2 MiB blocks, 128 MiB slots, 16 GiB combined ceiling. |
 | `GET /hotplug/memory` | Supported | Reports block, slot, pool, requested and plugged sizes while running or paused. |
 | `PATCH /hotplug/memory` | Partial | Set the pool target in 2 MiB steps. Lower targets request best-effort unplug down to boot RAM. Disable autoscaling before manual changes. |
-| `PUT /balloon` | Missing | No virtio-balloon. |
-| `GET /balloon` | Missing | No balloon state. |
+| `PUT /balloon` | Partial | [Free-page reporting](guide.md#return-free-pages-to-the-host) at a zero target only. Configure before boot. |
+| `GET /balloon` | Partial | Returns the reporting configuration before and after boot and on restore. |
 | `PATCH /balloon` | Missing | No balloon target changes. |
 | `GET /balloon/statistics` | Missing | No statistics. |
 | `PATCH /balloon/statistics` | Missing | No polling interval. |
@@ -73,6 +73,7 @@ absent devices. A response match on an error path never counts as support.
 
 The supervisor closes each connection after one request. Request limits and
 some validation errors differ. Bloodboxer-specific
+[GET /memory-reclamation](guide.md#return-free-pages-to-the-host),
 [GET and PUT /memory-autoscaling](guide.md#optional-memory-autoscaling),
 [paused disk capture via PUT /snapshot/disk](guide.md#copy-on-write-disks),
 asynchronous snapshots,

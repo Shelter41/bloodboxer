@@ -20,24 +20,12 @@ priv fn net_size(image: [u8]) -> u64 {
 
 priv fn append_net(nic: Nic, mut out: Vec<u8>) {
     let v = nic.bus
-    out.push_u32_le(v.selected)
-    out.push_u32_le(v.dev_sel)
-    out.push_u32_le(v.driver_sel)
-    out.push_u32_le(v.status)
-    out.push(if v.modern { 1 } else { 0 })
-    out.push(if v.irq { 1 } else { 0 })
+    append_transport(v, mut out)
     out.push(if nic.mmds { 1 } else { 0 })
     out.push(nic.id.len.to_u8())
     for i in 0..64 { out.push(if i < nic.id.len { nic.id.byte(i) } else { 0 }) }
     for i in 0..2 {
-        let q = v.rings[i]
-        out.push_u64_le(q.desc)
-        out.push_u64_le(q.avail)
-        out.push_u64_le(q.used)
-        out.push_u32_le(q.count)
-        out.push_u16_le(q.cursor)
-        out.push(if q.ready { 1 } else { 0 })
-        out.push(0)
+        append_ring(v.rings[i], mut out)
     }
     out.push_u64_le(nic.mac)
 }
@@ -50,25 +38,12 @@ priv fn decode_net(raw: [u8], id: str, mem: MemDevice) -> Option<Nic> {
     let v = transport(2, 0, mem.bus.ram_bytes)
     v.hot = mem.total
     let r = std.bytes.Reader.new(raw[0..19])
-    v.selected = r.u32_le() ?? return .None
-    v.dev_sel = r.u32_le() ?? return .None
-    v.driver_sel = r.u32_le() ?? return .None
-    v.status = r.u32_le() ?? return .None
-    v.modern = r.bool() ?? return .None
-    v.irq = r.bool() ?? return .None
+    if !decode_transport(mut v, mut r) { return .None }
     let mmds = r.bool() ?? return .None
-    if (v.status & 8) != 0 && !v.modern { return .None }
     let queues = std.bytes.Reader.new(raw[84..NET_RECORD])
     for i in 0..2 {
-        let q = empty_ring()
-        q.desc = queues.u64_le() ?? return .None
-        q.avail = queues.u64_le() ?? return .None
-        q.used = queues.u64_le() ?? return .None
-        q.count = queues.u32_le() ?? return .None
-        q.cursor = queues.u16_le() ?? return .None
-        q.ready = queues.bool() ?? return .None
-        if (queues.u8() ?? 1) != 0 || !ring_accessible(q, mem) { return .None }
-        if (v.status & 4) != 0 && ((v.status & 15) != 15 || !q.ready) { return .None }
+        let q = decode_ring(mut queues, mem) ?? return .None
+        if (v.status & 4) != 0 && !q.ready { return .None }
         v.rings[i] = q
     }
     let mac = queues.u64_le() ?? return .None
@@ -78,11 +53,11 @@ priv fn decode_net(raw: [u8], id: str, mem: MemDevice) -> Option<Nic> {
 }
 
 priv fn layout_tag(count: u64, image: [u8], hot: u64) -> u64 {
-    memory_tag(count, image, hot) | (if net_size(image) != 0 { NET_FLAG } else { 0 })
+    memory_tag(count, image, hot) | (if report_size(image) != 0 { REPORT_FLAG } else { 0 }) | (if net_size(image) != 0 { NET_FLAG } else { 0 })
 }
 
 priv fn net_status(ram: Ram, count: u64, nic: Nic) -> i32 {
-    launch_status(ram, count) | (if nic.mmds { MMDS_READY } else { 0 })
+    launch_status(ram, count) | (if ram.reporting { REPORT_READY } else { 0 }) | (if nic.mmds { MMDS_READY } else { 0 })
 }
 
 // Virtio exposes MAC bytes in wire order at config offset zero. Pack the

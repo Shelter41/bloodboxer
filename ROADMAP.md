@@ -112,6 +112,8 @@ should run independently against the same test fixtures.
    through `/hotplug/memory` passed from 2 to 16 GiB on Intel KVM.
    [Best-effort shrink](benchmarks/intel-memory-resize/README.md) passed
    back to the boot floor, including recovery after memory pressure.
+   [Free-page reporting](benchmarks/intel-reclaim/README.md) lets a guest
+   return unused pages without lowering its memory ceiling.
    [Optional autoscaling](docs/guide.md#optional-memory-autoscaling) uses
    guest memory and pressure reports. Native and portable profiles retain
    the policy across snapshots.

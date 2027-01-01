@@ -190,6 +190,26 @@ def edge_checks(binary, cpus, root):
     print("Verified pending resize, invalid records, release, replug, failed delta retry and further growth")
 
 
+def reporting_check(binary, cpus, root):
+    """Plug a pool, keep the boot pages accessible, restore both devices and grow again."""
+    base = root / "reporting"
+    sock = root / "reporting.sock"
+    with supervisor(binary, sock) as p:
+        api(sock, "/balloon", dict(amount_mib=0, deflate_on_oom=False, free_page_reporting=True))
+        first = start(p, sock, cpus, movable=True)
+        held = grow(p, sock, 256, first, b"S")
+        until = time.monotonic() + 10
+        while not api(sock, "/memory-reclamation", method="GET", status=200)["reported_pages"]:
+            check(time.monotonic() < until, "no free pages reported with virtio-mem")
+            time.sleep(.1)
+        save(sock, base, first, held)
+    with supervisor(binary, sock) as p:
+        load(p, sock, base)
+        check(api(sock, "/memory-reclamation", method="GET", status=200)["active"], "lost balloon queue")
+        grow(p, sock, 512, first, b"V")
+    print("Verified reporting alongside live growth and snapshot restore")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=ROOT / "bloodboxer")
@@ -209,6 +229,7 @@ def main():
     if args.check:
         with tempfile.TemporaryDirectory() as tmp:
             edge_checks(binary, args.vcpus, Path(tmp))
+            reporting_check(binary, args.vcpus, Path(tmp))
         return
     if args.save or args.restore:
         with tempfile.TemporaryDirectory() as tmp:

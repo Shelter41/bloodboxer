@@ -21,6 +21,7 @@ For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 | --- | --- |
 | Machine | [1–8 vCPUs and 256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Tested on Intel Core i7-7700 and [AMD Ryzen 7 3700X](docs/amd-kvm.md) with KVM. Multiple vCPUs require an SMP guest with ACPI. |
 | Live memory resize | [Grow and shrink](docs/guide.md#resize-guest-memory-live) Linux guests with virtio-mem. Tested [growth to 16 GiB](benchmarks/intel-hotplug/README.md) and [8 → 4 → 2 → 8 GiB](benchmarks/intel-memory-resize/README.md) without a reboot. |
+| Free-page reporting | [Opt in](docs/guide.md#return-free-pages-to-the-host) to let Linux return unused pages to the host while keeping the same guest RAM size. [Host PSS fell from 823 to 141 MiB](benchmarks/intel-reclaim/README.md) after the guest freed 704 MiB. |
 | Memory autoscaling | [Opt in](docs/guide.md#optional-memory-autoscaling) to grow under pressure and release RAM after a quiet period. Requires a guest reporter. [Test results](benchmarks/intel-autoscale/README.md). |
 | Linux boot | Uncompressed ELF kernel with an [initramfs](docs/guide.md#boot-linux) or a [writable ext4 root disk](docs/guide.md#boot-a-writable-root-disk). |
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. [Copy-on-write disk clones](docs/guide.md#copy-on-write-disks) on reflink-capable filesystems. |

@@ -9,6 +9,22 @@ priv fn machine_json(vm: ApiState) -> str {
     "{\"vcpu_count\":${vm.cpus},\"mem_size_mib\":${vm.memory},\"huge_pages\":\"${vm.huge}\",\"smt\":false,\"track_dirty_pages\":${vm.dirty},\"pcie_hotplug_ports\":0}"
 }
 
+priv fn balloon_json() -> str {
+    "{\"amount_mib\":0,\"deflate_on_oom\":false,\"stats_polling_interval_s\":0,\"free_page_hinting\":false,\"free_page_reporting\":true}"
+}
+
+priv fn configure_balloon(mut vm: ApiState, doc: std.json.Value) -> bool {
+    if !fields(doc, ["amount_mib", "deflate_on_oom", "stats_polling_interval_s", "free_page_hinting", "free_page_reporting"])
+        || std.json.encode(doc.get("amount_mib") ?? return false) != "0"
+        || std.json.encode(doc.get("free_page_reporting") ?? return false) != "true" { return false }
+    for key in ["deflate_on_oom", "free_page_hinting"] {
+        if has(doc, key) && std.json.encode(doc.get(key) ?? return false) != "false" { return false }
+    }
+    if has(doc, "stats_polling_interval_s") && std.json.encode(doc.get("stats_polling_interval_s") ?? return false) != "0" { return false }
+    vm.reporting = true
+    true
+}
+
 priv fn optional_string(value: str) -> str {
     if value == "" { "null" } else { std.json.encode(value) }
 }
@@ -16,6 +32,7 @@ priv fn optional_string(value: str) -> str {
 // Rebuild from committed state. Never return the last unvalidated request,
 // drive data from an unsuccessful restore, or the MMDS contents.
 priv fn export_config(vm: ApiState) -> str {
+    let balloon = if vm.reporting { balloon_json() } else { "null" }
     let machine = machine_json(vm)
     let hot = if vm.hot == 0 { "null" } else {
         "{\"total_size_mib\":${vm.hot},\"block_size_mib\":2,\"slot_size_mib\":128}"
@@ -44,7 +61,7 @@ priv fn export_config(vm: ApiState) -> str {
         let uds = std.json.encode(vm.vsock)
         "{\"guest_cid\":3,\"uds_path\":$uds}"
     }
-    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":null,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":$mmds,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":${hot}${scaling},\"device-passthrough\":[]}"
+    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":$balloon,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":$mmds,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":${hot}${scaling},\"device-passthrough\":[]}"
 }
 
 priv fn present(doc: std.json.Value, key: str) -> bool {
@@ -212,4 +229,18 @@ priv fn live_hotplug(mut vm: ApiState, mib: u64) -> Reply needs { Supervisor } {
     let plugged = status & 65535
     let requested = status >> 16
     ok("{\"total_size_mib\":${vm.hot},\"block_size_mib\":2,\"slot_size_mib\":128,\"requested_size_mib\":$requested,\"plugged_size_mib\":$plugged}")
+}
+
+test "balloon configuration accepts only zero-target reporting" {
+    let vm = ApiState {}
+    for raw in ["{\"amount_mib\":1,\"free_page_reporting\":true}",
+                "{\"amount_mib\":0,\"free_page_reporting\":true,\"free_page_hinting\":true}",
+                "{\"amount_mib\":0,\"free_page_reporting\":true,\"stats_polling_interval_s\":1}",
+                "{\"amount_mib\":0,\"free_page_reporting\":false}"] {
+        let doc = std.json.decode_value_bytes(raw, 32) ?? std.json.Value.Null
+        assert !configure_balloon(mut vm, doc) && !vm.reporting
+    }
+    let valid = std.json.decode_value_bytes(balloon_json(), 32) ?? std.json.Value.Null
+    assert configure(mut vm, "/balloon", valid) && vm.reporting
+    assert std.text.contains(export_config(vm), balloon_json())
 }

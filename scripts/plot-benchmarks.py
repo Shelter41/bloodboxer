@@ -254,11 +254,39 @@ def clones(name, source, title, setup):
           rows, savings=True)
 
 
+def reclamation():
+    trials = load("reclaim/paired")["trials"]
+    fig = Figure(figsize=(10, 4.7), facecolor=BG)
+    fig.text(.035, .89, "Host memory after Linux frees 704 MiB", fontsize=19, weight="bold", color=TEXT)
+    fig.text(.035, .815, "Median process PSS   /   Intel i7-7700   /   2 vCPUs, 1 GiB guest   /   3 trials per setting",
+             fontsize=11.5, color=MUTED)
+    ax = fig.add_axes([.09, .16, .86, .51], facecolor=BG)
+    for name, color, marker in [("Bloodboxer", RED, "o"), ("Firecracker", BLUE, "s")]:
+        for enabled in (False, True):
+            series = [[r["peak_pss_kib"], *r["after_free_pss_kib"]] for r in trials
+                      if r["vmm"] == name and r["reporting"] == enabled]
+            points = [statistics.median(column) / 1024 for column in zip(*series)]
+            label = f"{name} " + ("on" if enabled else "off")
+            ax.plot(points, color=color, marker=marker, markersize=7 if name == "Bloodboxer" else 4,
+                    linestyle="-" if enabled else "--", linewidth=2, label=label)
+    ax.set_xticks(range(len(points)))
+    ax.set_yticks(range(0, 1000, 200))
+    ax.set_ylim(0, 900)
+    ax.set_ylabel("MiB", color=TEXT)
+    ax.set_xlabel("Seconds after release (0 = before release)", color=TEXT, labelpad=8)
+    ax.tick_params(colors=MUTED)
+    ax.spines[:].set_visible(False)
+    ax.grid(axis="y", color=GRAY, alpha=.25)
+    ax.legend(loc="lower center", bbox_to_anchor=(.5, 1), ncols=4, frameon=False, labelcolor=TEXT)
+    fig.savefig(ASSETS / "intel-reclaim.png", dpi=180)
+
+
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     clones("clones", "clones/paired", "Network restore to first command reply", "1 vCPU, 256 MiB per guest")
     clones("cow", "cow/reflink", "Ubuntu disk clone to first synced command reply",
            "RAM-backed XFS   /   Reflinks for both VMMs")
+    reclamation()
     highlights()
     dirty()
     persistence()

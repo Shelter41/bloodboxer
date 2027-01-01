@@ -411,10 +411,14 @@ test "hotplug aperture is separate from boot RAM and fits the portable profile" 
     assert hot_range(MEM_BASE + MEM_SLOT - 1, 1, MEM_SLOT)
     assert !hot_range(MEM_BASE + MEM_SLOT - 1, 2, MEM_SLOT)
     assert !hot_range(0xffffffffffffffff, 1, MEM_SLOT)
-    let tables = machine_tables(true, true, true, .Compatible, 8, true)
+    let tables = machine_tables(true, true, true, .Compatible, 8, true, false)
     let length = std.bytes.load_u32_le(tables, 644).to_u64()
     assert length <= 384 && checksum(tables[640..640 + length]) == 0
     assert std.bytes.load_u32_le(tables, 676 + 60 + 60 + 61 + 48) == MEM_MMIO.to_u32()
+    let all = machine_tables(true, true, true, .Compatible, 8, true, true)
+    assert std.bytes.load_u32_le(all, 644).to_u64() == length + 61
+    assert checksum(all[640..640 + length + 61]) == 0
+    assert std.bytes.load_u32_le(all, 676 + 60 + 60 + 61 + 61 + 48) == BALLOON_MMIO.to_u32()
 }
 
 test "virtio-mem target, mixed ranges, duplicate plug and guest rollback" {
@@ -642,4 +646,68 @@ test "link-local ARP uses both virtqueues without writing a packet to TAP" {
         assert wire16(packet, 20) == 2 && wire32(packet, 28) == META_IP
         assert wire32(packet, 38) == 0xa9fea902
     }
+}
+
+priv layer PageDiscard.Test: PageDiscard {
+    fn release(offset: u64, length: u64) -> bool {
+        offset == 4096 && length == 8192
+    }
+}
+
+test "reporting validates the full chain before discard and coalesces adjacent pages" {
+    let mem = test_mem_device()
+    let b = new_balloon(DEFAULT_RAM, 0)
+    let bytes = Vec.filled<u8>(512, 0)
+    bytes.put_u16_le(130, 1)
+    b.bus.rings[2] = test_queue()
+    b.bus.modern = true
+    b.bus.status = 15
+    entry(mut bytes, 0, 4096, 4096, 3, 1)
+    entry(mut bytes, 1, 8192, 4096, 2, 0)
+    provide { GuestMemory.Test(test_memory(bytes)), PageDiscard.Test } {
+        assert !service_reports(mut b, mem)
+    }
+    assert balloon_write(mut b, 0x20, REPORT_FEATURE)
+    for addr in [0u64, 4097, DEFAULT_RAM, LOW_LIMIT, MEM_BASE] {
+        entry(mut bytes, 1, addr, 4096, 2, 0)
+        provide { GuestMemory.Test(test_memory(bytes)), PageDiscard.Test } {
+            assert !service_reports(mut b, mem) && b.pages == 0
+        }
+    }
+    for flags in [0u16, 1, 3, 4] {
+        entry(mut bytes, 1, 8192, 4096, flags, 0)
+        provide { GuestMemory.Test(test_memory(bytes)), PageDiscard.Test } {
+            assert !service_reports(mut b, mem) && b.pages == 0
+        }
+    }
+    entry(mut bytes, 1, 8192, 4096, 2, 0)
+    provide { GuestMemory.Test(test_memory(bytes)), PageDiscard.Test } {
+        assert service_reports(mut b, mem) && b.pages == 2 && b.bus.irq
+        assert service_reports(mut b, mem) && b.pages == 2 && b.bus.rings[2].cursor == 1
+    }
+    assert balloon_write(mut b, 0x70, 0) && !b.negotiated && report_status(b) == 2
+}
+
+test "balloon snapshot restores feature and cursor but rejects damaged rings" {
+    let mem = test_mem_device()
+    let b = new_balloon(DEFAULT_RAM, mem.total)
+    for i in 0..3 {
+        b.bus.rings[i] = test_queue()
+    }
+    b.bus.rings[2].cursor = 51
+    b.negotiated = true
+    b.bus.status = 15
+    b.bus.modern = true
+    b.pages = 50
+    let raw: Vec<u8> = []
+    append_balloon(b, mut raw)
+    assert raw.len() == REPORT_RECORD
+    let .Some(reloaded) = decode_balloon(raw, mem) else { assert false; return }
+    assert reloaded.bus.rings[2].cursor == 51 && report_status(reloaded) == REPORT_ACTIVE
+    assert decode_balloon(raw[0..115], mem) is .None
+    raw[114] = 0
+    assert decode_balloon(raw, mem) is .None
+    raw[114] = 1
+    raw.put_u64_le(84, MEM_BASE)
+    assert decode_balloon(raw, mem) is .None
 }

@@ -8,6 +8,7 @@ priv struct DevicesV1 {
     uart: [u8; 11],
     controller: Controller,
     block: Option<BlockV1>,
+    balloon: Option<Balloon> = .None,
     nic: Option<Nic> = .None,
     memory: Option<MemDevice> = .None,
 }

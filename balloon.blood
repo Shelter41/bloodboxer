@@ -1,0 +1,153 @@
+namespace bloodboxer
+
+// The target stays at zero. With neither statistics nor hinting enabled,
+// Linux places the reporting queue directly after inflate and deflate.
+priv const REPORT_FEATURE: u32 = 32
+priv const REPORT_READY: i32 = 0x20000000
+priv const REPORT_ACTIVE: i32 = 0x40000000
+priv const REPORT_FLAG: u64 = 0x200
+priv const REPORT_RECORD: u64 = 116
+
+priv struct Balloon {
+    bus: Transport, negotiated: bool = false, pages: u64 = 0,
+}
+
+priv fn new_balloon(bytes: u64, hot: u64) -> Balloon {
+    let v = transport(3, REPORT_FEATURE, bytes)
+    v.hot = hot
+    Balloon { bus: v }
+}
+
+// Count successful reports, not a prediction of resident memory. Pages
+// may be reported repeatedly and may never have had physical backing.
+priv fn report_status(b: Balloon) -> i32 {
+    let active = b.negotiated && (b.bus.status & 15) == 15 && b.bus.rings[2].ready
+    (if active { REPORT_ACTIVE } else { 0 }) | std.num.min<u64>(b.pages, 0x3fffffff).to_i32()
+}
+
+priv service PageDiscard {
+    fn release(offset: u64, length: u64) -> bool
+}
+
+priv layer PageDiscard.Live(ram: Ram): PageDiscard needs { HostIo, Kvm } {
+    fn release(offset: u64, length: u64) -> bool {
+        // DONTNEED would reveal the snapshot beneath private dirty pages.
+        // On restore replace just this range with fresh anonymous pages.
+        let rc = if ram.anonymous { Kvm.discard(ram.base + offset, length) }
+            else { Kvm.protect(ram.base + offset, length, 2) }
+        if rc != 0 { return false }
+        // KVM's CPU dirty bitmap cannot see host-initiated zeroing.
+        if ram.tracking { HostIo.mark_dirty(offset, length) }
+        true
+    }
+}
+
+priv fn outside_queue(q: Ring, addr: u64, end: u64) -> bool {
+    if !q.ready { return true }
+    let n = q.count.to_u64()
+    (end <= q.desc || addr >= q.desc + 16 * n)
+        && (end <= q.avail || addr >= q.avail + 6 + 2 * n)
+        && (end <= q.used || addr >= q.used + 6 + 8 * n)
+}
+
+priv fn report_chain(mut b: Balloon, mem: MemDevice, first: u32) -> bool needs { GuestMemory, PageDiscard } {
+    let q = b.bus.rings[2]
+    let ranges: [Extent; 128] = [Extent { start: 0, end: 0 }; 128]
+    let count = 0u64
+    let index = first
+    // Copy and validate an entire chain once before releasing any pages.
+    // Never re-read guest-controlled addresses after validation.
+    for _ in 0..q.count.to_u64() {
+        let d = descriptor(q, index) ?? return false
+        if d.flags < 2 || d.length == 0 || (d.addr | d.length) % SNAP_PAGE != 0
+            || !queue_range(mem, d.addr, d.length) { return false }
+        for i in 0..3 {
+            if !outside_queue(b.bus.rings[i], d.addr, d.addr + d.length) { return false }
+        }
+        let offset = if d.addr >= MEM_BASE { b.bus.ram_bytes + (d.addr - MEM_BASE) }
+            else { ram_offset(b.bus.ram_bytes, d.addr, d.length) ?? return false }
+        if count != 0 && ranges[count - 1].end == offset {
+            ranges[count - 1].end += d.length
+        } else {
+            ranges[count] = Extent { start: offset, end: offset + d.length }
+            count += 1
+        }
+        if d.flags == 2 {
+            for i in 0..count {
+                let length = ranges[i].end - ranges[i].start
+                if !PageDiscard.release(ranges[i].start, length) { return false }
+                b.pages += length / SNAP_PAGE
+            }
+            return true
+        }
+        index = d.next
+    }
+    false
+}
+
+@budget(max_heap_allocs: 0)
+priv fn service_reports(mut b: Balloon, mem: MemDevice) -> bool needs { GuestMemory, PageDiscard } {
+    let q = b.bus.rings[2]
+    if (report_status(b) & REPORT_ACTIVE) == 0 || !ring_accessible(q, mem) { return false }
+    for _ in 0..q.count.to_u64() {
+        let item = head(q)
+        if item is .Empty { break }
+        let .Next(index) = item else { return false }
+        if !report_chain(mut b, mem, index) || !complete(mut q, index, 0) { return false }
+        b.bus.irq = true
+    }
+    b.bus.rings[2] = q
+    true
+}
+
+priv fn balloon_write(mut b: Balloon, reg: u64, value: u32) -> bool {
+    if reg == 0x104 { return value == 0 }
+    if reg == 0x50 && value != 2 { return false }
+    if !write_mmio(mut b.bus, reg, value) { return false }
+    if reg == 0x20 && b.bus.driver_sel == 0 { b.negotiated = value == REPORT_FEATURE }
+    if reg == 0x70 && value == 0 { b.negotiated = false }
+    true
+}
+
+priv fn balloon_exit(mut b: Balloon, ram: Ram, mem: MemDevice, vm: i32, area: u64, io: Mmio) -> bool needs { Kvm, HostIo, GuestMemory } {
+    if !io.write {
+        Kvm.mmio_reply(area, if io.reg == 8 { 5 } else { read_mmio(b.bus, io.reg) })
+        return true
+    }
+    let asserted = b.bus.irq
+    if !balloon_write(mut b, io.reg, io.value) { return false }
+    if io.reg == 0x50 {
+        provide { PageDiscard.Live(ram) } {
+            if !service_reports(mut b, mem) { return false }
+        }
+    }
+    asserted == b.bus.irq || Kvm.irq(vm, BALLOON_IRQ, if b.bus.irq { 1 } else { 0 }) >= 0
+}
+
+priv fn report_size(image: [u8]) -> u64 {
+    if (std.bytes.load_u64_le(image, 8) & REPORT_FLAG) != 0 { REPORT_RECORD } else { 0 }
+}
+
+// The reporting counter belongs to one process. Only transport state
+// and queue positions follow the guest across a restore.
+priv fn append_balloon(b: Balloon, mut out: Vec<u8>) {
+    append_transport(b.bus, mut out)
+    out.push(if b.negotiated { 1 } else { 0 })
+    out.push(0)
+    for i in 0..3 { append_ring(b.bus.rings[i], mut out) }
+}
+
+priv fn decode_balloon(raw: [u8], mem: MemDevice) -> Option<Balloon> {
+    if raw.len != REPORT_RECORD { return .None }
+    let b = new_balloon(mem.bus.ram_bytes, mem.total)
+    let r = std.bytes.Reader.new(raw)
+    if !decode_transport(mut b.bus, mut r) { return .None }
+    b.negotiated = r.bool() ?? return .None
+    if (r.u8() ?? 1) != 0 { return .None }
+    for i in 0..3 {
+        let q = decode_ring(mut r, mem) ?? return .None
+        if (b.bus.status & 4) != 0 && (i < 2 || b.negotiated) && !q.ready { return .None }
+        b.bus.rings[i] = q
+    }
+    .Some(b)
+}

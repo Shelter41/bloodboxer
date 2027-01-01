@@ -31,13 +31,13 @@ priv fn saved_status(path: str, expected: [u8]) -> i32 needs { Kvm } {
     let meta = own_file(Kvm.image_open("$path/snapshot/state", mut size)) catch { e => return e.rc }
     defer close_handle(move meta)
     let stride = Kvm.machine_size()
-    if size < stride || size > stride * MAX_CPUS || size % stride != 0 { return -22 }
+    if size < stride || size > stride * MAX_CPUS + REPORT_RECORD { return -22 }
     let count = size / stride
     let image = Vec.filled<u8>(size, 0)
     rc = Kvm.image_read(meta.fd, 0, mut image)
     if rc < 0 { return rc }
     let bytes = std.bytes.load_u64_le(image, 16)
-    if !valid_memory(bytes) || !matching_pair(image, image[0..40], bytes, count) { return -22 }
+    if size != count * stride + report_size(image) || !valid_memory(bytes) || !matching_pair(image, image[0..40], bytes, count) { return -22 }
     if expected.len != 0 {
         if expected.len != 16 { return -22 }
         for i in 0..16 { if expected[i] != image[24 + i] { return -22 } }
