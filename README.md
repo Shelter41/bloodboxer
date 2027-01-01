@@ -9,7 +9,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 
 For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 
-[Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [Control API](#control-api) · [How it works](#how-it-works) · [Roadmap](ROADMAP.md)
+[Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [Control API](#control-api) · [How it works](#how-it-works) · [Roadmap](ROADMAP.md) · [Star history](#star-history)
 
 > [!WARNING]
 > **Developer alpha.** Use trusted guests on an isolated test host.
@@ -291,3 +291,12 @@ it also checks the native API and simulated KVM calls. Without KVM, use
 `./scripts/test-linux.sh --tcg` for a separate software-emulated boot check.
 
 [Development guide](docs/development.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Apache 2.0 license](LICENSE)
+
+## Star history
+
+<a href="https://www.star-history.com/?repos=Shelter41%2Fbloodboxer&amp;type=date&amp;legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Shelter41/bloodboxer&amp;type=date&amp;legend=top-left&amp;theme=dark">
+    <img alt="Cumulative GitHub stars for Bloodboxer over time" src="https://api.star-history.com/chart?repos=Shelter41/bloodboxer&amp;type=date&amp;legend=top-left">
+  </picture>
+</a>
