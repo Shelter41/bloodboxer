@@ -12,6 +12,7 @@ priv struct ApiState {
     phase: str = "Not started",
     memory: u64 = 128,
     reporting: bool = false,
+    pooled: bool = false,
     hot: u64 = 0,
     policy: ScalePolicy = ScalePolicy {},
     cpus: u64 = 1,
@@ -239,6 +240,9 @@ priv fn start_vm(mut vm: ApiState) -> Reply needs { Supervisor } {
     } else if vm.vsock == "" { "linux-stdio" } else { "linux-vsock" }
     let image = if vm.disk == "" { vm.initrd.clone() } else { vm.disk.clone() }
     let cmd = if vm.disk != "" && !std.text.contains(vm.cmd, "root=") { "${vm.cmd} root=/dev/vda rw" } else { vm.cmd.clone() }
+    if vm.policy.elastic {
+        cmd = elastic_cmdline(cmd) ?? return bad("Elastic reservations require movable hotplug memory")
+    }
     let args: Vec<str> = [mode, vm.kernel.clone(), image, cmd]
     if vm.vsock != "" { args.push(vm.vsock.clone()) }
     launch_vm(mut vm, args, false, false, "")
@@ -342,6 +346,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         if body.len != 0 { return bad("GET request cannot have a body.") }
         if route == "/" { return ok("{\"id\":\"${vm.id}\",\"app_name\":\"Bloodboxer\",\"vmm_version\":\"0.0.0-dev\",\"state\":\"${vm.phase}\"}") }
         if route == "/version" { return ok("{\"firecracker_version\":\"$API_TARGET\"}") }
+        if route == "/memory-reservation" { return reservation_status(mut vm) }
         if route == "/memory-autoscaling" { return scale_status(mut vm) }
         if route == "/balloon" && vm.reporting { return ok(balloon_json()) }
         if route == "/memory-reclamation" {
@@ -375,6 +380,10 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     if method != "PUT" && method != "PATCH" { return invalid_route(method, route) }
     if body.len == 0 { return bad("Empty $method request.") }
     let doc = std.json.decode_value_bytes(body, 32) ?? return bad("Invalid JSON body")
+    if method == "PUT" && route == "/memory-reservation" {
+        if !pre { return bad(POSTBOOT) }
+        return configure_reservation(mut vm, doc)
+    }
     if method == "PUT" && route == "/memory-autoscaling" { return configure_scale(mut vm, doc) }
     if route == "/mmds/config" && method == "PUT" {
         if !pre { return bad(POSTBOOT) }
@@ -494,7 +503,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
 priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
     let doc = std.json.decode_value_bytes(src, 32) ?? return false
     if !fields(doc, ["machine-config", "boot-source", "vsock", "drives", "network-interfaces", "balloon", "cpu-config",
-        "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "memory-autoscaling", "pmem", "device-passthrough"]) { return false }
+        "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "memory-autoscaling", "memory-reservation", "pmem", "device-passthrough"]) { return false }
     // GET /vm/config includes null and empty placeholders for absent devices.
     for key in ["cpu-config", "logger", "metrics", "entropy"] {
         if present(doc, key) { return false }
@@ -505,6 +514,7 @@ priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
     for key in ["machine-config", "boot-source", "vsock", "balloon"] {
         if present(doc, key) && !configure(mut vm, "/$key", doc.get(key) ?? return false) { return false }
     }
+    if has(doc, "memory-reservation") && configure_reservation(mut vm, doc.get("memory-reservation") ?? return false).status != 204 { return false }
     if present(doc, "memory-hotplug") && !configure_hotplug(mut vm, doc.get("memory-hotplug") ?? return false) { return false }
     if has(doc, "memory-autoscaling") && configure_scale(mut vm, doc.get("memory-autoscaling") ?? return false).status != 204 { return false }
     for key in ["drives", "network-interfaces"] {
@@ -606,12 +616,12 @@ priv fn transaction(mut vm: ApiState, mut buf: [u8]) -> Reply needs { Supervisor
     bad("Headers too large")
 }
 
-priv fn serve(path: str, config: str, id: str) -> u8 needs { Kvm, Supervisor, std.sys.Stdio } {
+priv fn serve(path: str, config: str, id: str, pooled: bool) -> u8 needs { Kvm, Supervisor, std.sys.Stdio } {
     let rc = Supervisor.listen(path)
     defer Supervisor.cleanup()
     defer Supervisor.stop_child()
     if rc < 0 { return error("listen on API socket", rc) }
-    let vm = ApiState { id: id.clone() }
+    let vm = ApiState { id: id.clone(), pooled }
     let buf = Vec.filled<u8>(MAX_HEAD + MAX_BODY, 0)
     if config != "" {
         let bytes: u64 = 0

@@ -14,6 +14,7 @@ priv fn balloon_json() -> str {
 }
 
 priv fn configure_balloon(mut vm: ApiState, doc: std.json.Value) -> bool {
+    if vm.policy.elastic { return false }
     if !fields(doc, ["amount_mib", "deflate_on_oom", "stats_polling_interval_s", "free_page_hinting", "free_page_reporting"])
         || std.json.encode(doc.get("amount_mib") ?? return false) != "0"
         || std.json.encode(doc.get("free_page_reporting") ?? return false) != "true" { return false }
@@ -32,12 +33,13 @@ priv fn optional_string(value: str) -> str {
 // Rebuild from committed state. Never return the last unvalidated request,
 // drive data from an unsuccessful restore, or the MMDS contents.
 priv fn export_config(vm: ApiState) -> str {
-    let balloon = if vm.reporting { balloon_json() } else { "null" }
+    let balloon = if vm.reporting && !vm.policy.elastic { balloon_json() } else { "null" }
     let machine = machine_json(vm)
-    let hot = if vm.hot == 0 { "null" } else {
+    let hot = if vm.hot == 0 || vm.policy.elastic { "null" } else {
         "{\"total_size_mib\":${vm.hot},\"block_size_mib\":2,\"slot_size_mib\":128}"
     }
-    let scaling = if vm.policy.ceiling == 0 { "" } else { ",\"memory-autoscaling\":${scale_json(vm.policy)}" }
+    let scaling = if vm.policy.elastic { ",\"memory-reservation\":${reservation(vm.policy)}" }
+        else if vm.policy.ceiling == 0 { "" } else { ",\"memory-autoscaling\":${scale_json(vm.policy)}" }
     let kernel = std.json.encode(vm.kernel)
     let initrd = optional_string(vm.initrd)
     let args = if vm.custom_args { std.json.encode(vm.cmd) } else { "null" }
@@ -210,6 +212,7 @@ test "metadata merge deletes members, replaces arrays and stays out of configura
 }
 
 priv fn configure_hotplug(mut vm: ApiState, doc: std.json.Value) -> bool {
+    if vm.policy.elastic { return false }
     if !fields(doc, ["total_size_mib", "block_size_mib", "slot_size_mib"]) { return false }
     let total = positive_decimal(std.json.encode(doc.get("total_size_mib") ?? return false)) ?? return false
     if !valid_hotplug(if vm.memory == 128 { 256 } else { vm.memory }, total) { return false }

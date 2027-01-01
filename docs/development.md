@@ -223,6 +223,23 @@ feature state and three rings. Restore validates active rings against
 accessible RAM. Process counters start again at zero. Snapshots without
 the device keep their previous format.
 
+### Elastic reservation profile
+
+[Elastic reservations](../elastic.blood) configure the existing devices
+in one transaction. The guaranteed size equals boot RAM and the maximum
+equals the end of the hotplug pool. Preboot admission still occurs when
+the VM starts. The supervisor reads the current charge directly from the
+device loop, using the same lease that gates manual and automatic resize.
+`GET /vm/config` exports the profile once and leaves the individual device
+placeholders null so a config reload cannot apply contradictory settings.
+
+Bit 30 of the saved policy delay word identifies elastic guests. This bit
+is outside the valid delay range and keeps the private control reply
+nonnegative. Earlier policy records retain their encoding. An elastic
+restore requires both the balloon record and a destination host pool
+before mapping RAM. The pool owner, overhead and lease come from the
+destination. A missing pool fails closed.
+
 ### Host memory pool
 
 [Blood owns admission](../memory_pool.blood). The linear owner of the

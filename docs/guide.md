@@ -308,6 +308,80 @@ concurrent VMs can compete for the same capacity. A guest can misreport its usag
 host limits and admission controls. See the [measurements](../benchmarks/intel-autoscale/README.md)
 and [policy details](development.md#memory-autoscaling).
 
+### Elastic sandbox reservations
+
+Use this profile when a sandbox usually needs less RAM than its largest
+job. A 512 MiB guarantee and 4 GiB maximum start Linux with 512 MiB and
+expose another 3,584 MiB through virtio-mem. At 128 MiB of configured
+overhead, the host pool reserves 640 MiB at boot. It charges up to
+4,224 MiB if the guest reaches its ceiling.
+
+**Prepare the guest.** Include the [memory reporter](#optional-memory-autoscaling)
+and the Linux drivers for [live resize](#resize-guest-memory-live) and
+[free-page reporting](#return-free-pages-to-the-host). Run the reporter
+as root inside the guest. Bloodboxer adds `memhp_default_state=online_movable`
+when absent and rejects a conflicting value. Without fresh guest reports,
+automatic growth will not start. Size the guarantee for startup and
+unpredictable bursts. Sudden allocations can outrun hotplug and cause
+an out-of-memory kill.
+
+**Choose a guarantee for the workload.** Linux needs space in boot RAM
+for kernel data structures as it brings new memory online. In our
+[KVM test](../benchmarks/intel-reservation/README.md#growth-and-reclaim),
+a guest starting at 512 MiB reached 4 GiB across two jobs. A single job
+that kept its early allocations sometimes stalled below the ceiling.
+For that job, starting at 1,152 MiB let it reach 4 GiB and shrink fully.
+Test the peak startup allocation and growth pattern with your own kernel.
+
+**Start the supervisor.** Choose a [shared host budget](#share-a-host-memory-budget)
+that fits your machine. The [example](../examples/reservation-pool.json)
+allocates 8 GiB for guest commitments including overhead. Use the same
+stable local file for every participant.
+
+```sh
+export BLOODBOXER_MEMORY_POOL="$PWD/examples/reservation-pool.json"
+./build/bloodboxer --api-sock ./vm.sock
+```
+
+**Before InstanceStart**, send the [reservation object](../examples/memory-reservation.json)
+from another terminal. You can also use it as the value of
+`memory-reservation` in a boot configuration passed to `--config-file`.
+
+```sh
+curl --fail-with-body --unix-socket ./vm.sock -X PUT http://localhost/memory-reservation \
+  -H 'Content-Type: application/json' --data-binary @examples/memory-reservation.json
+curl --fail-with-body --unix-socket ./vm.sock http://localhost/memory-reservation
+```
+
+Set `guaranteed_mib` to at least 256 and `maximum_mib` to at most
+16,384. The difference must be a positive multiple of 128 MiB. If you
+configure `machine-config`, use the guarantee for `mem_size_mib`. Omit
+separate balloon, hotplug and autoscaling configuration. The profile
+enables reporting and uses the existing 85% growth, 70% target and 40%
+shrink thresholds. The optional `shrink_delay_seconds` defaults to 30
+and accepts 1–86,400. Pool pressure can shorten the idle delay. The
+profile owns the memory policy until shutdown.
+
+**Inspect the VM.** GET returns the profile and a null allocation before
+launch. Once running or paused, `allocation` includes the total pool
+charge, overhead and extra burst capacity in MiB. A pending growth counts
+immediately. A pending reduction counts until unplug completes. Use these
+readings alongside guest usage, actual hotplug progress and driver status.
+
+```sh
+curl --fail-with-body --unix-socket ./vm.sock http://localhost/memory-reservation
+curl --fail-with-body --unix-socket ./vm.sock http://localhost/memory-autoscaling
+curl --fail-with-body --unix-socket ./vm.sock http://localhost/hotplug/memory
+curl --fail-with-body --unix-socket ./vm.sock http://localhost/memory-reclamation
+```
+
+A guarantee reserves capacity in the configured pool. Physical memory is
+allocated on demand. The maximum is a limit, with growth subject to
+admission and guest cooperation. External schedulers still own their
+reservations. Snapshot restore requires a pool on the destination and
+rechecks the saved commitment there. See the [benchmark and lifecycle
+checks](../benchmarks/intel-reservation/README.md).
+
 ### Share a host memory budget
 
 By default each VM makes its own resize decisions. For several VMs on
@@ -716,6 +790,7 @@ ends the instance because the supervisor cannot establish its state.
 | --- | --- |
 | Inspect | GET / for instance details, GET /version for the API target and GET /vm/config for the current configuration |
 | Configure | PUT /machine-config with 1–8 vCPUs and 256–16384 MiB. PATCH changes individual fields before boot. PUT /boot-source takes a kernel and optional boot arguments. Choose an initrd or one writable root drive. |
+| Elastic reservation | [PUT /memory-reservation](#elastic-sandbox-reservations) before boot. GET reads the profile and current pool charge. |
 | Reclamation | PUT /balloon before boot. GET /balloon reads the configuration and GET /memory-reclamation reports [driver activity](#return-free-pages-to-the-host). |
 | Memory | PUT /hotplug/memory before boot. PATCH updates the [pool target](#resize-guest-memory-live) and GET reports progress. |
 | Disk | PUT /drives/{drive_id} before boot. PATCH the same ID and path to [refresh capacity](#boot-a-writable-root-disk). |

@@ -1,0 +1,91 @@
+namespace bloodboxer
+
+// The guarantee is boot RAM. Only the difference up to the ceiling is
+// movable. Keep these defaults aligned with the standalone reporter example.
+priv fn reservation(p: ScalePolicy) -> str {
+    "{\"guaranteed_mib\":${p.floor},\"maximum_mib\":${p.ceiling},\"shrink_delay_seconds\":${p.delay}}"
+}
+
+priv fn configure_reservation(mut vm: ApiState, doc: std.json.Value) -> Reply {
+    if !vm.pooled { return bad("Elastic reservations require BLOODBOXER_MEMORY_POOL") }
+    if !fields(doc, ["guaranteed_mib", "maximum_mib", "shrink_delay_seconds"]) { return bad(INVALID) }
+    let floor = memory_mib(std.json.encode(doc.get("guaranteed_mib") ?? return bad(INVALID))) ?? return bad(INVALID)
+    let ceiling = memory_mib(std.json.encode(doc.get("maximum_mib") ?? return bad(INVALID))) ?? return bad(INVALID)
+    let delay = if has(doc, "shrink_delay_seconds") {
+        positive_decimal(std.json.encode(doc.get("shrink_delay_seconds") ?? return bad(INVALID))) ?? return bad(INVALID)
+    } else { 30u64 }
+    if !vm.policy.elastic && (vm.hot != 0 || vm.reporting || (vm.memory != 128 && vm.memory != floor)) {
+        return bad("Use the guaranteed boot size and omit separate balloon and memory policies")
+    }
+    if floor >= ceiling || !valid_hotplug(floor, ceiling - floor) {
+        return bad("Maximum must exceed guarantee by a multiple of 128 MiB")
+    }
+    let policy = ScalePolicy { elastic: true, floor, ceiling, delay, grow: 85, target: 70, shrink: 40 }
+    if !valid_scale(policy, floor, ceiling - floor) { return bad(INVALID) }
+    vm.policy = policy
+    vm.memory = floor
+    vm.hot = ceiling - floor
+    vm.reporting = true
+    done()
+}
+
+priv fn reservation_status(mut vm: ApiState) -> Reply needs { Supervisor } {
+    if !vm.policy.elastic { return bad("No elastic reservation configured") }
+    let profile = reservation(vm.policy)
+    if vm.phase == "Not started" { return ok("{\"profile\":$profile,\"allocation\":null}") }
+    // Read the actual lease from the device loop, including pending
+    // growth and partially completed unplug. Never infer it from RSS.
+    let word = control_request(mut vm, ['A', 4])
+    if word < 0 { return bad("Cannot read reservation") }
+    let overhead = (word >> 16).to_u64()
+    let charge = (word & 65535).to_u64()
+    let burst = charge - overhead - vm.policy.floor
+    ok("{\"profile\":$profile,\"allocation\":{\"charged_mib\":$charge,\"overhead_mib\":$overhead,\"burst_mib\":$burst}}")
+}
+
+priv fn elastic_cmdline(cmd: str) -> Option<str> {
+    let movable = false
+    for part in std.text.split(cmd, " ") {
+        if part == "--" { break }
+        if std.text.starts_with(part, "memhp_default_state=") {
+            if part != "memhp_default_state=online_movable" { return .None }
+            movable = true
+        }
+    }
+    if movable { return .Some(cmd.clone()) }
+    .Some("memhp_default_state=online_movable $cmd")
+}
+
+test "elastic reservation validates bounds before committing any device" {
+    let vm = ApiState {}
+    let doc = std.json.decode_value_bytes("{\"guaranteed_mib\":512,\"maximum_mib\":4096}", 8) ?? std.json.Value.Null
+    assert configure_reservation(mut vm, doc).status == 400 && !vm.reporting
+    vm.pooled = true
+    assert configure_reservation(mut vm, doc).status == 204 && vm.reporting
+    assert vm.memory == 512 && vm.hot == 3584 && vm.policy.elastic && vm.policy.delay == 30
+    let before = export_config(vm)
+    assert std.text.contains(before, reservation(vm.policy))
+    for raw in ["{\"guaranteed_mib\":512,\"maximum_mib\":512}",
+                "{\"guaranteed_mib\":128,\"maximum_mib\":4096}",
+                "{\"guaranteed_mib\":512,\"maximum_mib\":513}",
+                "{\"guaranteed_mib\":512,\"maximum_mib\":16385}",
+                "{\"guaranteed_mib\":512,\"maximum_mib\":4096,\"shrink_delay_seconds\":0}"] {
+        let invalid = std.json.decode_value_bytes(raw, 8) ?? std.json.Value.Null
+        assert configure_reservation(mut vm, invalid).status == 400 && export_config(vm) == before
+    }
+    assert !valid_scale(vm.policy, 384, 3712)
+    assert elastic_cmdline("memhp_default_state=online") is .None
+    assert elastic_cmdline("quiet") is .Some("memhp_default_state=online_movable quiet")
+}
+
+test "saved elastic profile retains pool requirement and rejects incompatible geometry" {
+    let ram = Ram { base: 0, bytes: 512 * MIB, hot: 3584 * MIB, tracking: true, anonymous: true }
+    let d = memory_device(ram)
+    d.scaling.policy = ScalePolicy { elastic: true, floor: 512, ceiling: 4096, grow: 85, target: 70, shrink: 40, delay: 30 }
+    let raw: Vec<u8> = []
+    append_memory(d, mut raw)
+    let .Some(saved) = decode_memory(raw, ram) else { assert false; return }
+    assert saved.scaling.policy.elastic && saved.scaling.policy.delay == 30
+    raw.put_u32_le(HOT_RECORD, 512 | (2048 << 16))
+    assert decode_memory(raw, ram) is .None
+}

@@ -1,0 +1,5 @@
+{
+  "guaranteed_mib": 512,
+  "maximum_mib": 4096,
+  "shrink_delay_seconds": 30
+}

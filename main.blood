@@ -508,7 +508,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         }
         if sock == "" { return 2 }
         provide { Kvm, Supervisor } {
-            return serve(sock, config, if id == "" { "anonymous-instance" } else { id })
+            return serve(sock, config, if id == "" { "anonymous-instance" } else { id }, (std.os.env("BLOODBOXER_MEMORY_POOL") ?? "") != "")
         }
     }
     if !(args.len() == 4 && (args[0] == "linux" || args[0] == "linux-stdio"))

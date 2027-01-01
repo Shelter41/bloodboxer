@@ -121,6 +121,9 @@ should run independently against the same test fixtures.
    launch, restore, manual growth and autoscaling on one host. The
    [contention test](benchmarks/intel-pool/README.md) checks handoff
    between competing VMs and cleanup after a crash.
+   [Elastic reservations](docs/guide.md#elastic-sandbox-reservations) bind
+   a guaranteed boot size and ceiling to the pool. The [density benchmark](benchmarks/intel-reservation/README.md)
+   exercises concurrent gzip jobs in 10, 25 and 50 live guests.
    [Full and incremental saves](benchmarks/intel-hotplug-snapshots/README.md)
    preserve the queue, block map, target and plugged RAM. Further growth
    passed on Intel with native and portable-v2 profiles. Cross-vendor

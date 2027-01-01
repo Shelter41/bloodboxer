@@ -1,0 +1,469 @@
+{
+  "host": "7.1.6",
+  "cpu_profile": "host",
+  "profile": {
+    "guaranteed_mib": 512,
+    "maximum_mib": 4096,
+    "shrink_delay_seconds": 1
+  },
+  "sha256": {
+    "elastic": "addce71cd326cd06dd0a9041eeed5b6c684e5954ecb6cb5dcf31a3f6fa74acf8",
+    "fixed": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "baseline": "e482352b98054923763b50701cc49f9ffc6202696092cae6d36d1b8b94e11eae",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "guest": "4fbd71200077db4ccee6cb92dbeaee84f8ee73a09f5e46612ba09706305bf5ca",
+    "cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4"
+  },
+  "trials": [
+    {
+      "guests": 10,
+      "active": 1,
+      "mode": "elastic",
+      "start": {
+        "pss_kib": 1146465,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 6400,
+          "free_mib": 29184,
+          "growth_waiting": false,
+          "members": 10,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "loaded": {
+        "pss_kib": 1763013,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 7040,
+          "free_mib": 28544,
+          "growth_waiting": false,
+          "members": 10,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "gzip_ms": [
+        [
+          161.762
+        ],
+        [
+          157.076
+        ],
+        [
+          159.444
+        ]
+      ],
+      "median_ms": 159.444,
+      "idle": {
+        "pss_kib": 1149876,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 6400,
+          "free_mib": 29184,
+          "growth_waiting": false,
+          "members": 10,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      }
+    },
+    {
+      "guests": 25,
+      "active": 3,
+      "mode": "elastic",
+      "start": {
+        "pss_kib": 2864361,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 16000,
+          "free_mib": 19584,
+          "growth_waiting": false,
+          "members": 25,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "loaded": {
+        "pss_kib": 4711598,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 17920,
+          "free_mib": 17664,
+          "growth_waiting": false,
+          "members": 25,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "gzip_ms": [
+        [
+          164.347,
+          165.135,
+          165.101
+        ],
+        [
+          163.35,
+          163.878,
+          162.794
+        ],
+        [
+          163.255,
+          162.467,
+          162.361
+        ]
+      ],
+      "median_ms": 163.35,
+      "idle": {
+        "pss_kib": 2870760,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 16000,
+          "free_mib": 19584,
+          "growth_waiting": false,
+          "members": 25,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      }
+    },
+    {
+      "guests": 50,
+      "active": 5,
+      "mode": "elastic",
+      "start": {
+        "pss_kib": 5727447,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 32000,
+          "free_mib": 3584,
+          "growth_waiting": false,
+          "members": 50,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "loaded": {
+        "pss_kib": 8802975,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 35200,
+          "free_mib": 384,
+          "growth_waiting": false,
+          "members": 50,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "gzip_ms": [
+        [
+          210.18,
+          167.355,
+          166.794,
+          211.299,
+          169.072
+        ],
+        [
+          168.065,
+          208.134,
+          166.443,
+          208.489,
+          167.296
+        ],
+        [
+          165.958,
+          172.476,
+          173.095,
+          208.542,
+          208.82
+        ]
+      ],
+      "median_ms": 172.476,
+      "idle": {
+        "pss_kib": 5733729,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 32000,
+          "free_mib": 3584,
+          "growth_waiting": false,
+          "members": 50,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      }
+    },
+    {
+      "guests": 10,
+      "active": 1,
+      "mode": "fixed",
+      "start": {
+        "pss_kib": 2571278
+      },
+      "loaded": {
+        "pss_kib": 3177615
+      },
+      "gzip_ms": [
+        [
+          158.806
+        ],
+        [
+          156.599
+        ],
+        [
+          156.074
+        ]
+      ],
+      "median_ms": 156.599,
+      "idle": {
+        "pss_kib": 2587987
+      }
+    },
+    {
+      "guests": 25,
+      "active": 3,
+      "mode": "fixed",
+      "start": {
+        "pss_kib": 6438160
+      },
+      "loaded": {
+        "pss_kib": 8242156
+      },
+      "gzip_ms": [
+        [
+          170.255,
+          171.873,
+          164.386
+        ],
+        [
+          162.237,
+          162.769,
+          162.408
+        ],
+        [
+          162.624,
+          169.106,
+          169.638
+        ]
+      ],
+      "median_ms": 164.386,
+      "idle": {
+        "pss_kib": 6473744
+      }
+    },
+    {
+      "guests": 50,
+      "active": 5,
+      "mode": "fixed",
+      "start": {
+        "pss_kib": 12895110
+      },
+      "loaded": {
+        "pss_kib": 15879382
+      },
+      "gzip_ms": [
+        [
+          207.063,
+          164.856,
+          166.616,
+          169.609,
+          208.909
+        ],
+        [
+          164.886,
+          206.777,
+          206.296,
+          166.294,
+          165.597
+        ],
+        [
+          165.216,
+          207.177,
+          165.358,
+          166.428,
+          207.05
+        ]
+      ],
+      "median_ms": 166.616,
+      "idle": {
+        "pss_kib": 12930578
+      }
+    },
+    {
+      "guests": 10,
+      "active": 1,
+      "mode": "baseline",
+      "start": {
+        "pss_kib": 1145496,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 6400,
+          "free_mib": 29184,
+          "growth_waiting": false,
+          "members": 10,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "loaded": {
+        "pss_kib": 1762338,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 7040,
+          "free_mib": 28544,
+          "growth_waiting": false,
+          "members": 10,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "gzip_ms": [
+        [
+          159.636
+        ],
+        [
+          157.076
+        ],
+        [
+          158.752
+        ]
+      ],
+      "median_ms": 158.752,
+      "idle": {
+        "pss_kib": 1149223,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 6400,
+          "free_mib": 29184,
+          "growth_waiting": false,
+          "members": 10,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      }
+    },
+    {
+      "guests": 25,
+      "active": 3,
+      "mode": "baseline",
+      "start": {
+        "pss_kib": 2864970,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 16000,
+          "free_mib": 19584,
+          "growth_waiting": false,
+          "members": 25,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "loaded": {
+        "pss_kib": 4712406,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 17920,
+          "free_mib": 17664,
+          "growth_waiting": false,
+          "members": 25,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "gzip_ms": [
+        [
+          162.804,
+          164.769,
+          164.485
+        ],
+        [
+          161.993,
+          162.445,
+          162.331
+        ],
+        [
+          161.984,
+          162.261,
+          161.889
+        ]
+      ],
+      "median_ms": 162.331,
+      "idle": {
+        "pss_kib": 2871375,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 16000,
+          "free_mib": 19584,
+          "growth_waiting": false,
+          "members": 25,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      }
+    },
+    {
+      "guests": 50,
+      "active": 5,
+      "mode": "baseline",
+      "start": {
+        "pss_kib": 5727449,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 32000,
+          "free_mib": 3584,
+          "growth_waiting": false,
+          "members": 50,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "loaded": {
+        "pss_kib": 8803085,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 35200,
+          "free_mib": 384,
+          "growth_waiting": false,
+          "members": 50,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      },
+      "gzip_ms": [
+        [
+          211.652,
+          168.026,
+          211.814,
+          168.506,
+          175.073
+        ],
+        [
+          167.037,
+          173.048,
+          211.142,
+          174.412,
+          210.631
+        ],
+        [
+          173.077,
+          209.696,
+          172.474,
+          210.024,
+          165.367
+        ]
+      ],
+      "median_ms": 174.412,
+      "idle": {
+        "pss_kib": 5733884,
+        "pool": {
+          "budget_mib": 35584,
+          "charged_mib": 32000,
+          "free_mib": 3584,
+          "growth_waiting": false,
+          "members": 50,
+          "overhead_mib": 128,
+          "host_reserve_mib": 512
+        }
+      }
+    }
+  ]
+}

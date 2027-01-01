@@ -16,8 +16,15 @@
 
 #define MIB (1024UL * 1024)
 
+#ifdef ELASTIC_WORKLOAD
+#include "elastic-workload.h"
+#define WORKSPACE_MIB 3072
+#else
+#define WORKSPACE_MIB 704
+#endif
+
 static int workload(int fd) {
-    volatile uint8_t *mem = mmap(NULL, 704 * MIB, PROT_READ | PROT_WRITE,
+    volatile uint8_t *mem = mmap(NULL, WORKSPACE_MIB * MIB, PROT_READ | PROT_WRITE,
                                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (mem == MAP_FAILED) return 2;
     size_t held = 0;
@@ -25,6 +32,13 @@ static int workload(int fd) {
     while (read(fd, &c, 1) == 1) {
         if (c == 'Q') return 0;
         size_t goal = c == 'A' ? 416 : c == 'B' ? 656 : c == 'C' ? 704 : c == 'D' ? 64 : held;
+#ifdef ELASTIC_WORKLOAD
+        if (c == 'G' && compress_logs()) return 7;
+        if (c == 'E') goal = 992;
+        if (c == 'F') goal = 1552;
+        if (c == 'H') goal = 2336;
+        if (c == 'I') goal = 3072;
+#endif
         for (size_t i = 0; i < (goal > held ? goal : held) * MIB; i += 4096) {
             uint8_t v = 1 + (i / 4096) % 251;
             if (i < held * MIB && mem[i] != v) return 3;
@@ -44,6 +58,9 @@ int main(void) {
     mkdir("/dev", 0755);
     if (mount("proc", "/proc", "proc", 0, NULL)) return 1;
     mknod("/dev/ttyS0", S_IFCHR | 0600, makedev(4, 64));
+#ifdef ELASTIC_WORKLOAD
+    mknod("/dev/null", S_IFCHR | 0666, makedev(1, 3));
+#endif
     int fd = open("/dev/ttyS0", O_RDWR | O_NOCTTY);
     struct termios attrs;
     if (fd < 0 || tcgetattr(fd, &attrs)) return 1;

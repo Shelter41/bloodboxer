@@ -314,11 +314,38 @@ def memory_pool():
     fig.savefig(ASSETS / "intel-pool.png", dpi=180)
 
 
+def reservations():
+    trials = load("reservation/paired")["trials"]
+    sizes = [r["guests"] for r in trials if r["mode"] == "elastic"]
+    fig = Figure(figsize=(10, 4.8), facecolor=BG)
+    fig.text(.035, .89, "Host memory across live sandboxes", fontsize=19, weight="bold", color=TEXT)
+    fig.text(.035, .81, "Intel i7-7700   /   1 vCPU each   /   Free-page reporting on   /   Total process PSS in GiB",
+             fontsize=11, color=MUTED)
+    for x, label, color in [(.035, "Elastic 512 MiB to 4 GiB", RED), (.47, "Firecracker v1.19.0 fixed 4 GiB", BLUE)]:
+        fig.text(x, .703, "■  " + label, color=color, fontsize=11.5, weight="bold")
+    limit = max(r[k]["pss_kib"] for k in ("loaded", "idle") for r in trials) / 1048576 * 1.28
+    for pos, key, title in [(.12, "loaded", "Working set loaded"), (.595, "idle", "8 seconds after release")]:
+        ax = fig.add_axes([pos, .08, .37, .455], facecolor=BG)
+        ax.set_ylim(len(sizes) - .5, -.5)
+        ax.set_xlim(0, limit)
+        ax.set_axis_off()
+        ax.set_title(title, fontsize=12, color=TEXT, pad=12, weight="bold")
+        for i, size in enumerate(sizes):
+            ax.annotate(f"{size} VMs", (0, i), (-8, 0), textcoords="offset points", ha="right", va="center", color=TEXT)
+            for mode, color, y in [("elastic", RED, i - .18), ("fixed", BLUE, i + .18)]:
+                row = next(r for r in trials if r["guests"] == size and r["mode"] == mode)
+                value = row[key]["pss_kib"] / 1048576
+                ax.barh(y, value, height=.28, color=color)
+                ax.annotate(f"{value:.2f}", (value, y), (5, 0), textcoords="offset points", va="center", color=TEXT)
+    fig.savefig(ASSETS / "intel-reservation.png", dpi=180)
+
+
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     clones("clones", "clones/paired", "Network restore to first command reply", "1 vCPU, 256 MiB per guest")
     clones("cow", "cow/reflink", "Ubuntu disk clone to first synced command reply",
            "RAM-backed XFS   /   Reflinks for both VMMs")
+    reservations()
     memory_pool()
     reclamation()
     highlights()

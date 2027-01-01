@@ -64,6 +64,7 @@ priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut addr
     let device = if hot != 0 {
         decode_memory(image[size - extra..size - tail], ram) ?? return -22
     } else { memory_device(ram) }
+    if device.scaling.policy.elastic && (pool.fd < 0 || report_size(image) == 0) { return -22 }
     // A snapshot carries guest state only. Admit the larger of its live
     // and pending sizes on this host before mapping or replaying RAM.
     if pool.fd >= 0 {
