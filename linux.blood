@@ -113,19 +113,19 @@ priv fn load_linux(ram: Ram, args: Vec<str>, cmd: str, net: bool, hardware: Mach
     // Read only ELF metadata into Blood. After validation, pread the payloads
     // directly into fresh guest memory without staging a second kernel image.
     let size: u64 = 0
-    let fd = Kvm.image_open(args[1], mut size)
+    let fd = kvm_image_open(args[1], mut size)
     if fd < 0 { return .None }
-    defer Kvm.close(fd)
+    defer kvm_close(fd)
     let header = Vec.filled<u8>(64, 0)
-    if Kvm.image_read(fd, 0, mut header) < 0 { return .None }
+    if kvm_image_read(fd, 0, mut header) < 0 { return .None }
     let .Some(bytes) = table_size(header, size) else { return .None }
     let table = Vec.filled<u8>(bytes, 0)
-    if Kvm.image_read(fd, std.bytes.load_u64_le(header, 32), mut table) < 0 { return .None }
+    if kvm_image_read(fd, std.bytes.load_u64_le(header, 32), mut table) < 0 { return .None }
     let disk = args[0] == "linux-block" || args[0] == "linux-block-stdio"
     let length: u64 = 0
-    let init = if disk { -1 } else { Kvm.image_open(args[2], mut length) }
+    let init = if disk { -1 } else { kvm_image_open(args[2], mut length) }
     if !disk && init < 0 { return .None }
-    defer { if init >= 0 { Kvm.close(init) } }
+    defer { if init >= 0 { kvm_close(init) } }
     if length >= low_bytes(ram.bytes) { return .None }
     let address = (low_bytes(ram.bytes) - length) / 4096 * 4096
     let entry = std.bytes.load_u64_le(header, 24)
@@ -135,14 +135,14 @@ priv fn load_linux(ram: Ram, args: Vec<str>, cmd: str, net: bool, hardware: Mach
     if ram.reporting || ram.hot != 0 || count > 1 || disk || net || args.len() == 5 {
         low.put_u64_le(PARAMS + 0x70, RSDP)
         let tables = machine_tables(args.len() == 5, disk, net, hardware, count, ram.hot != 0, ram.reporting)
-        if HostIo.load(ram.base, ram.bytes, RSDP, tables) < 0 { return .None }
+        if host_load(ram.base, ram.bytes, RSDP, tables) < 0 { return .None }
     }
-    if HostIo.load(ram.base, ram.bytes, 0, low) < 0 || (!disk && HostIo.disk_io(init, ram.base, ram.bytes, address, length, 0, 0) < 0) {
+    if host_load(ram.base, ram.bytes, 0, low) < 0 || (!disk && host_disk_io(init, ram.base, ram.bytes, address, length, 0, 0) < 0) {
         return .None
     }
     for s in kernel.segments {
         // The untouched tail of a new anonymous mapping is already zero (BSS).
-        if HostIo.disk_io(fd, ram.base, ram.bytes, s.address, s.length, s.offset, 0) < 0 {
+        if host_disk_io(fd, ram.base, ram.bytes, s.address, s.length, s.offset, 0) < 0 {
             return .None
         }
     }
@@ -199,11 +199,11 @@ priv fn controller_read(mut ctl: Controller, port: u16) -> u8 {
     ctl.response
 }
 
-priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
+priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool, ram: Ram, fd: i32, socket: bool, devices: DevicesV1, net: bool, route: Route, shared: std.sync.Mutex<Vsock>) -> u8 needs { DirtyPages, Kvm, HostIo, GuestMemory, DeviceIo, std.sys.Stdio } {
     let cpu = cpus.fds[0]
     let area = cpus.pages[0]
     let bytes: u64 = 0
-    if fd >= 0 && Kvm.disk_size(fd, mut bytes) < 0 { return 1 }
+    if fd >= 0 && kvm_disk_size(fd, mut bytes) < 0 { return 1 }
     let disk = Disk { bus: transport(1, BLOCK_FEATURES, ram.bytes), fd, sectors: bytes / 512, generation: 0 }
     let vsock = new_vsock(ram.bytes)
     let balloon = devices.balloon ?? new_balloon(ram.bytes, ram.hot)
@@ -218,10 +218,13 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
     let rx = receiver()
     let ctl = devices.controller
     let event = Exit { reason: 0, port: 0, value: 0, direction: 0 }
-    let mode = Kvm.control_mode()
+    let mode = control_mode(cpus)
     let smp = cpus.total > 1
-    if smp && Kvm.runners_open() < 0 { return error("open CPU workers", -5) }
-    defer { if smp { Kvm.runners_close() } }
+    let exits = if smp { Kvm.eventfd(0, CLOEXEC) catch { e => return error("CPU eventfd", -e.code) } } else { -1 }
+    defer { if exits >= 0 { kvm_close(exits) } }
+    let signals = if smp { Kvm.runners_open(exits) } else { -1 }
+    if smp && signals < 0 { return error("open CPU workers", signals) }
+    defer { if smp { Kvm.runners_close(); kvm_close(signals) } }
     if smp {
         for id in 0..cpus.total {
             let started = Kvm.runner_add(cpus.fds[id])
@@ -238,7 +241,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
     // A paused restore must wait for resume before probing the host pipe.
     if stdin { pending |= WAKE_INPUT }
     if smp && !initial && !release_cpus(cpus.total) { return error("start CPUs", -5) }
-    if mode == 1 && ack_machine(ram, cpus.total, nic) < 0 { return error("control", -32) }
+    if mode == 1 && ack_machine(ram, cpus, nic) < 0 { return error("control", -32) }
     loop {
         if reply_to >= 0 {
             if Kvm.runner_go(reply_to.to_u32()) < 0 { return error("complete CPU exit", -5) }
@@ -252,13 +255,13 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                     // without draining the vCPUs or synchronizing the disk.
                     if (ram.reporting || ram.hot != 0 || meta.enabled) && parked == 0 && !initial {
                         let msg: [u8; 51201] = [0; 51201]
-                        let n = Kvm.control_try(mut msg)
+                        let n = control_receive(cpus.control, mut msg, true)
                         if n < 0 { return error("device control", n) }
                         if n > 0 {
                             let rc = if msg[0] == 'F' && ram.reporting { report_status(balloon) }
                                 else if msg[0] == 'N' { metadata_control(mut meta, msg[0..n.to_u64()]) }
                                 else { memory_control(mut mem, vm, msg[0..n.to_u64()]) }
-                            if rc == -5 || Kvm.ack(rc) < 0 { return error("device control", -5) }
+                            if rc == -5 || control_ack(cpus.control, rc) < 0 { return error("device control", -5) }
                             continue
                         }
                     }
@@ -276,10 +279,10 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                     if rx.next != rx.end {
                         if smp && !release_cpus(cpus.total) { return error("resume CPUs", -5) }
                         parked = 0
-                        if Kvm.ack(-16) < 0 { return error("pause busy", -32) }
+                        if control_ack(cpus.control, -16) < 0 { return error("pause busy", -32) }
                         continue
                     }
-                    if fd >= 0 && HostIo.disk_sync(fd) < 0 { return error("pause disk sync", -5) }
+                    if fd >= 0 && host_disk_sync(fd) < 0 { return error("pause disk sync", -5) }
                     // Hold the device lock through the pause acknowledgement
                     // and resume. The worker cannot DMA while the guest sleeps.
                     let result = if route.worker {
@@ -299,7 +302,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                         let rc = receive_serial(mut rx)
                         if rc < 0 { return error("serial input", rc) }
                         let after = serial_level(regs, rx)
-                        if before != after && Kvm.irq(vm, 4, after) < 0 { return error("serial IRQ", -5) }
+                        if before != after && kvm_irq(vm, 4, after) < 0 { return error("serial IRQ", -5) }
                     }
                     // In worker mode the socket is polled, so SIGIO is
                     // reserved for a failed worker interrupting KVM_RUN.
@@ -319,9 +322,9 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
             // Finish this batch before collecting new exits so a busy
             // low-numbered CPU cannot starve the others.
             if batch == 0 {
-                let next = Kvm.runner_wait(if barrier { 1 } else { 0 }, mut event)
+                let next = kvm_runner_wait(exits, signals, barrier, mut pending)
                 if next < 0 { return error("wait for CPU exit", next) }
-                if next == 0 { pending |= event.value; continue }
+                if next == 0 { continue }
                 batch = next.to_u32()
             }
             let id = take_ready(mut batch)
@@ -338,24 +341,24 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
             reply_to = id.to_i32()
             if rc == 1 { continue }
             area = cpus.pages[id.to_u64()]
-            let decoded = Kvm.decode_exit(area, size, mut event)
+            let decoded = kvm_decode_exit(area, size, mut event)
             if decoded < 0 { return error("decode CPU exit", decoded) }
         } else {
-            let rc = Kvm.run(cpu, area, size, mut event)
+            let rc = kvm_run(cpu, area, size, mut event)
             if rc < 0 { return error("KVM_RUN", rc) }
             if event.reason == 10 { pending = event.value; continue }
         }
         if event.reason == 6 {
             let addr: u64 = 0
             let value: u32 = 0
-            let write = Kvm.mmio(area, mut addr, mut value)
+            let write = kvm_mmio(area, mut addr, mut value)
             if write < 0 { return error("decode MMIO", write) }
             // The six-byte MAC and virtio-mem fields allow narrow reads.
             if net && nic.mac != 0 && write != 1 && addr >= TAP_MMIO + 0x100 && addr < TAP_MMIO + 0x106 {
                 let width = if write == 2 { value.to_u64() } else { 4u64 }
                 let offset = addr - TAP_MMIO - 0x100
                 if width + offset > 6 { return error("invalid MAC read", -22) }
-                Kvm.config_reply(area, nic.mac >> (offset * 8))
+                kvm_config_reply(area, nic.mac >> (offset * 8))
                 continue
             }
             // Keep transport accesses and all writes strictly 32-bit.
@@ -366,7 +369,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                 }
                 let base = (addr - MEM_MMIO) & 0xfffffffffffffff8
                 let field = mem_config(mem, base).to_u64() | (mem_config(mem, base + 4).to_u64() << 32)
-                Kvm.config_reply(area, field >> ((addr % 8) * 8))
+                kvm_config_reply(area, field >> ((addr % 8) * 8))
                 continue
             }
             let .Some(target) = mmio_target(addr) else { return error("invalid MMIO", -22) }
@@ -406,7 +409,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                 let byte = serial_byte(mut rx, reg, regs[3])
                 if byte < 0 { return error("serial input", byte) }
                 let reply = serial_read(regs, reg, byte)
-                Kvm.reply(area, reply)
+                kvm_reply(area, reply)
                 if reg == 2 && (reply & 0x0f) == 2 { regs[10] = 0 }
             } else if reg < 2 && (regs[3] & 0x80) != 0 {
                 regs[8 + reg] = event.value
@@ -420,10 +423,10 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                 regs[reg] = event.value
             }
             let after = serial_level(regs, rx)
-            if before != after && Kvm.irq(vm, 4, after) < 0 { return error("serial IRQ", -5) }
+            if before != after && kvm_irq(vm, 4, after) < 0 { return error("serial IRQ", -5) }
         } else if (port == 0x60 || port == 0x64) && (route.hardware is .Compatible || (port == 0x64 && !input && event.value == 0xfe)) {
             if input {
-                Kvm.reply(area, controller_read(mut ctl, port))
+                kvm_reply(area, controller_read(mut ctl, port))
             } else if port == 0x64 && event.value == 0xfe {
                 // Linux reboot=k requests reset via the keyboard controller.
                 return 0
@@ -432,7 +435,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
             }
         } else if input {
             // The RTC is never in the middle of an update.
-            Kvm.reply(area, if port == 0x71 { 0 } else { 0xff })
+            kvm_reply(area, if port == 0x71 { 0 } else { 0xff })
         }
     }
 }

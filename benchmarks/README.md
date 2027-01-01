@@ -5,6 +5,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 | Experiment | Measurements |
 | --- | --- |
+| [Linux and KVM rewrite](intel-linux/README.md) | Nine stages, port reads, boot, commands, SMP pause and snapshot compatibility against the previous VMM and Firecracker |
 | [Copy-on-write Ubuntu disks](intel-cow/README.md) | Reflinks and regular copies, networked restore through a synced guest write, private file data at up to 50 clones |
 | [Networked clones](intel-clones/README.md) | Concurrent restore, fresh guest metadata, first command, p95 and per-clone memory |
 | [Snapshots after live growth](intel-hotplug-snapshots/README.md) | Full saves, storage, paused load, first reply and further growth after restore |

@@ -16,7 +16,7 @@ priv struct Route { hardware: Machine, irq: i32, worker: bool }
 // ACPI IRQNoFlags describes an edge-triggered IRQ. Only a transition
 // from clear to pending sends a pulse. MMIO acknowledgement rearms it.
 priv fn notify_irq(fd: i32, before: bool, after: bool) -> bool needs { HostIo } {
-    before || !after || HostIo.signal(fd) == 0
+    before || !after || host_signal(fd) == 0
 }
 
 priv fn handle_ready(mut device: Vsock, input: bool, tx: bool, irq: i32) -> bool needs { GuestMemory, DeviceIo, HostIo } {
@@ -45,7 +45,7 @@ priv fn wait_socket(mut p: std.sys.Poller, shared: std.sync.Mutex<Vsock>, stream
             if token == 3 { input = true }
         }
         if !input && !tx { continue }
-        if tx && HostIo.consume(kick) < 0 { return false }
+        if tx && host_consume(kick) < 0 { return false }
         let ok = shared.with { mut device => handle_ready(mut device, input, tx, irq) }
         if !ok { return false }
     }

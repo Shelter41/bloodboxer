@@ -87,15 +87,15 @@ priv fn fits_limit(limit: u64, current: u64, total: u64, add: u64) -> bool {
 // Pool admission adds a serialized commitment check to this local guard.
 priv fn growth_headroom(total: u64, add: u64, reserve: u64) -> bool needs { Kvm } {
     let buf: [u8; 8192] = [0; 8192]
-    let n = Kvm.cpu_file("/proc/meminfo", mut buf)
+    let n = kvm_cpu_file("/proc/meminfo", mut buf)
     if n <= 0 { return false }
     let available = host_available(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false) ?? return false
     if available < add + reserve { return false }
-    n = Kvm.cpu_file("/proc/self/cgroup", mut buf)
+    n = kvm_cpu_file("/proc/self/cgroup", mut buf)
     if n <= 0 { return false }
     let path = unified_path(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false) ?? return false
     let dir = "/sys/fs/cgroup"
-    if Kvm.cpu_file("${dir}/cgroup.controllers", mut buf) < 0 { return false }
+    if kvm_cpu_file("${dir}/cgroup.controllers", mut buf) < 0 { return false }
     let parts = std.text.split(path, "/")
     for i in 0..(parts.len() + 1) {
         if i > 0 {
@@ -103,13 +103,13 @@ priv fn growth_headroom(total: u64, add: u64, reserve: u64) -> bool needs { Kvm 
             dir.push("/")
             dir.push(parts[i - 1])
         }
-        n = Kvm.cpu_file("${dir}/memory.max", mut buf)
+        n = kvm_cpu_file("${dir}/memory.max", mut buf)
         if n == -2 { continue }
         if n <= 0 { return false }
         let text = std.text.trim(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false)
         if text == "max" { continue }
         let limit = positive_decimal(text) ?? return false
-        n = Kvm.cpu_file("${dir}/memory.current", mut buf)
+        n = kvm_cpu_file("${dir}/memory.current", mut buf)
         if n <= 0 { return false }
         let current = positive_decimal(std.text.trim(std.bytes.to_str(buf[0..n.to_u64()]) ?? return false)) ?? return false
         if !fits_limit(limit, current, total, add) { return false }
@@ -122,7 +122,7 @@ priv fn scale_sample(mut d: MemDevice, vm: i32, sample: u8) -> bool needs { Kvm 
     let boot = d.bus.ram_bytes / MIB
     let actual = boot + d.plugged / MIB
     let requested = boot + d.target / MIB
-    let now = Kvm.scale_ms().to_u64()
+    let now = kvm_scale_ms().to_u64()
     let goal = scale_goal(mut d.scaling, now, sample, actual, requested)
     if d.pool.fd >= 0 && goal == requested && d.scaling.last == now
         && d.scaling.low_since != 0 && now >= d.scaling.low_since + 1000 && pool_pressure(d.pool) {
@@ -173,7 +173,7 @@ priv fn scale_control(mut d: MemDevice, msg: [u8]) -> i32 needs { Kvm } {
         return (d.pool.held | (d.pool.overhead << 16)).to_i32()
     }
     if msg.len == 2 && msg[1] == 3 {
-        if d.scaling.last == 0 || Kvm.scale_ms().to_u64() > d.scaling.last + 1000 { return 256 }
+        if d.scaling.last == 0 || kvm_scale_ms().to_u64() > d.scaling.last + 1000 { return 256 }
         return d.scaling.sample.to_i32() + (if d.scaling.denied { 512 } else { 0 })
     }
     if msg.len != SCALE_BYTES + 1 { return -22 }

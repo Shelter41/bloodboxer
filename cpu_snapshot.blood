@@ -1,0 +1,164 @@
+namespace bloodboxer
+
+// Index list is variable-length, with exactly one u32 preceding it.
+// Portable profiles must preserve their own order, independent of host.
+priv fn register_list(cpus: Cpus, mut list: [u8]) -> i32 needs { Kvm } {
+    if list.len != 2052 { return -22 }
+    if portable_profile(cpus.profile) {
+        let n = msr_count(cpus.profile)
+        let indices = portable_msrs()
+        std.bytes.store_u32_le_slice(mut list, 0, n.to_u32())
+        for i in 0..n { std.bytes.store_u32_le_slice(mut list, 4 + 4 * i, indices[i]) }
+    } else {
+        std.bytes.store_u32_le_slice(mut list, 0, 512)
+        let rc = register_io(cpus.kvm, KVM_GET_MSR_INDEX_LIST, mut list)
+        if rc < 0 { return rc }
+    }
+    if std.bytes.load_u32_le(list, 0) > 512 { return -75 }
+    if !legacy_fpu(cpus.profile) && kvm_request(cpus.kvm, KVM_CHECK_EXTENSION, KVM_CAP_XSAVE2) > XSAVE_BYTES.to_i32() {
+        return -95
+    }
+    0
+}
+
+priv fn legacy_fpu(profile: u32) -> bool {
+    portable_profile(profile) && profile != PORTABLE_AVX2
+}
+
+priv fn compatible_record(record: [u8], list: [u8], model: u32, profile: u32, khz: u32) -> bool {
+    if record.len != MACHINE_BYTES || list.len != 2052 { return false }
+    let count = std.bytes.load_u32_le(list, 0)
+    if count > 512 || std.bytes.load_u32_le(record, 48) != khz || std.bytes.load_u32_le(record, 52) != count
+        || std.bytes.load_u32_le(record, 56) != model || std.bytes.load_u32_le(record, 60) != profile { return false }
+    for i in 0..count.to_u64() {
+        if std.bytes.load_u32_le(list, 4 + 4 * i) != std.bytes.load_u32_le(record, MSRS_OFFSET + i * 16) { return false }
+    }
+    true
+}
+
+// All offsets refer to the original x86 snapshot format. The ioctl size
+// must fit within its field, even when a host header changes.
+priv fn field_io(fd: i32, op: u64, mut record: [u8], at: u64, end: u64) -> i32 needs { Kvm } {
+    if at >= end || end > record.len { return -22 }
+    register_io(fd, op, mut record[at..end])
+}
+
+priv fn global_state(vm: i32, mut record: [u8], load: bool) -> i32 needs { Kvm } {
+    let rc = field_io(vm, if load { KVM_SET_PIT2 } else { KVM_GET_PIT2 }, mut record, PIT_OFFSET, CLOCK_OFFSET)
+    if rc < 0 { return rc }
+    rc = field_io(vm, if load { KVM_SET_CLOCK } else { KVM_GET_CLOCK }, mut record, CLOCK_OFFSET, CHIPS_OFFSET)
+    if rc < 0 { return rc }
+    for i in 0..3 {
+        let at = CHIPS_OFFSET + i * CHIP_BYTES
+        if !load { std.bytes.store_u32_le_slice(mut record, at, i.to_u32()) }
+        rc = field_io(vm, if load { KVM_SET_IRQCHIP } else { KVM_GET_IRQCHIP }, mut record, at, at + CHIP_BYTES)
+        if rc < 0 { return rc }
+    }
+    0
+}
+
+priv fn capture_cpu(vm: i32, cpus: Cpus, id: u64, mut record: [u8], stamp: PauseClock) -> i32 needs { Kvm } {
+    if record.len != MACHINE_BYTES { return -22 }
+    let cpu = cpus.fds[id]
+    let list: [u8; 2052] = [0; 2052]
+    let rc = register_list(cpus, mut list)
+    if rc < 0 { return rc }
+    let khz = kvm_request(cpu, KVM_GET_TSC_KHZ, 0)
+    if khz <= 0 { return -95 }
+    let count = std.bytes.load_u32_le(list, 0)
+    std.bytes.store_u32_le_slice(mut record, 48, khz.to_u32())
+    std.bytes.store_u32_le_slice(mut record, 52, count)
+    std.bytes.store_u32_le_slice(mut record, 56, cpus.model)
+    std.bytes.store_u32_le_slice(mut record, 60, cpus.profile)
+    rc = field_io(cpu, KVM_GET_REGS, mut record, REGS_OFFSET, SREGS_OFFSET)
+    if rc < 0 { return rc }
+    rc = field_io(cpu, KVM_GET_SREGS, mut record, SREGS_OFFSET, DEBUG_OFFSET)
+    if rc < 0 { return rc }
+    rc = field_io(cpu, KVM_GET_MP_STATE, mut record, MP_OFFSET, LAPIC_OFFSET)
+    if rc < 0 { return rc }
+    if legacy_fpu(cpus.profile) {
+        rc = field_io(cpu, KVM_GET_FPU, mut record, XSAVE_OFFSET, XCRS_OFFSET)
+    } else {
+        rc = field_io(cpu, KVM_GET_XSAVE, mut record, XSAVE_OFFSET, XCRS_OFFSET)
+        if rc < 0 { return rc }
+        rc = field_io(cpu, KVM_GET_XCRS, mut record, XCRS_OFFSET, EVENTS_OFFSET)
+    }
+    if rc < 0 { return rc }
+    rc = field_io(cpu, KVM_GET_DEBUGREGS, mut record, DEBUG_OFFSET, MP_OFFSET)
+    if rc < 0 { return rc }
+    rc = field_io(cpu, KVM_GET_LAPIC, mut record, LAPIC_OFFSET, XSAVE_OFFSET)
+    if rc < 0 { return rc }
+    rc = field_io(cpu, KVM_GET_VCPU_EVENTS, mut record, EVENTS_OFFSET, PIT_OFFSET)
+    if rc < 0 { return rc }
+    if id == 0 {
+        rc = global_state(vm, mut record, false)
+        if rc < 0 { return rc }
+        if cpus.freeze { std.bytes.store_u64_le_slice(mut record, CLOCK_OFFSET, stamp.ns) }
+    }
+    let tsc = false
+    for i in 0..count.to_u64() {
+        let index = std.bytes.load_u32_le(list, 4 + 4 * i)
+        let value = 0u64
+        rc = transfer_msr(cpu, index, mut value, false)
+        if rc < 0 { return rc }
+        if cpus.freeze && index == 0x10 { value = stamp.ticks[id]; tsc = true }
+        let at = MSRS_OFFSET + i * 16
+        std.bytes.store_u32_le_slice(mut record, at, index)
+        std.bytes.store_u64_le_slice(mut record, at + 8, value)
+    }
+    if cpus.freeze && !tsc { return -95 }
+    0
+}
+
+priv fn restore_cpu(vm: i32, cpus: Cpus, id: u64, saved: [u8], realtime: bool) -> i32 needs { Kvm } {
+    let cpu = cpus.fds[id]
+    let list: [u8; 2052] = [0; 2052]
+    let rc = register_list(cpus, mut list)
+    if rc < 0 { return rc }
+    let khz = kvm_request(cpu, KVM_GET_TSC_KHZ, 0)
+    if khz <= 0 { return -95 }
+    if !compatible_record(saved, list, cpus.model, cpus.profile, khz.to_u32()) { return -18 }
+    // Kernel requests can write back into their arguments. Keep the saved
+    // image immutable while applying the realtime policy and device state.
+    let record = Vec.filled<u8>(MACHINE_BYTES, 0)
+    for i in 0..MACHINE_BYTES { record[i] = saved[i] }
+    if id == 0 {
+        let flags = std.bytes.load_u32_le(saved, CLOCK_OFFSET + CLOCK_FLAGS)
+        if realtime && ((flags & KVM_CLOCK_REALTIME.to_u32()) == 0 ||
+            std.bytes.load_u64_le(saved, CLOCK_OFFSET + CLOCK_REALTIME_OFFSET) == 0) { return -95 }
+        record.put_u32_le(CLOCK_OFFSET + CLOCK_FLAGS, if realtime { KVM_CLOCK_REALTIME.to_u32() } else { 0 })
+        rc = global_state(vm, mut record, true)
+        if rc < 0 { return rc }
+    }
+    rc = field_io(cpu, KVM_SET_SREGS, mut record, SREGS_OFFSET, DEBUG_OFFSET)
+    if rc < 0 { return rc }
+    rc = field_io(cpu, KVM_SET_REGS, mut record, REGS_OFFSET, SREGS_OFFSET)
+    if rc < 0 { return rc }
+    if legacy_fpu(cpus.profile) {
+        rc = field_io(cpu, KVM_SET_FPU, mut record, XSAVE_OFFSET, XCRS_OFFSET)
+    } else {
+        rc = field_io(cpu, KVM_SET_XCRS, mut record, XCRS_OFFSET, EVENTS_OFFSET)
+        if rc < 0 { return rc }
+        rc = field_io(cpu, KVM_SET_XSAVE, mut record, XSAVE_OFFSET, XCRS_OFFSET)
+    }
+    if rc < 0 { return rc }
+    rc = field_io(cpu, KVM_SET_DEBUGREGS, mut record, DEBUG_OFFSET, MP_OFFSET)
+    if rc < 0 { return rc }
+    rc = field_io(cpu, KVM_SET_LAPIC, mut record, LAPIC_OFFSET, XSAVE_OFFSET)
+    if rc < 0 { return rc }
+    // Restore TSC adjustment before TSC, and the deadline timer last.
+    for pass in 0..3 {
+        for i in 0..std.bytes.load_u32_le(list, 0).to_u64() {
+            let at = MSRS_OFFSET + 16 * i
+            let index = std.bytes.load_u32_le(saved, at)
+            let order = if index == 0x10 { 1u64 } else if index == 0x6e0 { 2u64 } else { 0u64 }
+            if pass != order { continue }
+            let value = std.bytes.load_u64_le(saved, at + 8)
+            rc = transfer_msr(cpu, index, mut value, true)
+            if rc < 0 { return rc }
+        }
+    }
+    rc = field_io(cpu, KVM_SET_MP_STATE, mut record, MP_OFFSET, LAPIC_OFFSET)
+    if rc < 0 { return rc }
+    field_io(cpu, KVM_SET_VCPU_EVENTS, mut record, EVENTS_OFFSET, PIT_OFFSET)
+}

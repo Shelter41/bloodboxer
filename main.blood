@@ -12,122 +12,96 @@ priv const EXIT_HLT: u32 = 5
 // Only stateless operations on caller-owned buffers and descriptors may
 // run in the scoped I/O task. VM state, mappings and teardown stay local.
 shareable extern service HostIo {
-    fn will_need(base: u64, bytes: u64, offset: u64, length: u64) = "bb_will_need"
-    fn mark_dirty(offset: u64, length: u64) = "bb_mark_dirty"
+    fn flush(fd: i32) -> i32 fails { std.os.Errno } = "fdatasync"
+    fn load_at(fd: i32, address: u64, len: u64, offset: i64) -> i64 fails { std.os.Errno } = "pread"
+    fn save_at(fd: i32, address: u64, len: u64, offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
+    fn pid() -> i32 = "getpid"
+    fn tid() -> i32 = "gettid"
+    fn kill(pid: i32, signal: i32) -> i32 = "kill"
+    fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read"
+    fn write(fd: i32, data: [u8]) -> i64 fails { std.os.Errno } = "write"
+    fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
+    fn notify(fd: i32, n: u64) -> i32 fails { std.os.Errno } = "eventfd_write"
+    fn drain(fd: i32, mut n: u64) -> i32 fails { std.os.Errno } = "eventfd_read"
+    fn advice(base: u64, size: u64, advice: i32) -> i32 = "madvise"
+    fn copy_in(address: u64, @ptr src: [u8], n: u64) -> u64 = "memcpy"
+    fn copy_out(@ptr mut dst: [u8], address: u64, n: u64) -> u64 = "memcpy"
     fn hot_read(address: u64, mut dst: [u8]) -> i32 = "bb_hot_read"
     fn hot_write(address: u64, data: [u8]) -> i32 = "bb_hot_write"
-    fn fetch(ram: u64, size: u64, offset: u64, mut dst: [u8]) -> i32 = "bb_fetch"
-    fn disk_sync(fd: i32) -> i32 = "bb_disk_sync"
-    fn disk_io(fd: i32, ram: u64, size: u64, addr: u64, length: u64, offset: u64, writing: i32) -> i32 = "bb_disk_io"
-    fn read_ready(fd: i32, mut packet: [u8]) -> i32 = "bb_read_ready"
-    fn tap_write(fd: i32, packet: [u8]) -> i32 = "bb_tap_write"
-    fn stream_recv(fd: i32, mut data: [u8]) -> i32 = "bb_stream_recv"
-    fn stream_send(fd: i32, data: [u8]) -> i32 = "bb_stream_send"
-    fn load(address: u64, size: u64, offset: u64, code: [u8]) -> i32 = "bb_load"
-    fn signal(fd: i32) -> i32 = "bb_signal_event"
-    fn consume(fd: i32) -> i32 = "bb_consume_event"
-    fn worker_thread() -> i32 = "bb_worker_thread"
-    fn worker_failed() = "bb_worker_failed"
 }
 
 // Never retain a borrowed Blood buffer in a KVM slot.
 extern service Kvm {
-    fn event() -> i32 = "bb_event"
-    fn irqfd(vm: i32, fd: i32, line: u32, remove: i32) -> i32 = "bb_irqfd"
-    fn ioeventfd(vm: i32, fd: i32, address: u64, queue: u32, remove: i32) -> i32 = "bb_ioeventfd"
-    fn pagemap() -> i32 = "bb_pagemap"
-    fn cached(base: u64, bytes: u64, offset: u64) -> i32 = "bb_cached"
-    fn block_wakes() -> i32 = "bb_block_wakes"
-    fn overlay(fd: i32, base: u64, bytes: u64, at: u64, length: u64, offset: u64) -> i32 = "bb_overlay"
-    fn map_file(fd: i32, size: u64, offset: u64, mut address: u64) -> i32 = "bb_map_file"
-    fn control_open(kvm: i32, vm: i32, cpu: i32) -> i32 = "bb_control_open"
-    fn control_mode() -> i32 = "bb_control_mode"
-    fn discard(address: u64, size: u64) -> i32 = "bb_discard"
-    fn protect(address: u64, size: u64, enable: i32) -> i32 = "bb_protect"
-    fn control_try(mut msg: [u8]) -> i32 = "bb_control_try"
-    fn control_recv(mut msg: [u8]) -> i32 = "bb_control_recv"
-    fn ack(status: i32) -> i32 = "bb_ack"
-    fn machine_size() -> u64 = "bb_machine_size"
-    fn device_offset() -> u64 = "bb_device_offset"
-    fn random(mut data: [u8]) -> i32 = "bb_random"
-    fn read_clock(vm: i32, mut ns: u64) -> i32 = "bb_read_clock"
-    fn set_clock(vm: i32, ns: u64) -> i32 = "bb_set_clock"
-    fn read_tsc(cpu: i32, mut ticks: u64) -> i32 = "bb_read_tsc"
+    fn mkdir(dir: i32, @ptr name: [u8], mode: u32) -> i32 fails { std.os.Errno } = "mkdirat"
+    fn open_dir(dir: i32, @ptr name: [u8], flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "openat"
+    fn fork_writer(parent: i32, job: i32, base: u64, bytes: u64, state: [u8], prefix: [u8], ranges: [u64], packed: i32) -> i32 = "bb_fork_writer"
+    fn spawn(args: [u8], env: [u8], child: i32, saved: u64) -> i32 = "bb_spawn"
+    fn clock(id: i32, @ptr mut time: [i64]) -> i32 = "clock_gettime"
+    fn mask(mode: u32) -> u32 = "umask"
+    fn block(how: i32, @ptr mask: [u64], @ptr mut saved: [u64]) -> i32 fails { std.os.Errno } = "sigprocmask"
+    fn signals(fd: i32, @ptr mask: [u64], flags: i32) -> i32 fails { std.os.Errno } = "signalfd"
+    fn poll(@ptr mut fds: [u64], count: u64, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn accept(fd: i32, addr: u64, size: u64, flags: i32) -> i32 fails { std.os.Errno } = "accept4"
+    fn bind(fd: i32, @ptr addr: [u8], size: u32) -> i32 fails { std.os.Errno } = "bind"
+    fn listen(fd: i32, backlog: i32) -> i32 fails { std.os.Errno } = "listen"
+    fn wait(pid: i32, mut status: i32, flags: i32) -> i32 fails { std.os.Errno } = "waitpid"
+    fn kill(pid: i32, sig: i32) -> i32 fails { std.os.Errno } = "kill"
+    fn pair(domain: i32, kind: i32, protocol: i32, @ptr mut fds: [i32]) -> i32 fails { std.os.Errno } = "socketpair"
+    fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
+    fn option(fd: i32, level: i32, name: i32, mut val: i32, mut size: u32) -> i32 = "getsockopt"
+    fn take_pending() -> u8 = "bb_take_pending"
+    fn run_read(@ptr mut dst: [u8], address: u64, n: u64) -> u64 = "memcpy"
+    fn run_write(address: u64, @ptr data: [u8], n: u64) -> u64 = "memcpy"
+    fn pwrite(fd: i32, data: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
+    fn fcntl(fd: i32, op: i32, ...value: i32) -> i32 fails { std.os.Errno } = "fcntl"
+    fn pid() -> i32 = "getpid"
+    fn socket(domain: i32, kind: i32, protocol: i32) -> i32 fails { std.os.Errno } = "socket"
+    fn connect(fd: i32, @ptr addr: [u8], size: u32) -> i32 fails { std.os.Errno } = "connect"
+    fn eventfd(count: u32, flags: i32) -> i32 fails { std.os.Errno } = "eventfd"
+    fn interrupt(vm: i32, op: u64, ...mut data: IrqFd) -> i32 fails { std.os.Errno } = "ioctl"
+    fn doorbell(vm: i32, op: u64, ...mut data: IoEventFd) -> i32 fails { std.os.Errno } = "ioctl"
+    fn path_open(@ptr path: [u8], flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open"
+    fn openat(dir: i32, path: std.ffi.CStr, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "openat"
+    fn linkat(dir: i32, @ptr source: [u8], target: i32, @ptr name: [u8], flags: i32) -> i32 fails { std.os.Errno } = "linkat"
+    fn unlink(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "unlink"
+    fn fstat(fd: i32, @ptr mut data: [u64]) -> i32 fails { std.os.Errno } = "fstat"
+    fn stat(@ptr path: [u8], @ptr mut data: [u64]) -> i32 fails { std.os.Errno } = "stat"
+    fn truncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
+    fn fd_close(fd: i32) -> i32 fails { std.os.Errno } = "close"
+    fn sync_dir(fd: i32) -> i32 fails { std.os.Errno } = "fsync"
+    fn lock(fd: i32, flags: i32) -> i32 fails { std.os.Errno } = "flock"
+    fn ofd(fd: i32, op: i32, ...mut data: FileLock) -> i32 fails { std.os.Errno } = "fcntl"
+    fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read"
+    fn pread(fd: i32, mut data: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread"
+    fn cpuset(pid: i32, bytes: u64, @ptr mut data: [u8]) -> i32 fails { std.os.Errno } = "sched_getaffinity"
+    fn wake_on(cpu: i32, signal: i32) -> i32 = "bb_wake_on"
+    fn buffer(fd: i32, op: u64, ...@ptr mut buf: [u8]) -> i32 fails { std.os.Errno } = "ioctl"
+    fn msr(cpu: i32, op: u64, ...mut data: MsrRequest) -> i32 fails { std.os.Errno } = "ioctl"
+    fn random_bytes(mut buf: [u8], flags: i32) -> i64 = "getrandom"
+    fn mmap(base: u64, size: u64, prot: i32, flags: i32, fd: i32, off: i64) -> i64 fails { std.os.Errno } = "mmap"
+    fn munmap(base: u64, size: u64) -> i32 = "munmap"
+    fn mprotect(base: u64, size: u64, prot: i32) -> i32 fails { std.os.Errno } = "mprotect"
+    fn mincore(base: u64, size: u64, @ptr mut state: [u8]) -> i32 fails { std.os.Errno } = "mincore"
+    fn advise(base: u64, size: u64, advice: i32) -> i32 fails { std.os.Errno } = "madvise"
+    fn slot(vm: i32, op: u64, ...mut data: MemoryRegion) -> i32 fails { std.os.Errno } = "ioctl"
+    fn dirty(vm: i32, op: u64, ...mut data: DirtyRequest) -> i32 fails { std.os.Errno } = "ioctl"
+    fn open(path: std.ffi.CStr, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open"
+    fn request(fd: i32, op: u64, ...value: u64) -> i32 fails { std.os.Errno } = "ioctl"
+    fn create_pit(vm: i32, op: u64, ...mut data: PitConfig) -> i32 fails { std.os.Errno } = "ioctl"
+    fn line(vm: i32, op: u64, ...mut data: IrqLevel) -> i32 fails { std.os.Errno } = "ioctl"
     fn read_offset(cpu: i32, mut offset: u64) -> i32 = "bb_read_offset"
     fn set_offset(cpu: i32, offset: u64) -> i32 = "bb_set_offset"
-    fn capture(cpu: i32, id: u32, mut data: [u8], frozen: i32, ns: u64, ticks: u64) -> i32 = "bb_capture"
-    fn apply(cpu: i32, id: u32, data: [u8], realtime: i32) -> i32 = "bb_apply"
-    fn persist(path: [u8], base: u64, bytes: u64, state: [u8], prefix: [u8], ranges: [u64], packed: i32) -> i32 = "bb_persist"
-    fn persist_status(path: [u8]) -> i32 = "bb_persist_status"
-    fn exclusive(path: [u8]) -> i32 = "bb_exclusive"
-    fn resize_file(fd: i32, bytes: u64) -> i32 = "bb_resize_file"
-    fn remove_file(path: [u8]) -> i32 = "bb_remove_file"
-    fn close_file(fd: i32) -> i32 = "bb_close_file"
-    fn image_write(fd: i32, offset: u64, src: [u8]) -> i32 = "bb_image_write"
-    fn open_device() -> i32 = "bb_open"
-    fn api(fd: i32) -> i32 = "bb_api"
-    fn tsc_control(fd: i32) -> i32 = "bb_tsc_control"
-    fn tsc_khz(cpu: i32) -> i32 = "bb_tsc_khz"
-    fn deadline_timer(fd: i32) -> i32 = "bb_deadline_timer"
-    fn user_memory(fd: i32) -> i32 = "bb_user_memory"
-    fn run_size(fd: i32) -> i32 = "bb_run_size"
-    fn create_vm(fd: i32) -> i32 = "bb_vm"
-    fn set_tss(vm: i32, address: u64) -> i32 = "bb_set_tss"
-    fn irqchip(vm: i32) -> i32 = "bb_irqchip"
-    fn lapic(cpu: i32, spurious: u32, lint0: u32, lint1: u32) -> i32 = "bb_lapic"
-    fn irq(vm: i32, line: u32, level: u32) -> i32 = "bb_irq"
-    fn mmio(area: u64, mut addr: u64, mut value: u32) -> i32 = "bb_mmio"
-    fn config_reply(area: u64, value: u64) = "bb_config_reply"
-    fn mmio_reply(area: u64, value: u32) = "bb_mmio_reply"
-    fn image_open(path: [u8], mut bytes: u64) -> i32 = "bb_image_open"
-    fn image_read(fd: i32, offset: u64, mut dst: [u8]) -> i32 = "bb_image_read"
-    fn disk_open(cpu: i32, path: [u8]) -> i32 = "bb_disk_open"
-    fn disk_matches(fd: i32, path: [u8]) -> i32 = "bb_disk_matches"
-    fn huge_hint(address: u64, size: u64) = "bb_huge_hint"
-    fn pool_lock(fd: i32, mode: i32) -> i32 = "bb_pool_lock"
-    fn lease(fd: i32, start: u64, length: u64, take: i32) -> i32 = "bb_lease"
-    fn lease_size(fd: i32, start: u64, length: u64) -> i32 = "bb_lease_size"
-    fn shared_lock(fd: i32) -> i32 = "bb_shared_lock"
-    fn clone_dir(path: [u8]) -> i32 = "bb_clone_dir"
-    fn clone_tmp(dir: i32) -> i32 = "bb_clone_tmp"
-    fn reflink(source: i32, target: i32) -> i32 = "bb_reflink"
-    fn clone_link(dir: i32, target: i32, name: [u8]) -> i32 = "bb_clone_link"
-    fn disk_size(fd: i32, mut bytes: u64) -> i32 = "bb_disk_size"
-    fn tap_open(cpu: i32, name: [u8]) -> i32 = "bb_tap_open"
-    fn stream_open(cpu: i32, asynchronous: i32, path: [u8]) -> i32 = "bb_stream_open"
-    fn stdin_open(cpu: i32) -> i32 = "bb_stdin_open"
-    fn pit(vm: i32) -> i32 = "bb_pit"
-    fn get_cpuid(fd: i32, mut ids: [u8]) -> i32 = "bb_get_cpuid"
-    fn xsave_supported(fd: i32) -> i32 = "bb_xsave_supported"
-    fn xsave_offset() -> u64 = "bb_xsave_offset"
-    fn portable(cpu: i32, khz: u32, msrs: [u32], extended: i32) -> i32 = "bb_portable"
-    fn set_cpuid(cpu: i32, ids: [u8], model: u32, mask: u32) -> i32 = "bb_set_cpuid"
-    fn long_mode(cpu: i32, gdt: u64, root: u64, entry: u64, params: u64) -> i32 = "bb_long_mode"
-    fn reply(area: u64, value: u8) = "bb_reply"
-    fn create_cpu(vm: i32, id: u32) -> i32 = "bb_cpu"
-    fn map_ram(size: u64, thp: i32, mut address: u64) -> i32 = "bb_map_ram"
-    fn dirty_log(vm: i32, slot: u32, mut bits: [u8]) -> i32 = "bb_dirty_log"
-    fn register_ram(vm: i32, slot: u32, gpa: u64, address: u64, size: u64, dirty: i32) -> i32 = "bb_register"
-    fn map_run(cpu: i32, size: u64, mut address: u64) -> i32 = "bb_map_run"
-    fn set_cs(cpu: i32, selector: u16, base: u64) -> i32 = "bb_set_cs"
-    fn set_regs(cpu: i32, ip: u64, flags: u64) -> i32 = "bb_set_regs"
-    fn affinity() -> i32 = "bb_affinity"
-    fn scale_ms() -> i64 = "bb_mono_ms"
-    fn cpu_file(path: [u8], mut buf: [u8]) -> i32 = "bb_cpu_file"
-    fn runners_open() -> i32 = "bb_runners_open"
+    fn runners_open(exits: i32) -> i32 = "bb_runners_open"
     fn runner_add(cpu: i32) -> i32 = "bb_runner_add"
     fn runner_go(id: u32) -> i32 = "bb_runner_go"
     fn runner_kick(id: u32) -> i32 = "bb_runner_kick"
     fn runner_result(id: u32) -> i32 = "bb_runner_result"
-    fn runner_wait(barrier: i32, mut event: Exit) -> i32 = "bb_runner_wait"
     fn runners_close() = "bb_runners_close"
-    fn decode_exit(address: u64, size: u64, mut event: Exit) -> i32 = "bb_decode_exit"
-    fn run(cpu: i32, address: u64, size: u64, mut event: Exit) -> i32 = "bb_run"
-    fn unmap(address: u64, size: u64) = "bb_unmap"
-    fn close(fd: i32) = "bb_close"
 }
 
-@repr(C) @derive(Copy)
+@derive(Copy)
 priv struct Exit {
     reason: u32,
     port: u16,
@@ -162,7 +136,7 @@ priv fn execute(cpu: i32, area: u64, size: u64, expected: [u8]) -> u8 needs { Kv
     let index: u64 = 0
     let event = Exit { reason: 0, port: 0, value: 0, direction: 0 }
     loop {
-        let rc = Kvm.run(cpu, area, size, mut event)
+        let rc = kvm_run(cpu, area, size, mut event)
         if rc < 0 { return error("KVM_RUN", rc) }
         if event.reason == EXIT_HLT && index == expected.len() { return 0 }
         if !valid_byte(event, expected, index) {
@@ -174,7 +148,7 @@ priv fn execute(cpu: i32, area: u64, size: u64, expected: [u8]) -> u8 needs { Kv
     }
 }
 
-priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { std.Unsafe, Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
     // Close the VM before releasing RAM registered with it, including on errors.
     let linux_guest = args[0] != "hello"
     let capacity = if linux_guest && args[0] != "restore" {
@@ -222,40 +196,44 @@ priv fn boot(device: KvmDevice, size: u64, args: Vec<str>) -> u8 needs { Kvm, Ho
     }
     defer release_mapping(move memory)
     if restore {
-        count = image.len() / Kvm.machine_size()
+        count = image.len() / MACHINE_BYTES
         hot = saved_hot(image)
         if (net_size(image) != 0) != (tap != "") { return error("snapshot TAP mismatch", -22) }
-        if thp == "1" { Kvm.huge_hint(memory.address, memory.size) }
+        if thp == "1" { kvm_huge_hint(memory.address, memory.size) }
     }
     let tracking = linux_guest && (std.os.env("BLOODBOXER_TRACK_DIRTY") ?? "0") == "1"
     if tracking && (tap != "" || (!restore && args.len() == 5)) { return error("dirty tracking requires serial devices", -95) }
     let setting = std.os.env("BLOODBOXER_FREE_PAGE_REPORTING") ?? "0"
     if setting != "0" && (setting != "1" || !linux_guest || restore) { return error("invalid free-page reporting setting", -22) }
     let reporting = if restore { report_size(image) != 0 } else { setting == "1" }
+    let bitmap = map_bitmap(if tracking { memory.size } else { 0 }) catch { e => return error("map dirty bitmap", e.rc) }
+    defer release_mapping(move bitmap)
     let ram = Ram { base: memory.address, bytes: memory.size - hot, tracking, anonymous: !restore, hot, reporting, pool }
-    let profile = if restore { std.os.env("BLOODBOXER_PREFETCH") ?? "" } else { "" }
-    if profile != "" {
-        if hot != 0 || tap != "" { return error("prefetch unavailable", -95) }
-        let data: Vec<u8> = []
-        let rc = read_work(ram, image[24..40], profile, mut data)
-        if rc < 0 { return error("load working set", rc) }
-        // The worker must inherit a blocked device signal mask. The vCPU
-        // later installs the KVM_RUN mask and the device signal handlers.
-        let cold = cold_work(ram, data)
-        if cold && Kvm.block_wakes() == 0 && std.tasks.Tasks.width() >= 2 {
-            scope {
-                let worker = fork { prefetch_work(ram, data) }
-                let status = run_machine(device, size, args, ram, count, tap, hardware, cmd, image)
-                let _ = worker.join_ok()
-                return status
+    provide { DirtyPages.Live(bitmap.address, bitmap.size) } {
+        let profile = if restore { std.os.env("BLOODBOXER_PREFETCH") ?? "" } else { "" }
+        if profile != "" {
+            if hot != 0 || tap != "" { return error("prefetch unavailable", -95) }
+            let data: Vec<u8> = []
+            let rc = read_work(ram, image[24..40], profile, mut data)
+            if rc < 0 { return error("load working set", rc) }
+            // The worker must inherit a blocked device signal mask. The vCPU
+            // later installs the KVM_RUN mask and the device signal handlers.
+            let cold = cold_work(ram, data)
+            if cold && kvm_block_wakes() == 0 && std.tasks.Tasks.width() >= 2 {
+                scope {
+                    let worker = fork { prefetch_work(ram, data) }
+                    let status = run_machine(device, size, args, ram, count, tap, hardware, cmd, image)
+                    let _ = worker.join_ok()
+                    return status
+                }
             }
+            if cold { prefetch_work(ram, data) }
         }
-        if cold { prefetch_work(ram, data) }
+        run_machine(device, size, args, ram, count, tap, hardware, cmd, image)
     }
-    run_machine(device, size, args, ram, count, tap, hardware, cmd, image)
 }
 
-priv fn run_machine(device: KvmDevice, size: u64, args: Vec<str>, ram: Ram, count: u64, tap: str, hardware: Machine, cmd: str, image: [u8]) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+priv fn run_machine(device: KvmDevice, size: u64, args: Vec<str>, ram: Ram, count: u64, tap: str, hardware: Machine, cmd: str, image: [u8]) -> u8 needs { DirtyPages, Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
     let fd = device.fd
     let linux_guest = args[0] != "hello"
     let restore = args[0] == "restore"
@@ -263,14 +241,14 @@ priv fn run_machine(device: KvmDevice, size: u64, args: Vec<str>, ram: Ram, coun
     defer close_machine(move machine)
     let vm = machine.fd
     // Reserve three pages outside RAM for Intel real-mode emulation.
-    let rc = Kvm.set_tss(vm, 0xfffbd000)
+    let rc = kvm_request(vm, KVM_SET_TSS_ADDR, 0xfffbd000)
     if rc < 0 { return error("KVM_SET_TSS_ADDR", rc) }
     rc = register_memory(vm, ram)
     if rc < 0 { return error("KVM_SET_USER_MEMORY_REGION", rc) }
     let entry = if linux_guest {
-        rc = Kvm.irqchip(vm)
+        rc = kvm_request(vm, KVM_CREATE_IRQCHIP, 0)
         if rc < 0 { return error("KVM_CREATE_IRQCHIP", rc) }
-        rc = Kvm.pit(vm)
+        rc = kvm_pit(vm)
         if rc < 0 { return error("KVM_CREATE_PIT2", rc) }
         if restore { 0u64 } else {
             load_linux(ram, args, cmd, tap != "", hardware, count) ?? {
@@ -280,7 +258,7 @@ priv fn run_machine(device: KvmDevice, size: u64, args: Vec<str>, ram: Ram, coun
         }
     } else {
         let code = payload(GREETING)
-        rc = HostIo.load(ram.base, ram.bytes, ENTRY, code)
+        rc = host_load(ram.base, ram.bytes, ENTRY, code)
         if rc < 0 { return error("load guest", rc) }
         ENTRY
     }
@@ -304,34 +282,35 @@ priv fn run_machine(device: KvmDevice, size: u64, args: Vec<str>, ram: Ram, coun
             cpu_policy(profile, rate, image) ?? return error("invalid CPU profile or TSC rate", -22)
         }
         if restore {
-            let stride = Kvm.machine_size()
+            let stride = MACHINE_BYTES
             for i in 0..count {
                 let record = image[i * stride..(i + 1) * stride]
                 if std.bytes.load_u32_le(record, 60) != policy.kind { return error("snapshot CPU profile mismatch", -18) }
-                if policy.kind == PORTABLE_AVX2 && !valid_avx_state(record, Kvm.xsave_offset()) {
+                if policy.kind == PORTABLE_AVX2 && !valid_avx_state(record, XSAVE_OFFSET) {
                     return error("invalid portable AVX state", -22)
                 }
             }
         }
-        rc = configure_cpu(fd, cpu, policy, 0, count)
+        let model = 0u32
+        rc = configure_cpu(fd, cpu, policy, 0, count, mut model)
         if rc < 0 { return error("configure CPUID", rc) }
         let setting = std.os.env("BLOODBOXER_PAUSE_CLOCK") ?? DEFAULT_PAUSE_CLOCK
         let .Some(freeze) = pause_policy(setting) else { return error("invalid BLOODBOXER_PAUSE_CLOCK", -22) }
-        let cpus = Cpus { total: count, freeze, fds: [-1; 8], pages: [0; 8] }
+        let cpus = Cpus { kvm: fd, model, profile: policy.kind, total: count, freeze, fds: [-1; 8], pages: [0; 8] }
         cpus.fds[0] = cpu
         cpus.pages[0] = area
         return with_cpus(device, machine, size, ram, args, tap, hardware, image, policy, entry, 1, mut cpus)
     }
-    rc = Kvm.set_cs(cpu, 0, 0)
+    rc = kvm_set_cs(cpu, 0, 0)
     if rc < 0 { return error("initialize CS", rc) }
-    rc = Kvm.set_regs(cpu, ENTRY, 2)
+    rc = kvm_set_regs(cpu, ENTRY, 0)
     if rc < 0 { return error("KVM_SET_REGS", rc) }
     execute(cpu, area, size, GREETING)
 }
 
 // Bound recursion by MAX_CPUS so each AP has its own linear descriptor and
 // run-page owner. All workers join before the first mapping is released.
-priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec<str>, tap: str, hardware: Machine, image: [u8], policy: CpuPolicy, entry: u64, id: u64, mut cpus: Cpus) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec<str>, tap: str, hardware: Machine, image: [u8], policy: CpuPolicy, entry: u64, id: u64, mut cpus: Cpus) -> u8 needs { DirtyPages, Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
     let vm = machine.fd
     let fd = device.fd
     if id < cpus.total {
@@ -339,7 +318,9 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
         defer close_vcpu(move ap)
         let page = map_run_page(ap, size) catch { e => return error("map secondary run page", e.rc) }
         defer release_mapping(move page)
-        let configured = configure_cpu(fd, ap.fd, policy, id, cpus.total)
+        let model = 0u32
+        let configured = configure_cpu(fd, ap.fd, policy, id, cpus.total, mut model)
+        if configured >= 0 && model != cpus.model { return error("secondary CPU model mismatch", -18) }
         if configured < 0 { return error("secondary CPUID", configured) }
         // Leave secondary CPUs in KVM's uninitialized state for INIT/SIPI.
         cpus.fds[id] = ap.fd
@@ -350,19 +331,19 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     let restore = args[0] == "restore"
     let rc: i32 = 0
     let block = args[0] == "linux-block" || args[0] == "linux-block-stdio" || (restore && args.len() >= 4 && args[3] != "")
-    rc = Kvm.control_open(fd, vm, cpu)
+    rc = kvm_control_open(cpu, mut cpus)
     if rc < 0 { return error("prepare control or restore", rc) }
-    if cpus.freeze && Kvm.control_mode() != 0 {
+    if cpus.freeze && control_mode(cpus) != 0 {
         // Check before launch. A partially shifted machine must never run.
         let offset = 0u64
         rc = Kvm.read_offset(cpu, mut offset)
         if rc < 0 { return error("KVM TSC offset unavailable", rc) }
     }
     let devices = if restore {
-        let start = Kvm.device_offset()
+        let start = DEVICE_OFFSET
         let decoded = decode_devices_at(image[start..start + DEVICE_BYTES], ram.bytes, ram.hot) ?? return error("snapshot devices", -22)
         if ram.hot != 0 {
-            let mem = decode_memory(image[cpus.total * Kvm.machine_size()..image.len - net_size(image) - report_size(image)], ram) ?? return error("hotplug device", -22)
+            let mem = decode_memory(image[cpus.total * MACHINE_BYTES..image.len - net_size(image) - report_size(image)], ram) ?? return error("hotplug device", -22)
             if decoded.block is .Some(disk) && !ring_accessible(disk.ring, mem) { return error("unplugged disk queue", -22) }
             decoded.memory = .Some(mem)
         }
@@ -388,17 +369,17 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     }
     if restore && (devices.block is .Some(_)) != block { return error("snapshot disk mismatch", -22) }
     if restore {
-        let stride = Kvm.machine_size()
+        let stride = MACHINE_BYTES
         let realtime = (std.os.env("BLOODBOXER_CLOCK_REALTIME") ?? "0") == "1"
         for i in 0..cpus.total {
-            rc = Kvm.apply(cpus.fds[i], i.to_u32(), image[i * stride..(i + 1) * stride], if realtime { 1 } else { 0 })
+            rc = restore_cpu(vm, cpus, i, image[i * stride..(i + 1) * stride], realtime)
             if rc < 0 { return error("restore KVM state", rc) }
         }
     } else {
         // Without ACPI, the 8259 needs a virtual wire to the boot processor.
-        rc = Kvm.lapic(cpu, 0x1ff, 0x700, 0x400)
+        rc = kvm_lapic(cpu, 0x1ff, 0x700, 0x400)
         if rc < 0 { return error("route legacy interrupts", rc) }
-        rc = Kvm.long_mode(cpu, GDT, PML4, entry, PARAMS)
+        rc = kvm_long_mode(cpu, GDT, PML4, entry, PARAMS)
         if rc < 0 { return error("set Linux registers", rc) }
     }
     let log = dirty_log(ram)
@@ -407,36 +388,36 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
         for i in 0..16 { log.parent[i] = image[24 + i] }
         log.depth = if args.len() > 4 { args.len() - 4 } else { 0 }
     }
-    let net = if tap != "" { Kvm.tap_open(cpu, tap) } else { -1 }
+    let net = if tap != "" { kvm_tap_open(cpu, tap) } else { -1 }
     if tap != "" && net < 0 { return error("open TAP", net) }
     let tap_owner = FileHandle { fd: net }
     defer close_handle(move tap_owner)
     if block {
-        let disk_owner = own_file(Kvm.disk_open(cpu, if restore { args[3] } else { args[2] })) catch { e => return error("open root disk", e.rc) }
+        let disk_owner = own_file(kvm_disk_open(cpu, if restore { args[3] } else { args[2] })) catch { e => return error("open root disk", e.rc) }
         defer close_handle(move disk_owner)
         let disk = disk_owner.fd
         let result = run_devices(mut log, vm, cpus, size, ram, disk, args, devices, net, hardware)
-        rc = HostIo.disk_sync(disk)
+        rc = host_disk_sync(disk)
         if rc < 0 { return error("flush root disk", rc) }
         return result
     }
     return run_devices(mut log, vm, cpus, size, ram, -1, args, devices, net, hardware)
 }
 
-priv fn run_devices(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, ram: Ram, disk: i32, args: Vec<str>, devices: DevicesV1, net: i32, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+priv fn run_devices(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, ram: Ram, disk: i32, args: Vec<str>, devices: DevicesV1, net: i32, hardware: Machine) -> u8 needs { DirtyPages, Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
     let cpu = cpus.fds[0]
     if args.len() == 5 && args[0] != "restore" {
         let path = "${args[4]}_5000"
         let .Some(mode) = notify_mode(std.os.env("BLOODBOXER_VSOCK") ?? "signal") else {
             return error("unknown BLOODBOXER_VSOCK", -22)
         }
-        let socket_owner = own_file(Kvm.stream_open(cpu, if mode is .Eventfd { 1 } else { 0 }, path)) catch { e => return error("connect vsock backend", e.rc) }
+        let socket_owner = own_file(kvm_stream_open(cpu, if mode is .Eventfd { 1 } else { 0 }, path)) catch { e => return error("connect vsock backend", e.rc) }
         defer close_handle(move socket_owner)
         let socket = socket_owner.fd
         return run_linux(mut log, vm, cpus, size, -1, ram, disk, socket, devices, net, mode, hardware)
     }
     if args[0] == "linux-stdio" || args[0] == "linux-block-stdio" || args[0] == "restore" {
-        let input_owner = own_file(Kvm.stdin_open(cpu)) catch { e => return error("attach stdin", e.rc) }
+        let input_owner = own_file(kvm_stdin_open(cpu)) catch { e => return error("attach stdin", e.rc) }
         defer close_handle(move input_owner)
         let input = input_owner.fd
         return run_linux(mut log, vm, cpus, size, input, ram, disk, -1, devices, net, .Signal, hardware)
@@ -444,23 +425,23 @@ priv fn run_devices(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, ram: Ram,
     run_linux(mut log, vm, cpus, size, -1, ram, disk, -1, devices, net, .Signal, hardware)
 }
 
-priv fn start(args: Vec<str>) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
+priv fn start(args: Vec<str>) -> u8 needs { std.Unsafe, Kvm, HostIo, std.sys.Stdio, std.sys.Env, std.tasks.Tasks, std.sys.Poll } {
     let device = open_kvm() catch { e => return error("open /dev/kvm", e.rc) }
     defer close_kvm(move device)
     let fd = device.fd
-    let version = Kvm.api(fd)
+    let version = kvm_request(fd, KVM_GET_API_VERSION, 0)
     if version < 0 { return error("KVM_GET_API_VERSION", version) }
     if version != 12 {
         std.sys.Stdio.eprintln("bloodboxer: expected KVM API 12, got $version")
         return 1
     }
-    let memory = Kvm.user_memory(fd)
+    let memory = kvm_request(fd, KVM_CHECK_EXTENSION, KVM_CAP_USER_MEMORY)
     if memory < 0 { return error("KVM_CHECK_EXTENSION", memory) }
     if memory == 0 {
         std.sys.Stdio.eprintln("bloodboxer: KVM_CAP_USER_MEMORY unavailable")
         return 1
     }
-    let size = Kvm.run_size(fd)
+    let size = kvm_run_size(fd)
     if size < 0 { return error("KVM_GET_VCPU_MMAP_SIZE", size) }
     if args[0] == "probe-portable" { return probe_portable(device) }
     if args[0] == "probe" {
@@ -507,8 +488,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             else { return 2 }
         }
         if sock == "" { return 2 }
-        provide { Kvm, Supervisor } {
-            return serve(sock, config, if id == "" { "anonymous-instance" } else { id }, (std.os.env("BLOODBOXER_MEMORY_POOL") ?? "") != "")
+        provide { Kvm } {
+            let state = std.cell.Cell.new<Server>(Server {})
+            provide { Supervisor.Live(move state) } {
+                return serve(sock, config, if id == "" { "anonymous-instance" } else { id }, (std.os.env("BLOODBOXER_MEMORY_POOL") ?? "") != "")
+            }
         }
     }
     if !(args.len() == 4 && (args[0] == "linux" || args[0] == "linux-stdio"))
@@ -521,7 +505,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         return 2
     }
     if std.os.linux() {
-        provide { Kvm, HostIo, std.tasks.PoolTasks, std.sys.Poll.Live } {
+        provide { std.Unsafe, Kvm, HostIo, std.tasks.PoolTasks, std.sys.Poll.Live } {
             start(args)
         }
     } else {

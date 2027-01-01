@@ -1,0 +1,85 @@
+namespace bloodboxer
+
+// The dispatcher exclusively owns the mapped page from a successful exit
+// until it hands that CPU back to KVM. Read only the active union member.
+@budget(max_heap_allocs: 0)
+priv fn kvm_decode_exit(area: u64, size: u64, mut event: Exit) -> i32 needs { Kvm } {
+    if size < RUN_BYTES { return -22 }
+    let data: [u8; 16] = [0; 16]
+    Kvm.run_read(mut data, area + RUN_REASON, 4)
+    event = Exit { reason: std.bytes.load_u32_le(data, 0), port: 0, value: 0, direction: 0 }
+    if event.reason != EXIT_IO { return 0 }
+    Kvm.run_read(mut data, area + RUN_IO, 16)
+    if std.bytes.load_u32_le(data, 4) != 1 { return 0 }
+    let width = data[1].to_u64()
+    if width != 1 && width != 2 && width != 4 { return -22 }
+    let at = std.bytes.load_u64_le(data, 8)
+    if at > size - width { return -75 }
+    if width > 1 {
+        // Wider probes of absent legacy devices read an idle bus.
+        if data[0].to_u64() == KVM_EXIT_IO_IN {
+            let idle: [u8; 4] = [255; 4]
+            Kvm.run_write(area + at, idle, width)
+        }
+        event.direction = 3
+        return 0
+    }
+    event.port = std.bytes.load_u16_le(data, 2)
+    if data[0].to_u64() == KVM_EXIT_IO_OUT {
+        Kvm.run_read(mut data, area + at, 1)
+        event.value = data[0]
+        event.direction = 1
+    } else { event.direction = 2 }
+    0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn kvm_run(cpu: i32, address: u64, size: u64, mut event: Exit) -> i32 needs { Kvm } {
+    if size < RUN_BYTES { return -22 }
+    loop {
+        let rc = kvm_request(cpu, KVM_RUN, 0)
+        if rc >= 0 { return kvm_decode_exit(address, size, mut event) }
+        if rc != -4 { return rc }
+        let mask = Kvm.take_pending()
+        if mask != 0 {
+            event = Exit { reason: KVM_EXIT_INTR.to_u32(), port: 0, value: mask, direction: 0 }
+            return 0
+        }
+    }
+}
+
+priv fn kvm_reply(area: u64, value: u8) needs { Kvm } {
+    // The byte input offset was checked on this exit and cannot change before reentry.
+    let data: [u8; 8] = [0; 8]
+    Kvm.run_read(mut data, area + RUN_IO + 8, 8)
+    let at = std.bytes.load_u64_le(data, 0)
+    data[0] = value
+    let _ = Kvm.run_write(area + at, data, 1)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn kvm_mmio(area: u64, mut addr: u64, mut value: u32) -> i32 needs { Kvm } {
+    let data: [u8; 21] = [0; 21]
+    Kvm.run_read(mut data, area + RUN_MMIO, 21)
+    addr = std.bytes.load_u64_le(data, 0)
+    let n = std.bytes.load_u32_le(data, 16)
+    if n != 4 {
+        if data[20] != 0 || (n != 1 && n != 2 && n != 8) { return -22 }
+        value = n
+        return 2
+    }
+    value = std.bytes.load_u32_le(data, 8)
+    data[20].to_i32()
+}
+
+priv fn kvm_config_reply(area: u64, value: u64) needs { Kvm } {
+    let data: [u8; 8] = [0; 8]
+    std.bytes.store_u64_le_slice(mut data, 0, value)
+    let _ = Kvm.run_write(area + RUN_MMIO + 8, data, 8)
+}
+
+priv fn kvm_mmio_reply(area: u64, value: u32) needs { Kvm } {
+    let data: [u8; 4] = [0; 4]
+    std.bytes.store_u32_le_slice(mut data, 0, value)
+    let _ = Kvm.run_write(area + RUN_MMIO + 8, data, 4)
+}

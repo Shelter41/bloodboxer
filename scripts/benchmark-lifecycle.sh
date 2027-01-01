@@ -27,7 +27,7 @@ if [ -n "$previous" ]; then
         --restore-with "$previous" > "$out/disk-new.json"
     ./scripts/test-snapshot.py --kernel "$kernel" --runs 2 --disk \
         --binary "$previous" --restore-with ./bloodboxer > "$out/disk-old.json"
-    set -- --previous "$previous"
+    set -- --previous "$previous" --time-previous
 fi
 ./scripts/benchmark-snapshot.py --kernel "$kernel" --firecracker "$fc" \
     --runs 12 "$@" > "$out/snapshot.json"

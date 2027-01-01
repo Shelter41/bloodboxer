@@ -836,7 +836,7 @@ and reads the saved profile on restore. To boot for a second host, set
 [`BLOODBOXER_PEER`](portable.md) to its `probe-portable` output before
 starting the source. Explicit CPU and clock settings constrain restore.
 The native
-[KVM state](../snapshot.h) includes CPU, clocks, interrupt controllers, serial,
+[KVM state](../cpu_snapshot.blood) includes CPU, clocks, interrupt controllers, serial,
 keyboard controller and block queue state. Native profiles support the original
 4 KiB XSAVE layout. Portable v1 and v2 use legacy x87/SSE state.
 [Portable AVX2](portable.md#opt-in-to-avx2) uses the standard XSAVE

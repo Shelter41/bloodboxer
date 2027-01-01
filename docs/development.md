@@ -10,12 +10,13 @@ The Linux ABI still receives raw descriptor numbers and addresses.
 [events.blood](../events.blood) defines wakeup priorities and routes MMIO.
 The [device loop](../linux.blood) drains pending pause, serial or vsock input,
 network and disk events before reentering KVM. Serial and vsock are
-mutually exclusive input modes. Both use SIGIO by default. The C
-adapter handles the Linux signal mask and nonblocking reads.
+mutually exclusive input modes. Both use SIGIO by default. [Blood](../host_events.blood) configures the descriptors, performs
+nonblocking reads and polls the SMP event and signal descriptors. A
+native handler records blocked signals during single-vCPU operation.
 [snapshot.blood](../snapshot.blood) validates the shared file header and
 generation, requests a private RAM mapping and writes the snapshot pair.
-[snapshot.h](../snapshot.h) handles the native register layout, CPU checks
-and KVM ioctl ordering.
+[CPU snapshots](../cpu_snapshot.blood) preserve the register layout,
+check CPU compatibility and order the [register requests](../registers.blood).
 [device_state.blood](../device_state.blood) and [block.blood](../block.blood)
 validate the fixed-width version 1 device record before applying it.
 [linux.blood](../linux.blood) validates ELF
@@ -24,15 +25,17 @@ structures and handles COM1 and reset requests. [virtio.blood](../virtio.blood)
 provides the shared MMIO registers and split-ring handling for disk, network and
 socket devices. [device_io.blood](../device_io.blood) installs the guest memory
 and device I/O services once per task. The queue handlers work with guest
-offsets and fixed scratch space. [kvm_linux.c](../kvm_linux.c) translates
-Linux ioctl definitions, mapped memory and register structures into a small C ABI.
-The kernel headers define the layouts.
+offsets and fixed scratch space. [KVM operations](../kvm.blood), [mappings](../mappings.blood)
+and [exit decoding](../run.blood) use Linux x86-64 layouts. Blood calls the
+system C library for ioctl, mmap and other OS primitives. The compiler
+checks zero-allocation budgets on the single-vCPU run path, SMP wait,
+exit decoder, MMIO decoder, IRQ injection and direct disk transfers.
 
 [Disk cloning](../cow.blood) uses linear file handles for the source,
 destination directory and unnamed output. The paused path borrows the
 already locked and synchronized disk descriptor from the device loop.
 The offline path takes a shared lock. After FICLONE, Blood checks capacity
-and syncs the inode. The Linux adapter links the unnamed file into the
+and syncs the inode. [Blood](../files.blood) links the unnamed file into the
 pinned directory and syncs that directory. The virtio-block request path
 is unchanged. [Offline tests](../scripts/test-cow.py) cover sparse writes,
 growth, contention and publication. The [live fixture](../scripts/clone_disk.py)
@@ -52,7 +55,13 @@ The [clone test](../scripts/benchmark-clones.py) exercises independent
 networks, live updates and token replacement. The caller must still keep
 secrets out of the guest RAM and disk used to create a template.
 
-[api_linux.h](../api_linux.h) handles Unix sockets, fork, exec, waitpid and poll.
+The [supervisor layer](../supervisor.blood) owns the listener, client,
+signal and control descriptors, child PID and saved signal mask for one
+server. Blood builds the child settings before fork and the [launch
+helper](../api_linux.h) merges the inherited environment in the parent.
+The child installs its parent-death signal, checks its parent, restores
+the mask, clears close-on-exec on the control descriptor and calls execve.
+The VMM [validates the control socket](../control.blood) before enabling pause.
 [api.blood](../api.blood) handles HTTP framing, JSON, deadlines, startup
 retry, lost acknowledgements and VM state transitions. The VMM reads the reported run-page size,
 bounds-checks I/O and closes all vCPUs and the VM before unmapping guest RAM.
@@ -95,16 +104,20 @@ all eight counts, worker progress and same-host restore. They select
 For an additional Intel-only check, run `./scripts/prepare-amd-fixture.sh`
 after preparing the fixture, then `./scripts/test-amd-topology.py` from
 the fixture directory on the test host. The [test binary](../tests/amd-fixture.c)
-supplies synthetic AMD CPUID data to the production Blood code. Linux
-reported one package and 2–8 active CPUs. Each pinned worker checked its
+supplies synthetic AMD CPUID data to the production Blood code. It
+keeps only the portable profile's pvclock bit in the KVM feature leaf.
+The original hybrid CPU occasionally failed in the guest IPI path on
+Intel. The fixture checks the APIC topology and avoids promising AMD
+hypercalls on Intel. Linux reported one package and 2–8 active CPUs. Each pinned worker checked its
 core ID and made progress across pause and resume. This test cannot
 validate AMD execution or snapshot restore. Intel KVM rejected the write
 to Intel MSR `0x345` when restoring the synthetic model. On
-[native AMD KVM](amd-kvm.md), same-host restore passed at every CPU count
-using the production binary and the host CPU profile.
+[native AMD KVM](amd-kvm.md), earlier builds passed same-host restore at
+every CPU count using the host CPU profile. The rewrite still needs a
+native AMD run.
 
 [CPU budget selection](../cpu_budget.blood) runs before the initial
-Linux boot. C supplies the affinity count and bounded reads of kernel
+Linux boot. [Host file operations](../files.blood) supply the affinity count and bounded reads of kernel
 text files. Blood resolves the cgroup path, folds visible parent quotas
 into the count and constructs the kernel arguments. A lower initial
 online count leaves all KVM vCPUs and worker threads in place. Linux can
@@ -344,23 +357,39 @@ the original twelve-register contract for `portable-v1`.
 checks BMI2 as well as AVX2 for the optimized search path. CPUID leaf
 0xD exposes only x87, SSE and the 256-byte YMM upper halves at offset
 576. KVM tracks OSXSAVE as the guest changes CR4. The
-[KVM binding](../snapshot.h) checks the ABI size and offsets and uses
+[register code](../cpu_snapshot.blood) checks field bounds and uses
 the existing XSAVE and XCR ioctls. Blood validates the XCR0 record,
 standard header and unused tail at capture and before restore. All
 profiles retain distinct IDs in versions 3 and 5. Never restore an AVX2
 record as v2, even if a particular guest has no live YMM registers.
 
-| Linux boundary | Why it stays in C | Decisions still coupled to the ABI |
-| --- | --- | --- |
-| [KVM and I/O](../kvm_linux.c) | Native ioctl structures, signal handlers, memory mappings, file and socket operations | Initial x86 segment and control register values, handling of wide port probes and the signal drain order |
-| [CPU workers](../smp_linux.h) | POSIX threads, signal masks, polling and blocking KVM calls | One worker per CPU for SMP, one shared exit eventfd |
-| [Snapshot state](../snapshot.h) | Native XSAVE, MSR and IRQ chip layouts, aligned register buffers, descriptor operations | CPU compatibility checks, MSR ordering and control socket setup |
-| [HTTP transport](../api_linux.h) | Unix sockets, signal file descriptors, polling, process launch and reaping | One process-wide listener, peer and child, and parent-death behavior |
+### Linux ABI checks and remaining native code
 
-The CPUID buffer is borrowed for each ioctl. C validates its capacity and
-asserts the Linux layout at compile time. Blood tests cover malformed
-counts, Intel-only PMU masking, AMD topology and unchanged host entries.
-The remaining static handles assume one VM per process. Device dispatch remains serialized across all CPUs.
+[tests/uapi.c](../tests/uapi.c) builds against the Linux headers and emits
+[uapi.blood](../uapi.blood). The Linux test suite rejects a byte difference.
+It also checks C structure sizes and offsets for the snapshot format,
+registers, KVM run page, file locks, sockets and signal records. Use
+`./scripts/generate-uapi.sh` on x86-64 Linux after reviewing an ABI change.
+Never regenerate the snapshot offsets to fix a test without checking old
+files. The simulator redirects only the VMM extern declarations in a
+temporary copy, leaving the Blood runtime's own libc calls intact.
+
+The [Linux rewrite](../benchmarks/intel-linux/README.md) reduced the host
+C implementation from 1,396 to 349 physical lines across five files. The
+14 remaining bindings to project functions cover these operations.
+
+| Native source | Reason for the boundary | Blood caller |
+| --- | --- | --- |
+| [Signal callbacks and checked copies](../kvm_linux.c) | Async signal handlers must avoid the runtime. Local and remote iovec pointers exist only during process_vm_readv or process_vm_writev, which safely rejects protected hotplug pages. | [Device I/O](../device_io.blood), [run loop](../run.blood) |
+| [SMP workers](../smp_linux.h) | Each blocking KVM_RUN needs a dedicated, individually interruptible pthread, with atomic handoff, shutdown and join. Workers never hold a Blood pointer. | [CPU dispatch](../linux.blood), [event handling](../host_events.blood) |
+| [TSC offset](../snapshot.h) | The device attribute embeds a pointer to a live u64. The helper keeps its address valid throughout the ioctl. | [Pause clock](../pause_clock.blood) |
+| [Process launch](../api_linux.h) | Build argv and envp pointer vectors and restrict the fork child to setup and exec. | [Supervisor](../supervisor.blood) |
+| [Frozen writer](../persist.h) | A child of a multithreaded process must avoid allocation, runtime calls and inherited userspace locks. It writes, syncs and publishes the pair or cleans up partial files. | [Persistence](../persistence.blood) |
+
+The signal handlers and pthread table assume one VM per process. Device
+dispatch remains serialized. The compatibility tests cover register counts,
+Intel PMU masking, AMD topology and portable MSR order. The guest memory
+reporter and test guests are separate from the host executable.
 
 The sparse writer can bypass the 64 KiB staging buffer only while the
 serial guest is paused with no DMA worker. A nonzero prefix proves a
@@ -376,6 +405,7 @@ against a dense save of that same paused guest, except the generation ID.
 | `./scripts/test-kvm.sh` | Requires a real KVM device, probes the API and runs five fresh guests with timeouts. Missing hardware is a failure. |
 | `./scripts/test-linux.sh --tcg` | Boot the prepared image under software emulation. The simulator separately checks serial interrupts, input, output and reset. |
 | `./scripts/test-linux.sh --kvm` | Boot the same Linux fixture directly through the production VMM on x86-64 Linux with /dev/kvm. |
+| [Linux rewrite suite](../benchmarks/intel-linux/README.md#reproduce) | Exercise live hardware, failed slot registration, guest pressure, disk-full recovery, previous snapshot formats and Firecracker comparisons. |
 
 On Apple Silicon with Xcode Command Line Tools, the portable suite runs on
 macOS 15 or newer. The native macOS binary rejects VM execution. An emulated
@@ -385,7 +415,7 @@ Linux build cannot establish hardware compatibility or performance.
 
 [dirty.blood](../dirty.blood) keeps one pending bit per 4 KiB page in
 packed RAM order. While all CPUs are stopped, it reads both KVM slots
-when present. The Linux adapter merges the serial dispatcher's device
+when present. The Blood dirty-page layer merges the serial dispatcher's device
 marks, including virtio-block reads into guest buffers. KVM can clear
 bits during collection, so Blood keeps their union until the RAM and
 state files both sync and close. A partial kernel log read invalidates
@@ -417,8 +447,8 @@ fails, the range limit is exceeded or the VM was restored from files,
 the writer copies all RAM. A delta uses the same dirty extent scanner
 and packed bitmap as a synchronous save.
 
-The [Linux writer](../persist.h) creates an exclusive generation directory
-and holds its lock across `fork`. The child inherits private mappings,
+[Blood](../persistence.blood) creates an exclusive generation directory
+and holds its lock across `fork`. The [native child](../persist.h) inherits private mappings,
 including private delta overlays. It closes inherited KVM, disk, control
 and console descriptors. After a multithreaded fork it cannot safely
 enter Blood or use arbitrary libc services. Its work is limited to the

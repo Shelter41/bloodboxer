@@ -122,6 +122,9 @@ def measure(argv, work, trace=None, thp=False, cpu_mode=""):
     if not expected - (1 << 20) < total <= expected:
         raise RuntimeError(f"expected {expected} bytes, saw {ranges}")
     profile["system_ram"] = ranges
+    pio = re.search(rb"BB_PIO (\d+) (\d+)", log)
+    if pio:
+        profile["pio_ns_per_read"] = round(int(pio[2]) / int(pio[1]), 2)
     if trace and b"BB_COUNT " in log:
         profile["initcalls_seen"] = int(re.search(rb"BB_COUNT (\d+)", log)[1])
         profile["initcalls_ge_100us"] = [
@@ -136,6 +139,7 @@ def main():
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--baseline", type=Path, help="optional earlier Bloodboxer binary")
     parser.add_argument("--runs", type=int, default=10, help="measured boots per binary")
+    parser.add_argument("--pio", action="store_true", help="require the guest COM1 exit fixture")
     parser.add_argument("--profile", action="store_true",
                         help="trace first KVM entry on an isolated Linux host with tracefs access")
     parser.add_argument("--thp", action="store_true",
@@ -200,7 +204,9 @@ def main():
                     raise RuntimeError("inconsistent guest RAM map")
                 if i:
                     samples[name].append(elapsed)
-                    if args.profile:
+                    if args.pio and "pio_ns_per_read" not in profile:
+                        raise RuntimeError(f"missing COM1 timing for {name} in round {i}")
+                    if args.profile or args.pio:
                         profiles[name].append(profile)
             names = names[1:] + names[:1]
     print(json.dumps({
@@ -212,7 +218,7 @@ def main():
         "system_ram_inclusive": maps,
         "process_to_init_ms": samples,
         **({"profiles": profiles, "clock_ticks_per_sec": os.sysconf("SC_CLK_TCK")}
-           if args.profile else {}),
+           if args.profile or args.pio else {}),
         "median_ms": {k: statistics.median(v) for k, v in samples.items()},
     }, indent=2))
 

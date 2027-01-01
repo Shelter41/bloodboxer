@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <sys/eventfd.h>
 #include <pthread.h>
-#include <poll.h>
 #include <sys/signalfd.h>
 
 struct bb_runner {
@@ -17,7 +16,7 @@ struct bb_runner {
     _Atomic int stop, rc;
 };
 static struct bb_runner runners[8];
-static struct pollfd ready[2];
+static int completed;
 static unsigned started;
 
 static void interrupt_run(int sig) { (void)sig; }
@@ -43,24 +42,19 @@ static void *run_thread(void *ptr) {
         // There is at most one outstanding exit per worker, so eventfd
         // addition unions distinct bits and cannot overflow (sum <= 255).
         atomic_store_explicit(&r->rc, rc, memory_order_release);
-        while (eventfd_write(ready[1].fd, r->bit)) if (errno != EINTR) abort();
+        while (eventfd_write(completed, r->bit)) if (errno != EINTR) abort();
     }
     return NULL;
 }
 
-int bb_runners_open(void) {
+int bb_runners_open(int exits) {
     sigset_t kick;
     sigemptyset(&kick);
     sigaddset(&kick, SIGURG);
     struct sigaction sa = { .sa_handler = interrupt_run };
     if (sigaction(SIGURG, &sa, NULL) || sigprocmask(SIG_BLOCK, &kick, NULL)) return -errno;
-    int fd = signalfd(-1, &input_signal, SFD_CLOEXEC | SFD_NONBLOCK);
-    if (fd < 0) return -errno;
-    int exits = eventfd(0, EFD_CLOEXEC);
-    if (exits < 0) { int err = errno; close(fd); return -err; }
-    ready[1] = (struct pollfd){ .fd = exits, .events = POLLIN };
-    ready[0] = (struct pollfd){ .fd = fd, .events = POLLIN };
-    return 0;
+    completed = exits;
+    return result(signalfd(-1, &input_signal, SFD_CLOEXEC | SFD_NONBLOCK));
 }
 
 int bb_runner_add(int cpu) {
@@ -114,32 +108,5 @@ void bb_runners_close(void) {
         struct bb_runner *r = &runners[--started];
         pthread_join(r->thread, NULL);
         sem_destroy(&r->go);
-    }
-    close(ready[0].fd);
-    close(ready[1].fd);
-}
-
-// Return zero for a device signal, or a batch of ready CPUs. During a
-// pause barrier leave external input queued until the device loop resumes.
-int bb_runner_wait(int barrier, struct bb_exit *event) {
-    int first = barrier ? 1 : 0;
-    for (;;) {
-        int n = poll(ready + first, 2 - first, -1);
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0) return -errno;
-        if (!barrier && ready[0].revents) {
-            struct signalfd_siginfo info;
-            if (read(ready[0].fd, &info, sizeof info) != sizeof info) return -EIO;
-            device_signal(info.ssi_signo);
-            *event = (struct bb_exit){ .reason = KVM_EXIT_INTR, .value = pending };
-            pending = 0;
-            return 0;
-        }
-        eventfd_t batch;
-        if (eventfd_read(ready[1].fd, &batch)) {
-            if (errno == EINTR) continue;
-            return -errno;
-        }
-        return (int)batch;
     }
 }

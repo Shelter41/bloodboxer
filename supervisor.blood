@@ -1,0 +1,173 @@
+namespace bloodboxer
+
+@derive(Copy)
+priv struct Server {
+    listener: i32 = -1,
+    bound: bool = false,
+    signals: i32 = -1,
+    peer: i32 = -1,
+    channel: i32 = -1,
+    pid: i32 = -1,
+    saved: u64 = 0,
+}
+
+priv fn kvm_scale_ms() -> i64 needs { Kvm } {
+    let t: [i64; 2] = [0; 2]
+    Kvm.clock(1, mut t)
+    t[0] * 1000 + t[1] / 1000000
+}
+
+priv fn env_flag(value: bool) -> str { if value { "1" } else { "0" } }
+
+priv fn child_settings(vm: ApiState, held: bool, realtime: bool, mib: u64, profile: str) -> str {
+    let mmds = if vm.mmds { "V2" } else { "" }
+    let thp = env_flag(vm.huge == "Transparent")
+    let settings = "BLOODBOXER_MAC=${vm.mac}\x00BLOODBOXER_IFACE=${vm.iface}\x00"
+    settings.push("BLOODBOXER_FREE_PAGE_REPORTING=${env_flag(vm.reporting)}\x00BLOODBOXER_MMDS=$mmds\x00")
+    settings.push("BLOODBOXER_TAP=${vm.tap}\x00BLOODBOXER_VCPUS=${vm.cpus}\x00")
+    settings.push("BLOODBOXER_HOTPLUG_MIB=${vm.hot}\x00BLOODBOXER_MEMORY_MIB=$mib\x00")
+    settings.push("BLOODBOXER_TRACK_DIRTY=${env_flag(vm.dirty)}\x00BLOODBOXER_CLOCK_REALTIME=${env_flag(realtime)}\x00")
+    settings.push("BLOODBOXER_PREFETCH=$profile\x00BLOODBOXER_THP=$thp\x00BLOODBOXER_PAUSED=${env_flag(held)}\x00")
+    settings
+}
+
+priv fn server_listen(mut s: Server, path: [u8]) -> i32 needs { Kvm } {
+    let addr: [u8; 110] = [0; 110]
+    addr[0] = 1
+    if !terminate_path(path, mut addr[2..110]) { return -22 }
+    Kvm.mask(63)
+    let mask: [u64; 16] = [0; 16]
+    mask[0] = (1 << 14) | (1 << 1) | (1 << 16) // TERM, INT, CHLD
+    let saved: [u64; 16] = [0; 16]
+    Kvm.block(0, mask, mut saved) catch { e => return -e.code }
+    s.saved = saved[0] // Linux x86-64 uses only the low 64 signal bits.
+    s.signals = Kvm.signals(-1, mask, CLOEXEC | NONBLOCK) catch { e => return -e.code }
+    s.listener = Kvm.socket(1, 1 | CLOEXEC | NONBLOCK, 0) catch { e => return -e.code }
+    Kvm.bind(s.listener, addr, 110) catch { e => return -e.code }
+    s.bound = true
+    Kvm.listen(s.listener, 16) catch { e => -e.code }
+}
+
+// One packed pollfd per word. Return a readiness bit for each descriptor.
+// A shutdown signal must also interrupt a client stalled mid-request.
+priv fn poll_pair(fd: i32, events: u64, other: i32, timeout: i32) -> i32 needs { Kvm } {
+    let fds: [u64; 2] = [0; 2]
+    fds[0] = fd.to_u32().to_u64() | (events << 32)
+    fds[1] = other.to_u32().to_u64() | (1u64 << 32)
+    let rc = Kvm.poll(mut fds, 2, timeout) catch { e => return -e.code }
+    if rc == 0 { return 0 }
+    let ready: i32 = 0
+    if fds[0] >> 48 != 0 { ready = 1 }
+    if fds[1] >> 48 != 0 { ready += 2 }
+    ready
+}
+
+priv fn wait_child(pid: i32, mut status: i32, flags: i32) -> i32 needs { Kvm } {
+    loop {
+        let rc = Kvm.wait(pid, mut status, flags) catch { e => -e.code }
+        if rc != -4 { return rc }
+    }
+}
+
+priv fn next_client(mut s: Server, mut status: i32) -> i32 needs { Kvm } {
+    if s.peer >= 0 { kvm_close(s.peer); s.peer = -1 }
+    loop {
+        let rc = poll_pair(s.listener, 1, s.signals, -1)
+        if rc == -4 { continue }
+        if rc < 0 { return rc }
+        if rc >= 2 {
+            let info: [u8; 128] = [0; 128]
+            let n = Kvm.read(s.signals, mut info) catch { e => -e.code.to_i64() }
+            if n == -4 || n == -11 { continue }
+            if n != 128 { return -5 }
+            if std.bytes.load_u32_le(info, 0) != 17 { return 0 }
+            // A failed launch may have already been reaped for retry.
+            let code: i32 = 0
+            if s.pid <= 0 || wait_child(s.pid, mut code, 1) <= 0 { continue }
+            s.pid = -1
+            status = if (code & 127) == 0 { (code >> 8) & 255 } else { 1 }
+            return 0
+        }
+        let fd = Kvm.accept(s.listener, 0, 0, CLOEXEC | NONBLOCK) catch { e => -e.code }
+        if fd == -4 || fd == -11 { continue }
+        if fd < 0 { return fd }
+        s.peer = fd
+        return 1
+    }
+}
+
+layer Supervisor.Live(move state: std.cell.Cell<Server>): Supervisor needs { Kvm } {
+    fn listen(path: [u8]) -> i32 {
+        let s = state.get()
+        let rc = server_listen(mut s, path)
+        state.set(s)
+        rc
+    }
+    fn accept(mut status: i32) -> i32 {
+        let s = state.get()
+        let rc = next_client(mut s, mut status)
+        state.set(s)
+        rc
+    }
+    fn now_ms() -> i64 { kvm_scale_ms() }
+    fn receive(mut dst: [u8], timeout: i32) -> i32 {
+        let s = state.get()
+        if timeout <= 0 || poll_pair(s.peer, 1, s.signals, timeout) != 1 { return -110 }
+        let n = Kvm.recv(s.peer, mut dst, 0) catch { e => return -e.code }
+        n.to_i32()
+    }
+    fn respond(data: [u8], timeout: i32) -> i32 {
+        let s = state.get()
+        let n = Kvm.send(s.peer, data, NO_SIGNAL) catch { e => -e.code.to_i64() }
+        if n == -11 && timeout > 0 && poll_pair(s.peer, 4, s.signals, timeout) == 1 {
+            n = Kvm.send(s.peer, data, NO_SIGNAL) catch { e => return -e.code }
+        }
+        n.to_i32()
+    }
+    fn launch(args: [u8], settings: str) -> i32 {
+        let s = state.get()
+        if s.pid > 0 || args.len == 0 || args.len > 65536 { return -22 }
+        let pair: [i32; 2] = [-1; 2]
+        Kvm.pair(1, 5 | CLOEXEC, 0, mut pair) catch { e => return -e.code }
+        defer kvm_close(pair[1])
+        let env = "${settings}BLOODBOXER_CONTROL_FD=${pair[1]}\x00"
+        let pid = Kvm.spawn(args, env, pair[1], s.saved)
+        if pid < 0 { kvm_close(pair[0]); return pid }
+        s.pid = pid
+        s.channel = pair[0]
+        state.set(s)
+        0
+    }
+    fn interrupt_child() -> i32 {
+        let pid = state.get().pid
+        if pid <= 0 { return -22 }
+        Kvm.kill(pid, 12) catch { e => -e.code }
+    }
+    fn wait_ack(timeout: i32, mut status: i32) -> i32 {
+        let s = state.get()
+        let rc = poll_pair(s.channel, 1, s.signals, timeout)
+        let data: [u8; 4] = [0; 4]
+        if (rc != 1 && rc != 3) || control_receive(s.channel, mut data, false) != 4 { return -32 }
+        status = std.bytes.load_u32_le(data, 0).to_i32()
+        0
+    }
+    fn stop_child() {
+        let s = state.get()
+        if s.channel >= 0 { kvm_close(s.channel); s.channel = -1 }
+        if s.pid > 0 {
+            Kvm.kill(s.pid, 9) catch { e => -e.code }
+            let code: i32 = 0
+            wait_child(s.pid, mut code, 0)
+            s.pid = -1
+        }
+        state.set(s)
+    }
+    fn request(msg: [u8]) -> i32 { control_send(state.get().channel, msg) }
+    fn cleanup(path: str) {
+        let s = state.get()
+        if s.peer >= 0 { kvm_close(s.peer) }
+        if s.listener >= 0 { kvm_close(s.listener) }
+        if s.signals >= 0 { kvm_close(s.signals) }
+        if s.bound { let _ = kvm_remove_file(path) }
+    }
+}

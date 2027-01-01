@@ -1,0 +1,94 @@
+namespace bloodboxer
+
+@repr(C) @derive(Copy)
+priv struct MemoryRegion { slot: u32, flags: u32, gpa: u64, size: u64, address: u64 }
+
+@repr(C) @derive(Copy)
+priv struct DirtyRequest { slot: u32, padding: u32 = 0, bitmap: u64 }
+
+priv fn kvm_register_ram(vm: i32, slot: u32, gpa: u64, address: u64, size: u64, dirty: i32) -> i32 needs { Kvm } {
+    if size == 0 || size % (4096 * 64) != 0 || slot >= 130 { return -22 }
+    let flags = if dirty != 0 { KVM_MEM_LOG_DIRTY_PAGES.to_u32() } else { 0u32 }
+    let data = MemoryRegion { slot, flags, gpa, size, address }
+    Kvm.slot(vm, KVM_SET_USER_MEMORY_REGION, mut data) catch { e => -e.code }
+}
+
+// mmap's only failure sentinel is MAP_FAILED. Keep addresses as integers
+// for the kernel, with a linear Mapping responsible for their lifetime.
+priv fn map_pages(fd: i32, size: u64, flags: i32, offset: u64, mut address: u64) -> i32 needs { Kvm } {
+    if offset > 0x7fffffffffffffff { return -22 }
+    let p = Kvm.mmap(0, size, 3, flags, fd, offset.to_i64()) catch { e => return -e.code }
+    address = p.to_u64()
+    0
+}
+
+priv fn kvm_map_ram(size: u64, thp: i32, mut address: u64) -> i32 needs { Kvm } {
+    let rc = map_pages(-1, size, 0x22, 0, mut address)
+    if rc == 0 && thp != 0 { kvm_huge_hint(address, size) }
+    rc
+}
+
+priv fn kvm_map_run(cpu: i32, size: u64, mut address: u64) -> i32 needs { Kvm } {
+    map_pages(cpu, size, 1, 0, mut address)
+}
+
+priv fn kvm_map_file(fd: i32, size: u64, offset: u64, mut address: u64) -> i32 needs { Kvm } {
+    map_pages(fd, size, 2, offset, mut address)
+}
+
+priv fn kvm_unmap(address: u64, size: u64) needs { Kvm } {
+    let _ = Kvm.munmap(address, size)
+}
+
+priv fn kvm_overlay(fd: i32, base: u64, bytes: u64, at: u64, length: u64, offset: u64) -> i32 needs { Kvm } {
+    if length == 0 || ((base | at | length | offset) & 4095) != 0 || at > bytes || length > bytes - at
+        || base > std.u64.MAX - bytes || length > 0x7fffffffffffffff || offset > 0x7fffffffffffffff - length { return -22 }
+    let _ = Kvm.mmap(base + at, length, 3, 0x12, fd, offset.to_i64()) catch { e => return -e.code }
+    0
+}
+
+priv fn kvm_protect(address: u64, size: u64, enable: i32) -> i32 needs { Kvm } {
+    if enable == 1 { return Kvm.mprotect(address, size, 3) catch { e => -e.code } }
+    // DONTNEED would resurrect bytes from a private file mapping. Replace
+    // whole blocks with anonymous zeros, inaccessible until plugged again.
+    let prot = if enable == 2 { 3i32 } else { 0i32 }
+    let _ = Kvm.mmap(address, size, prot, 0x32, -1, 0) catch { e => return -e.code }
+    0
+}
+
+priv fn kvm_discard(address: u64, size: u64) -> i32 needs { Kvm } {
+    Kvm.advise(address, size, 4) catch { e => -e.code }
+}
+
+priv fn kvm_huge_hint(address: u64, size: u64) needs { Kvm } {
+    let _ = Kvm.advise(address, size, 14) catch { e => -e.code }
+}
+
+priv fn kvm_pagemap() -> i32 needs { Kvm } {
+    Kvm.open(c"/proc/self/pagemap", 0x80000, 0) catch { e => -e.code }
+}
+
+priv fn kvm_cached(base: u64, bytes: u64, offset: u64) -> i32 needs { Kvm } {
+    if offset > bytes || bytes - offset < 4096 || base > std.u64.MAX - bytes { return -22 }
+    let state: [u8; 1] = [0]
+    let _ = Kvm.mincore(base + offset, 4096, mut state) catch { e => return -e.code }
+    (state[0] & 1).to_i32()
+}
+
+priv fn host_will_need(base: u64, bytes: u64, offset: u64, length: u64) needs { HostIo } {
+    if offset <= bytes && length <= bytes - offset && base <= std.u64.MAX - bytes {
+        let _ = HostIo.advice(base + offset, length, 3)
+    }
+}
+
+priv fn host_load(base: u64, size: u64, offset: u64, data: [u8]) -> i32 needs { HostIo } {
+    if offset > size || data.len > size - offset { return -7 }
+    if data.len != 0 { let _ = HostIo.copy_in(base + offset, data, data.len) }
+    0
+}
+
+priv fn host_fetch(base: u64, size: u64, offset: u64, mut data: [u8]) -> i32 needs { HostIo } {
+    if offset > size || data.len > size - offset { return -75 }
+    if data.len != 0 { let _ = HostIo.copy_out(mut data, base + offset, data.len) }
+    0
+}

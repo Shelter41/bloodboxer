@@ -107,7 +107,7 @@ an existing snapshot incompatible even with a rebooted source machine.
   saves XCR0 and standard XSAVE state including the upper halves of
   YMM registers. Both v2 and AVX2 require the
   [KVM deadline timer capability](https://docs.kernel.org/virt/kvm/api.html)
-  and save `IA32_TSC_DEADLINE`. The [KVM record](../snapshot.h) still
+  and save `IA32_TSC_DEADLINE`. The [KVM record](../cpu_snapshot.blood) still
   depends on the Linux x86-64 KVM ABI. Loading with the wrong profile
   fails before the guest runs.
 - The destination must support the requested features, clock and register

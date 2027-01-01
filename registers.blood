@@ -1,0 +1,115 @@
+namespace bloodboxer
+
+// Fixed-size KVM requests encode the required buffer length in _IOC_SIZE.
+// Flexible tails (CPUID and MSRs) require their own bounds checks.
+priv fn register_io(fd: i32, op: u64, mut data: [u8]) -> i32 needs { Kvm } {
+    let n = (op >> 16) & 0x3fff
+    if n == 0 || data.len < n { return -22 }
+    Kvm.buffer(fd, op, mut data) catch { e => -e.code }
+}
+
+priv fn kvm_random(mut data: [u8]) -> i32 needs { Kvm } {
+    if Kvm.random_bytes(mut data, 0) == data.len.to_i64() { 0 } else { -5 }
+}
+
+priv fn kvm_cpuid(fd: i32, op: u64, mut ids: [u8]) -> i32 needs { Kvm } {
+    if ids.len < 8 || std.bytes.load_u32_le(ids, 0).to_u64() > (ids.len - 8) / 40 { return -22 }
+    register_io(fd, op, mut ids)
+}
+
+priv fn kvm_set_cs(cpu: i32, selector: u16, base: u64) -> i32 needs { Kvm } {
+    let s: [u8; 312] = [0; 312]
+    let rc = register_io(cpu, KVM_GET_SREGS, mut s)
+    if rc < 0 { return rc }
+    std.bytes.store_u64_le_slice(mut s, 0, base)
+    std.bytes.store_u16_le_slice(mut s, 12, selector)
+    register_io(cpu, KVM_SET_SREGS, mut s)
+}
+
+priv fn kvm_set_regs(cpu: i32, ip: u64, params: u64) -> i32 needs { Kvm } {
+    let regs: [u8; 144] = [0; 144]
+    std.bytes.store_u64_le_slice(mut regs, REG_RIP, ip)
+    std.bytes.store_u64_le_slice(mut regs, REG_FLAGS, 2)
+    std.bytes.store_u64_le_slice(mut regs, REG_RSI, params)
+    register_io(cpu, KVM_SET_REGS, mut regs)
+}
+
+priv fn boot_segments(mut s: [u8], gdt: u64, root: u64) {
+    std.bytes.store_u64_le_slice(mut s, SREG_GDT, gdt)
+    std.bytes.store_u16_le_slice(mut s, SREG_GDT + 8, 23)
+    // Set CS followed by DS, ES, FS, GS, SS. Leave TR, LDT and IDT at reset.
+    for i in 0..6 {
+        let at = i * 24
+        for j in 0..24 { s[at + j] = 0 }
+        std.bytes.store_u32_le_slice(mut s, at + 8, 0xffffffff)
+        s[at + 12] = if i == 0 { 8 } else { 16 }
+        s[at + 14] = if i == 0 { 11 } else { 3 }
+        s[at + 15] = 1
+        s[at + 17] = if i == 0 { 0 } else { 1 } // default operand size
+        s[at + 18] = 1
+        s[at + 19] = if i == 0 { 1 } else { 0 } // long mode
+        s[at + 20] = 1
+    }
+    std.bytes.store_u64_le_slice(mut s, SREG_CR3, root)
+    std.bytes.store_u64_le_slice(mut s, SREG_CR4, 32) // PAE
+    std.bytes.store_u64_le_slice(mut s, SREG_CR0, 0x80000011) // PG, ET, PE
+    std.bytes.store_u64_le_slice(mut s, SREG_EFER, 0x500) // LME, LMA
+}
+
+priv fn kvm_long_mode(cpu: i32, gdt: u64, root: u64, entry: u64, params: u64) -> i32 needs { Kvm } {
+    let s: [u8; 312] = [0; 312]
+    let rc = register_io(cpu, KVM_GET_SREGS, mut s)
+    if rc < 0 { return rc }
+    boot_segments(mut s, gdt, root)
+    rc = register_io(cpu, KVM_SET_SREGS, mut s)
+    if rc < 0 { return rc }
+    kvm_set_regs(cpu, entry, params)
+}
+
+priv fn kvm_lapic(cpu: i32, spurious: u32, lint0: u32, lint1: u32) -> i32 needs { Kvm } {
+    let s: [u8; 1024] = [0; 1024]
+    let rc = register_io(cpu, KVM_GET_LAPIC, mut s)
+    if rc < 0 { return rc }
+    std.bytes.store_u32_le_slice(mut s, 0xf0, spurious)
+    std.bytes.store_u32_le_slice(mut s, 0x350, lint0)
+    std.bytes.store_u32_le_slice(mut s, 0x360, lint1)
+    register_io(cpu, KVM_SET_LAPIC, mut s)
+}
+
+priv fn kvm_read_clock(vm: i32, mut ns: u64) -> i32 needs { Kvm } {
+    let data: [u8; 48] = [0; 48]
+    let rc = register_io(vm, KVM_GET_CLOCK, mut data)
+    if rc == 0 { ns = std.bytes.load_u64_le(data, 0) }
+    rc
+}
+
+priv fn kvm_set_clock(vm: i32, ns: u64) -> i32 needs { Kvm } {
+    let data: [u8; 48] = [0; 48]
+    std.bytes.store_u64_le_slice(mut data, 0, ns)
+    register_io(vm, KVM_SET_CLOCK, mut data)
+}
+
+priv fn kvm_xsave_supported(fd: i32) -> i32 needs { Kvm } {
+    let n = kvm_request(fd, KVM_CHECK_EXTENSION, KVM_CAP_XSAVE2)
+    if n >= 0 && n.to_u64() <= XSAVE_BYTES && kvm_request(fd, KVM_CHECK_EXTENSION, KVM_CAP_XSAVE) > 0
+        && kvm_request(fd, KVM_CHECK_EXTENSION, KVM_CAP_XCRS) > 0 { 1 } else { 0 }
+}
+
+@repr(C) @derive(Copy)
+priv struct MsrRequest {
+    count: u32 = 1, pad: u32 = 0, index: u32, reserved: u32 = 0, value: u64,
+}
+
+// These requests return an entry count. A short transfer is a failure.
+priv fn transfer_msr(cpu: i32, index: u32, mut value: u64, write: bool) -> i32 needs { Kvm } {
+    let data = MsrRequest { index, value }
+    let op = if write { KVM_SET_MSRS } else { KVM_GET_MSRS }
+    let n = Kvm.msr(cpu, op, mut data) catch { e => return -e.code }
+    if n != 1 { return -5 }
+    value = data.value
+    0
+}
+
+priv fn kvm_read_tsc(cpu: i32, mut ticks: u64) -> i32 needs { Kvm } {
+    transfer_msr(cpu, 0x10, mut ticks, false)
+}

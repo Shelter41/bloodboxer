@@ -1,0 +1,194 @@
+namespace bloodboxer
+
+// Use a real Linux memfd for private restore tests, outside the fake KVM.
+extern service TestFiles {
+    fn create(name: std.ffi.CStr, flags: i32) -> i32 = "memfd_create"
+}
+
+test "protected slots reject cross-block DMA and return zeros on replug" {
+    if !std.os.linux() { return }
+    provide { Kvm, HostIo } {
+        let base = 0u64
+        let block = MEM_BLOCK
+        assert kvm_map_ram(2 * block, 0, mut base) == 0
+        defer kvm_unmap(base, 2 * block)
+        let bytes: [u8; 2] = [23, 42]
+        for i in 0..3 { assert host_load(base, 2 * block, i * 4096, bytes) == 0 }
+        assert kvm_discard(base + 4096, 4096) == 0
+        for i in 0..3 {
+            assert host_fetch(base, 2 * block, i * 4096, mut bytes) == 0
+            assert bytes[0] == (if i == 1 { 0u8 } else { 23u8 })
+        }
+        assert kvm_protect(base, 2 * block, 0) == 0
+        assert HostIo.hot_read(base, mut bytes) < 0 && HostIo.hot_write(base, bytes) < 0
+        assert kvm_protect(base, block, 1) == 0
+        bytes = [23, 42]
+        assert HostIo.hot_write(base, bytes) == 0
+        assert HostIo.hot_read(base, mut bytes) == 0 && bytes[0] == 23 && bytes[1] == 42
+        assert HostIo.hot_read(base + block - 1, mut bytes) < 0 && HostIo.hot_write(base + block, bytes) < 0
+        assert kvm_protect(base, block, 0) == 0 && kvm_protect(base, block, 1) == 0
+        assert HostIo.hot_read(base, mut bytes) == 0 && bytes[0] == 0 && bytes[1] == 0
+    }
+}
+
+test "discarding private restore blocks never resurrects backing bytes" {
+    if !std.os.linux() { return }
+    provide { Kvm, HostIo, TestFiles } {
+        let fd = TestFiles.create(c"parent", 0)
+        assert fd >= 0
+        defer kvm_close(fd)
+        let block = MEM_BLOCK
+        assert kvm_resize_file(fd, block * 2) == 0
+        assert kvm_image_write(fd, 0, "ab") == 0 && kvm_image_write(fd, block, "cd") == 0
+        let base = 0u64
+        assert kvm_map_file(fd, 2 * block, 0, mut base) == 0
+        defer kvm_unmap(base, 2 * block)
+        let buf: [u8; 2] = [0; 2]
+        assert HostIo.hot_read(base, mut buf) == 0 && buf[0] == 'a'
+        assert kvm_protect(base, block, 0) == 0 && HostIo.hot_read(base, mut buf) < 0
+        assert kvm_protect(base, block, 1) == 0
+        assert HostIo.hot_read(base, mut buf) == 0 && buf[0] == 0 && buf[1] == 0
+        assert HostIo.hot_read(base + block, mut buf) == 0 && buf[0] == 'c'
+        assert HostIo.hot_write(base + block, "z") == 0
+        assert kvm_protect(base + block, block, 2) == 0
+        assert HostIo.hot_read(base + block, mut buf) == 0 && buf[0] == 0 && buf[1] == 0
+        assert kvm_image_read(fd, block, mut buf) == 0 && buf[0] == 'c'
+        assert kvm_image_read(fd, 0, mut buf) == 0 && buf[0] == 'a'
+    }
+}
+
+test "DMA marks span page and byte boundaries and merge with kernel and pending bits" {
+    if !std.os.linux() { return }
+    provide { Kvm, HostIo, std.Unsafe } {
+        let size = 8 * SNAP_PAGE * 2
+        let base = 0u64
+        assert kvm_map_ram(4, 0, mut base) == 0
+        defer kvm_unmap(base, 4)
+        let ram = Ram { base: 0, bytes: size, tracking: true, anonymous: true }
+        provide { DirtyPages.Live(base, 4) } {
+            let bits: [u8; 2] = [1, 0]
+            DirtyPages.mark(ram, 8 * SNAP_PAGE - 1, 2)
+            assert host_load(base, 4, 2, [0, 4]) == 0
+            DirtyPages.collect(ram, mut bits)
+            assert bits[0] == 129 && bits[1] == 5
+            bits = [0, 0]
+            DirtyPages.collect(ram, mut bits)
+            assert bits[0] == 0 && bits[1] == 4
+        }
+    }
+}
+
+test "pool leases belong to independent open descriptions and release on close" {
+    if !std.os.linux() { return }
+    provide { Kvm, TestFiles } {
+        let a = TestFiles.create(c"pool", 0)
+        assert a >= 0
+        let b = open_path("/proc/self/fd/$a", 0)
+        assert b >= 0
+        defer kvm_close(b)
+        assert kvm_pool_lock(a, 1) == 0 && kvm_pool_lock(b, 2) == -11
+        assert kvm_lease(a, 0, 640, 1) == 0 && kvm_pool_lock(a, 0) == 0
+        assert kvm_lease_size(a, 0, 65536) == 0 && kvm_lease_size(b, 0, 65536) == 640
+        assert kvm_lease(a, 0, 1152, 1) == 0 && kvm_lease_size(b, 0, 65536) == 1152
+        assert kvm_lease(a, 640, 512, 0) == 0 && kvm_lease_size(b, 0, 65536) == 640
+        assert kvm_lease(b, 65536, 640, 1) == 0 && kvm_lease_size(a, 65536, 65536) == 640
+        kvm_close(a)
+        assert kvm_lease_size(b, 0, 65536) == 0
+    }
+}
+
+test "run page checks widths, offsets, idle reads and MMIO replies" {
+    if !std.os.linux() { return }
+    provide { Kvm } {
+        let area = 0u64
+        assert kvm_map_ram(4096, 0, mut area) == 0
+        defer kvm_unmap(area, 4096)
+        let event = Exit { reason: 0, port: 0, value: 0, direction: 0 }
+        assert kvm_decode_exit(area, RUN_BYTES - 1, mut event) == -22
+        let data: [u8; 21] = [0; 21]
+        std.bytes.store_u32_le_slice(mut data, 0, EXIT_IO)
+        Kvm.run_write(area + RUN_REASON, data, 4)
+        data[0] = 0
+        data[1] = 4
+        data[4] = 1
+        std.bytes.store_u64_le_slice(mut data, 8, 4093)
+        Kvm.run_write(area + RUN_IO, data, 16)
+        assert kvm_decode_exit(area, 4096, mut event) == -75
+        std.bytes.store_u64_le_slice(mut data, 8, 4092)
+        Kvm.run_write(area + RUN_IO, data, 16)
+        assert kvm_decode_exit(area, 4096, mut event) == 0 && event.direction == 3
+        Kvm.run_read(mut data, area + 4092, 4)
+        assert std.bytes.load_u32_le(data, 0) == 0xffffffff
+        data[0] = 0
+        data[1] = 1
+        Kvm.run_write(area + RUN_IO, data, 16)
+        assert kvm_decode_exit(area, 4096, mut event) == 0 && event.direction == 2
+        kvm_reply(area, 42)
+        Kvm.run_read(mut data, area + 4092, 1)
+        assert data[0] == 42
+        let addr = 0u64
+        let value = 0u32
+        data[16] = 8
+        Kvm.run_write(area + RUN_MMIO, data, 21)
+        assert kvm_mmio(area, mut addr, mut value) == 2 && value == 8
+        data[20] = 1
+        Kvm.run_write(area + RUN_MMIO, data, 21)
+        assert kvm_mmio(area, mut addr, mut value) == -22
+        data[16] = 4
+        Kvm.run_write(area + RUN_MMIO, data, 21)
+        kvm_mmio_reply(area, 98)
+        assert kvm_mmio(area, mut addr, mut value) == 1 && value == 98
+    }
+}
+
+test "SMP barrier defers control input and consumes the complete exit batch" {
+    if !std.os.linux() { return }
+    provide { Kvm, HostIo } {
+        let exits = kvm_event()
+        assert exits >= 0
+        defer kvm_close(exits)
+        let pair: [i32; 2] = [-1; 2]
+        let rc = Kvm.pair(1, 5 | CLOEXEC, 0, mut pair) catch { e => -e.code }
+        assert rc == 0
+        defer kvm_close(pair[0])
+        defer kvm_close(pair[1])
+        let sig: [u8; 128] = [0; 128]
+        sig[0] = 12
+        assert control_send(pair[0], sig) == 0
+        let pending = WAKE_INPUT
+        let n = HostIo.notify(exits, 129) catch { e => -e.code }
+        assert n == 0
+        assert kvm_runner_wait(exits, pair[1], true, mut pending) == 129 && pending == WAKE_INPUT
+        assert kvm_runner_wait(exits, pair[1], false, mut pending) == 0 && pending == (WAKE_INPUT | WAKE_PAUSE)
+        assert control_receive(pair[1], mut sig, true) == 0
+        assert control_ack(pair[0], -16) == 0
+        assert control_receive(pair[1], mut sig, false) == 4 && std.bytes.load_u32_le(sig, 0).to_i32() == -16
+        assert control_send(pair[0], sig) == 0
+        assert control_receive(pair[1], mut sig[0..4], false) == -32
+    }
+}
+
+test "CPU records bind model, profile, TSC frequency and exact MSR order" {
+    let list: [u8; 2052] = [0; 2052]
+    let cpu = Vec.filled<u8>(MACHINE_BYTES, 0)
+    std.bytes.store_u32_le_slice(mut list, 0, 2)
+    std.bytes.store_u32_le_slice(mut list, 4, 0x10)
+    std.bytes.store_u32_le_slice(mut list, 8, 0x6e0)
+    cpu.put_u32_le(48, 3600000)
+    cpu.put_u32_le(52, 2)
+    cpu.put_u32_le(56, 123)
+    cpu.put_u32_le(60, 2)
+    cpu.put_u32_le(MSRS_OFFSET, 0x10)
+    cpu.put_u32_le(MSRS_OFFSET + 16, 0x6e0)
+    assert compatible_record(cpu, list, 123, 2, 3600000)
+    assert !compatible_record(cpu, list, 123, 1, 3600000)
+    assert !compatible_record(cpu, list, 124, 2, 3600000)
+    assert !compatible_record(cpu, list, 123, 2, 3600001)
+    assert !compatible_record(cpu[0..MACHINE_BYTES-1], list, 123, 2, 3600000)
+    cpu.put_u32_le(MSRS_OFFSET, 0x6e0)
+    cpu.put_u32_le(MSRS_OFFSET + 16, 0x10)
+    assert !compatible_record(cpu, list, 123, 2, 3600000)
+    cpu.put_u32_le(52, 513)
+    std.bytes.store_u32_le_slice(mut list, 0, 513)
+    assert !compatible_record(cpu, list, 123, 2, 3600000)
+}

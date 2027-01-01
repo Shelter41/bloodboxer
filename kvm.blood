@@ -1,0 +1,39 @@
+namespace bloodboxer
+
+// Match linux/kvm.h. The simulator checks the actual bytes and the
+// production caller supplies the request, never a guest-selected number.
+@repr(C) @derive(Copy)
+priv struct PitConfig {
+    flags: u32,
+    reserved: [u32; 15] = [0; 15],
+}
+
+@repr(C) @derive(Copy)
+priv struct IrqLevel { irq: u32, level: u32 }
+
+priv fn kvm_open_device() -> i32 needs { Kvm } {
+    Kvm.open(c"/dev/kvm", 0x80002, 0) catch { e => -e.code }
+}
+
+// Keep descriptors and other positive results. Translate only libc's
+// failure sentinel to the negative errno used by the device loop.
+priv fn kvm_request(fd: i32, op: u64, arg: u64) -> i32 needs { Kvm } {
+    Kvm.request(fd, op, arg) catch { e => -e.code }
+}
+
+priv fn kvm_run_size(fd: i32) -> i32 needs { Kvm } {
+    let n = kvm_request(fd, KVM_GET_VCPU_MMAP_SIZE, 0)
+    if n >= 0 && n.to_u64() < RUN_BYTES { return -22 }
+    n
+}
+
+priv fn kvm_pit(vm: i32) -> i32 needs { Kvm } {
+    let config = PitConfig { flags: KVM_PIT_SPEAKER_DUMMY.to_u32() }
+    Kvm.create_pit(vm, KVM_CREATE_PIT2, mut config) catch { e => -e.code }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn kvm_irq(vm: i32, line: u32, level: u32) -> i32 needs { Kvm } {
+    let data = IrqLevel { irq: line, level }
+    Kvm.line(vm, KVM_IRQ_LINE, mut data) catch { e => -e.code }
+}

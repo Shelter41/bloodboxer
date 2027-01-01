@@ -33,7 +33,7 @@ priv fn cpu_vendor(ids: [u8]) -> CpuVendor {
 }
 
 // Linux x86 KVM CPUID2 has an 8-byte header and 40-byte entries.
-// kvm_linux.c checks these offsets against the build host's UAPI.
+// tests/uapi.c checks these offsets against the build host's UAPI.
 
 priv fn apply_cpu_policy(mut ids: [u8], mask: bool) -> Option<u32> {
     if ids.len < 8 { return .None }
@@ -57,22 +57,24 @@ priv fn apply_cpu_policy(mut ids: [u8], mask: bool) -> Option<u32> {
     .Some(model)
 }
 
-priv fn configure_cpu(fd: i32, cpu: i32, policy: CpuPolicy, id: u64, count: u64) -> i32 needs { Kvm } {
+priv fn configure_cpu(fd: i32, cpu: i32, policy: CpuPolicy, id: u64, count: u64, mut signature: u32) -> i32 needs { Kvm } {
     let ids: [u8; 10248] = [0; 10248]
     std.bytes.store_u32_le_slice(mut ids, 0, 256)
-    let rc = Kvm.get_cpuid(fd, mut ids)
+    let rc = kvm_cpuid(fd, KVM_GET_SUPPORTED_CPUID, mut ids)
     if rc < 0 { return rc }
     if portable_profile(policy.kind) {
-        if policy.kind == PORTABLE_AVX2 && Kvm.xsave_supported(fd) <= 0 { return -95 }
-        let timer = policy.kind != PORTABLE_V1 && Kvm.deadline_timer(fd) > 0
+        if policy.kind == PORTABLE_AVX2 && kvm_xsave_supported(fd) <= 0 { return -95 }
+        let timer = policy.kind != PORTABLE_V1 && kvm_request(fd, KVM_CHECK_EXTENSION, KVM_CAP_TSC_DEADLINE_TIMER) > 0
         if !portable_cpu(mut ids, id.to_u32(), count.to_u32(), policy.kind, timer) { return -95 }
-        rc = Kvm.set_cpuid(cpu, ids, PORTABLE_MODEL, policy.kind)
+        signature = PORTABLE_MODEL
+        rc = kvm_cpuid(cpu, KVM_SET_CPUID2, mut ids)
         if rc < 0 { return rc }
         return prepare_portable(cpu, policy)
     }
     let .Some(model) = apply_cpu_policy(mut ids, policy.kind == 1) else { return -95 }
     if !topology(mut ids, id.to_u32(), count.to_u32()) { return -95 }
-    Kvm.set_cpuid(cpu, ids, model, policy.kind)
+    signature = model
+    kvm_cpuid(cpu, KVM_SET_CPUID2, mut ids)
 }
 
 test "minimal hardware requires vsock and unknown profiles fail closed" {

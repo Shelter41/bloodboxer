@@ -32,7 +32,7 @@ static int fault(const char *name) {
 
 // The simulator owns a second view of the run page. Only the VMM's
 // mappings go through these hooks, including on partially initialized VMs.
-static void *fake_mmap(void *addr, size_t size, int prot, int flags, int fd, off_t offset) {
+void *fake_mmap(void *addr, size_t size, int prot, int flags, int fd, off_t offset) {
     int guest = fd == -1;
     assert(guest ? (!memory && vm == -1) : (cpu >= 0 && fd == cpu && !run_page));
     if (fault(guest ? "map-ram" : "map-run")) { errno = ENOMEM; return MAP_FAILED; }
@@ -43,7 +43,7 @@ static void *fake_mmap(void *addr, size_t size, int prot, int flags, int fd, off
     return p;
 }
 
-static int fake_munmap(void *addr, size_t size) {
+int fake_munmap(void *addr, size_t size) {
     if (addr == run_page) {
         assert(run_page && cpu >= 0 && size == 4096);
         run_page = NULL;
@@ -56,7 +56,7 @@ static int fake_munmap(void *addr, size_t size) {
     return rc;
 }
 
-static int fake_open(const char *path, int flags) {
+int fake_open(const char *path, int flags, ...) {
     if (!strcmp(path, "/proc/self/fd/0")) return open(path, flags);
     if (flags == (O_RDONLY | O_CLOEXEC | O_NONBLOCK)) return open(path, flags);
     if (!strcmp(path, "test-disk")) {
@@ -70,7 +70,7 @@ static int fake_open(const char *path, int flags) {
     return device;
 }
 
-static int fake_close(int fd) {
+int fake_close(int fd) {
     if (fd == disk) {
         disk = -1;
     } else if (fd == cpu) {
@@ -132,6 +132,15 @@ static int linux_step(void) {
     static int n;
     assert(initial.cs.l && initial.cr0 & (1U << 31) && initial.cr4 & 32);
     assert((initial.efer & 0x500) == 0x500 && params && ip);
+    assert(initial.cs.selector == 8 && initial.cs.type == 11 && initial.cs.present &&
+           initial.cs.s && initial.cs.g && !initial.cs.db && initial.cs.limit == UINT32_MAX);
+    assert(initial.ds.selector == 16 && initial.ds.type == 3 && initial.ds.present &&
+           !initial.ds.l && initial.ds.db && initial.ds.s && initial.ds.g);
+    assert(!memcmp(&initial.ds, &initial.es, sizeof initial.ds) &&
+           !memcmp(&initial.ds, &initial.fs, sizeof initial.ds) &&
+           !memcmp(&initial.ds, &initial.gs, sizeof initial.ds) &&
+           !memcmp(&initial.ds, &initial.ss, sizeof initial.ds));
+    assert(initial.gdt.limit == 23 && initial.gdt.base && initial.cr3);
     if (!n && getenv("BB_TEST_EXPORT")) {
         save("low.bin", 0, 0x9fc00);
         save("high.bin", 0x100000, ram.memory_size - 0x100000);
@@ -175,7 +184,7 @@ static int linux_step(void) {
         *byte = 1;
         break;
     case 6:
-        // Let bb_run drain an actual SIGIO if input arrived after startup.
+        // Let kvm_run drain an actual SIGIO if input arrived after startup.
         if (!irq4) { --n; errno = EINTR; return -1; }
         page->io.direction = KVM_EXIT_IO_IN;
         page->io.port = 0x3fd;
@@ -215,7 +224,7 @@ static int linux_step(void) {
 // Feed real split-ring requests through Blood without a writable host disk.
 // The first flush fails. The second test writes past the last sector, then
 // checks both the guest status and the backing bytes before teardown.
-static int fake_sync(int fd) {
+int fake_fdatasync(int fd) {
     static int calls;
     assert(fd == disk);
     if (!calls++) { errno = EIO; return -1; }
@@ -274,7 +283,7 @@ static int disk_step(void) {
     return 0;
 }
 
-static int fake_ioctl(int fd, unsigned long op, ...) {
+int fake_ioctl(int fd, unsigned long op, ...) {
     va_list args;
     va_start(args, op);
     int rc = 0;
@@ -287,7 +296,7 @@ static int fake_ioctl(int fd, unsigned long op, ...) {
         assert(va_arg(args, unsigned long) == KVM_CAP_USER_MEMORY);
         rc = !fault("memory");
         break;
-    case KVM_GET_VCPU_MMAP_SIZE: rc = 4096; break;
+    case KVM_GET_VCPU_MMAP_SIZE: rc = fault("short-run") ? sizeof(struct kvm_run) - 1 : 4096; break;
     case KVM_CREATE_VM:
         if (fault("create-vm")) { errno = ENOMEM; rc = -1; break; }
         rc = vm = dup(device);
@@ -309,8 +318,13 @@ static int fake_ioctl(int fd, unsigned long op, ...) {
             if (fault("high-slot")) { errno = EINVAL; rc = -1; }
         }
         break;
-    case KVM_CREATE_IRQCHIP:
-    case KVM_CREATE_PIT2: assert(fd == vm && cpu == -1); break;
+    case KVM_CREATE_IRQCHIP: assert(fd == vm && cpu == -1); break;
+    case KVM_CREATE_PIT2: {
+        const struct kvm_pit_config *pit = va_arg(args, struct kvm_pit_config *);
+        struct kvm_pit_config expected = {.flags = KVM_PIT_SPEAKER_DUMMY};
+        assert(fd == vm && cpu == -1 && !memcmp(pit, &expected, sizeof expected));
+        break;
+    }
     case KVM_GET_SUPPORTED_CPUID: {
         assert(fd == device);
         struct kvm_cpuid2 *ids = va_arg(args, struct kvm_cpuid2 *);
@@ -382,7 +396,7 @@ static int fake_ioctl(int fd, unsigned long op, ...) {
 
 #define mmap fake_mmap
 #define munmap fake_munmap
-#define fdatasync fake_sync
+#define fdatasync fake_fdatasync
 #define open fake_open
 #define close fake_close
 #define ioctl fake_ioctl
@@ -393,18 +407,16 @@ static int fake_ioctl(int fd, unsigned long op, ...) {
 // Run the real EINTR path with four blocked Linux signals and no live VM.
 // fake_ioctl returns EINTR on the first real-mode step of each iteration.
 int main(void) {
-    struct kvm_run run = {0};
-    struct bb_exit event = {0};
     const int signals[] = { SIGIO, SIGUSR1, SIGWINCH, SIGUSR2 };
     cpu = memfd_create("wake-test", 0);
     assert(cpu >= 0);
-    for (unsigned i = 0; i < 4; ++i) assert(!wake_on(cpu, signals[i]));
+    for (unsigned i = 0; i < 4; ++i) assert(!bb_wake_on(cpu, signals[i]));
     for (unsigned mask = 1; mask < 16; ++mask) {
         for (unsigned i = 0; i < 4; ++i)
             if (mask & (1u << i)) assert(!raise(signals[i]));
         interrupted = 0;
-        assert(!bb_run(cpu, (uintptr_t)&run, sizeof run, &event));
-        assert(event.reason == KVM_EXIT_INTR && event.value == mask && pending == 0);
+        assert(fake_ioctl(cpu, KVM_RUN, 0UL) == -1 && errno == EINTR);
+        assert(bb_take_pending() == mask && pending == 0);
     }
     assert(!close(cpu));
     cpu = -1;

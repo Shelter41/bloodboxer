@@ -25,16 +25,16 @@ priv fn commit_generation(mut log: DirtyLog, id: [u8], depth: u64) {
 // Full and incremental saves share the existing restore formats. On
 // restart validate the published pair without mapping the RAM or booting.
 priv fn saved_status(path: str, expected: [u8]) -> i32 needs { Kvm } {
-    let rc = Kvm.persist_status(path)
+    let rc = kvm_persist_status(path)
     if rc < 0 { return rc }
     let size: u64 = 0
-    let meta = own_file(Kvm.image_open("$path/snapshot/state", mut size)) catch { e => return e.rc }
+    let meta = own_file(kvm_image_open("$path/snapshot/state", mut size)) catch { e => return e.rc }
     defer close_handle(move meta)
-    let stride = Kvm.machine_size()
+    let stride = MACHINE_BYTES
     if size < stride || size > stride * MAX_CPUS + REPORT_RECORD { return -22 }
     let count = size / stride
     let image = Vec.filled<u8>(size, 0)
-    rc = Kvm.image_read(meta.fd, 0, mut image)
+    rc = kvm_image_read(meta.fd, 0, mut image)
     if rc < 0 { return rc }
     let bytes = std.bytes.load_u64_le(image, 16)
     if size != count * stride + report_size(image) || !valid_memory(bytes) || !matching_pair(image, image[0..40], bytes, count) { return -22 }
@@ -42,10 +42,10 @@ priv fn saved_status(path: str, expected: [u8]) -> i32 needs { Kvm } {
         if expected.len != 16 { return -22 }
         for i in 0..16 { if expected[i] != image[24 + i] { return -22 } }
     }
-    let file = own_file(Kvm.image_open("$path/snapshot/memory", mut size)) catch { e => return e.rc }
+    let file = own_file(kvm_image_open("$path/snapshot/memory", mut size)) catch { e => return e.rc }
     defer close_handle(move file)
     let header: [u8; 40] = [0; 40]
-    rc = Kvm.image_read(file.fd, 0, mut header)
+    rc = kvm_image_read(file.fd, 0, mut header)
     if rc < 0 { return rc }
     for i in 8..40 { if header[i] != image[i] { return -22 } }
     let magic = std.bytes.load_u64_le(header, 0)
@@ -53,7 +53,7 @@ priv fn saved_status(path: str, expected: [u8]) -> i32 needs { Kvm } {
     if magic != DIFF_MAGIC { return -22 }
     let n = bytes / (8 * SNAP_PAGE)
     let bits = Vec.filled<u8>(n, 0)
-    rc = Kvm.image_read(file.fd, DIFF_HEADER, mut bits)
+    rc = kvm_image_read(file.fd, DIFF_HEADER, mut bits)
     if rc < 0 { return rc }
     let cursor: u64 = 0
     let length = diff_offset(n)
@@ -111,7 +111,7 @@ priv fn start_save(ram: Ram, image: [u8], mut log: DirtyLog, path: [u8], diff: b
         for i in 0..40 { prefix[i] = image[i] }
         full_plan(ram, mut ranges)
     }
-    let rc = Kvm.persist(path, ram.base, ram.bytes, image, prefix, ranges, if diff { 1 } else { 0 })
+    let rc = kvm_persist(path, ram.base, ram.bytes, image, prefix, ranges, if diff { 1 } else { 0 })
     if rc < 0 { return rc }
     log.pending = directory
     for i in 0..16 { log.next_id[i] = image[24 + i] }
@@ -130,4 +130,61 @@ test "async delta plan packs sparse runs and preserves zero-page positions" {
     let clean: [u8; 1] = [0]
     let empty: Vec<u64> = []
     assert write_plan(clean, mut empty) && empty.len() == 0
+}
+
+// A generation is never reused. Pass only locked directory descriptors
+// and an immutable, bounded plan into the forked writer.
+priv const JOB_FLAGS: i32 = 0x30000 | CLOEXEC // O_DIRECTORY | O_NOFOLLOW
+
+priv fn valid_plan(bytes: u64, prefix: u64, ranges: [u64]) -> bool {
+    if prefix == 0 || prefix > MAX_OFFSET || bytes > MAX_OFFSET - prefix || ranges.len % 2 != 0 { return false }
+    let end = 0u64
+    let i = 0u64
+    while i < ranges.len {
+        let start = ranges[i]
+        let n = ranges[i+1]
+        if start < end || start > bytes || n == 0 || n > bytes - start { return false }
+        end = start + n
+        i += 2
+    }
+    true
+}
+
+priv fn kvm_persist(path: [u8], base: u64, bytes: u64, state: [u8], prefix: [u8], ranges: [u64], packed: i32) -> i32 needs { Kvm } {
+    if state.len < 40 || !valid_plan(bytes, prefix.len, ranges) { return -22 }
+    let leaf = clone_leaf(path) ?? return -22
+    let name: [u8; 256] = [0; 256]
+    if !terminate_path(path[leaf..path.len], mut name) { return -22 }
+    let parent = own_file(kvm_clone_dir(path[0..leaf])) catch { e => return e.rc }
+    defer close_handle(move parent)
+    Kvm.mkdir(parent.fd, name, 448) catch { e => return -e.code }
+    let fd = Kvm.open_dir(parent.fd, name, JOB_FLAGS, 0) catch { e => return -e.code }
+    defer kvm_close(fd)
+    Kvm.lock(fd, 6) catch { e => return -e.code } // LOCK_EX | LOCK_NB
+    Kvm.fork_writer(parent.fd, fd, base, bytes, state, prefix, ranges, packed)
+}
+
+// The writer holds the lock through publication. A crash drops the lock.
+// Re-sync a visible rename before reporting success, even after a crash
+// between rename and the directory barrier. Do not remove any files.
+priv fn kvm_persist_status(path: [u8]) -> i32 needs { Kvm } {
+    let job = own_file(open_path(path, JOB_FLAGS)) catch { e => return e.rc }
+    defer close_handle(move job)
+    Kvm.lock(job.fd, 5) catch { e => return -e.code } // LOCK_SH | LOCK_NB
+    let fd = Kvm.openat(job.fd, c"snapshot", JOB_FLAGS, 0) catch { e => -e.code }
+    if fd < 0 { return if fd == -2 { -125 } else { fd } }
+    kvm_close(fd)
+    loop {
+        let rc = Kvm.sync_dir(job.fd) catch { e => -e.code }
+        if rc != -4 { return rc }
+    }
+}
+
+test "frozen writer rejects overlapping, truncated and out-of-range plans" {
+    let plan: [u64; 4] = [0, 4, 8, 8]
+    assert valid_plan(16, 1, plan) && valid_plan(16, 1, plan[0..0])
+    assert !valid_plan(15, 1, plan) && !valid_plan(16, 1, plan[0..3])
+    assert !valid_plan(16, MAX_OFFSET, plan)
+    plan[2] = 3
+    assert !valid_plan(16, 1, plan)
 }

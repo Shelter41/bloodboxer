@@ -125,7 +125,7 @@ priv fn reset_blocks(host: u64, total: u64, bits: [u64], holes: bool) -> i32 nee
         let first = i
         while i < limit && ((bits[i / 64] & (1u64 << (i % 64))) != 0) != holes { i += 1 }
         if first == i { i += 1; continue }
-        let rc = Kvm.protect(host + first * MEM_BLOCK, (i - first) * MEM_BLOCK, if holes { 0 } else { 2 })
+        let rc = kvm_protect(host + first * MEM_BLOCK, (i - first) * MEM_BLOCK, if holes { 0 } else { 2 })
         if rc < 0 { return rc }
     }
     0
@@ -141,17 +141,17 @@ priv fn save_hot_ram(fd: i32, ram: Ram, d: MemDevice, dense: bool) -> i32 needs 
         if !plugged_block(d, i) { continue }
         let base = ram.bytes + i * MEM_BLOCK
         if dense {
-            let rc = HostIo.disk_io(fd, ram.base, length, base, MEM_BLOCK, SNAP_PAGE + base, 1)
+            let rc = host_disk_io(fd, ram.base, length, base, MEM_BLOCK, SNAP_PAGE + base, 1)
             if rc < 0 { return rc }
             continue
         }
         let at = base
         while at < base + MEM_BLOCK {
-            if HostIo.fetch(ram.base, length, at, mut buf) < 0 { return -5 }
+            if host_fetch(ram.base, length, at, mut buf) < 0 { return -5 }
             let cursor = 0u64
             while cursor < buf.len {
                 let .Some(run) = next_extent(buf, mut cursor) else { break }
-                let rc = Kvm.image_write(fd, SNAP_PAGE + at + run.start, buf[run.start..run.end])
+                let rc = kvm_image_write(fd, SNAP_PAGE + at + run.start, buf[run.start..run.end])
                 if rc < 0 { return rc }
             }
             at += buf.len

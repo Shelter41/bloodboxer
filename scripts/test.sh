@@ -20,7 +20,14 @@ if [ "$(uname -sm)" = "Linux x86_64" ]; then
     # Production always links kvm_linux.c directly.
     tmp=$(mktemp -d build/simulation.XXXXXX)
     trap 'rm -rf "$tmp"' EXIT
-    "$blood" build --emit ir -o "$tmp/ir"
+    ./scripts/generate-uapi.sh --check
+    # Redirect only the VMM's externs. Interposing libc globally would
+    # redirect the Blood runtime's own files and memory allocations too.
+    mkdir "$tmp/src"
+    cp ./*.blood ./*.h kvm_linux.c "$tmp/src/"
+    sed -E 's/= "(ioctl|fdatasync|open|mmap|munmap|close)"$/= "fake_\1"/' main.blood > "$tmp/src/main.blood"
+    sed 's/"bb_\*"/"bb_*", "fake_*"/' package.blood > "$tmp/src/package.blood"
+    (cd "$tmp/src" && "$blood" build --emit ir -o ../ir)
     clang -std=c11 -Wall -Wextra -Werror -O2 -c tests/simulated.c -o "$tmp/sim.o"
     clang -O2 -Wno-override-module "$tmp/ir/"*.ll "$tmp/sim.o" -lm -pthread -o build/simulated
     ./tests/check-simulation.sh build/simulated
@@ -28,10 +35,6 @@ if [ "$(uname -sm)" = "Linux x86_64" ]; then
     timeout 10 "$tmp/wake"
     clang -std=c11 -Wall -Wextra -Werror -O2 tests/smp.c -pthread -o "$tmp/smp"
     timeout 10 "$tmp/smp"
-    clang -std=c11 -Wall -Wextra -Werror -O2 tests/hotplug.c -pthread -o "$tmp/protect"
-    timeout 10 "$tmp/protect"
-    clang -std=c11 -Wall -Wextra -Werror -O2 tests/pool.c -pthread -o "$tmp/pool"
-    timeout 10 "$tmp/pool"
 else
     echo "Linux syscall simulation skipped on $(uname -sm)"
 fi

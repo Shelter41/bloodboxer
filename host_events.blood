@@ -1,0 +1,150 @@
+namespace bloodboxer
+
+priv const INPUT_SIGNAL: i32 = 29
+priv const TAP_SIGNAL: i32 = 28
+priv const NO_SIGNAL: i32 = 0x4000
+
+// Each descriptor gets a distinct open description. Never put O_ASYNC
+// on the supervisor's own stdin or change its signal recipient.
+priv fn async_input(fd: i32, signal: i32) -> i32 needs { Kvm } {
+    let rc = Kvm.fcntl(fd, 8, Kvm.pid()) catch { e => -e.code }
+    if rc == 0 && signal != INPUT_SIGNAL { rc = Kvm.fcntl(fd, 10, signal) catch { e => -e.code } }
+    if rc == 0 { rc = Kvm.fcntl(fd, 4, NONBLOCK | 0x2000) catch { e => -e.code } }
+    if rc < 0 { kvm_close(fd); return rc }
+    fd
+}
+
+priv fn kvm_stdin_open(cpu: i32) -> i32 needs { Kvm } {
+    let rc = Kvm.wake_on(cpu, INPUT_SIGNAL)
+    if rc < 0 { return rc }
+    let fd = open_path("/proc/self/fd/0", NONBLOCK | 0x100)
+    if fd < 0 { return fd }
+    async_input(fd, INPUT_SIGNAL)
+}
+
+priv fn kvm_tap_open(cpu: i32, name: [u8]) -> i32 needs { Kvm } {
+    let req: [u8; 40] = [0; 40]
+    if !terminate_path(name, mut req[0..16]) { return -22 }
+    std.bytes.store_u16_le_slice(mut req, 16, 0x1002) // IFF_TAP | IFF_NO_PI
+    let rc = Kvm.wake_on(cpu, TAP_SIGNAL)
+    if rc < 0 { return rc }
+    let fd = open_path("/dev/net/tun", 2 | NONBLOCK)
+    if fd < 0 { return fd }
+    rc = register_io(fd, TAP_SET, mut req)
+    if rc < 0 { kvm_close(fd); return rc }
+    async_input(fd, TAP_SIGNAL)
+}
+
+priv fn kvm_stream_open(cpu: i32, asynchronous: i32, path: [u8]) -> i32 needs { Kvm } {
+    let addr: [u8; 110] = [0; 110]
+    addr[0] = 1
+    if !terminate_path(path, mut addr[2..110]) { return -22 }
+    let rc = Kvm.wake_on(cpu, INPUT_SIGNAL)
+    if rc < 0 { return rc }
+    let fd = Kvm.socket(1, 1 | CLOEXEC | NONBLOCK, 0) catch { e => return -e.code }
+    rc = Kvm.connect(fd, addr, 110) catch { e => -e.code }
+    if rc < 0 { kvm_close(fd); return rc }
+    if asynchronous != 0 { return fd }
+    async_input(fd, INPUT_SIGNAL)
+}
+
+priv fn host_read_ready(fd: i32, mut data: [u8]) -> i32 needs { HostIo } {
+    loop {
+        let n = HostIo.read(fd, mut data) catch { e => -e.code.to_i64() }
+        if n == -4 { continue }
+        return if n == -11 { 0 } else { n.to_i32() }
+    }
+}
+
+priv fn host_tap_write(fd: i32, data: [u8]) -> i32 needs { HostIo } {
+    // Drop frames on backpressure. TX completion never blocks the vCPU.
+    let n = HostIo.write(fd, data) catch { e => -e.code.to_i64() }
+    if n == -11 || n == data.len.to_i64() { 0 } else { -5 }
+}
+
+priv fn host_stream_send(fd: i32, data: [u8]) -> i32 needs { HostIo } {
+    let n = HostIo.send(fd, data, NO_SIGNAL) catch { e => return -e.code }
+    if n == data.len.to_i64() { 0 } else { -5 }
+}
+
+priv fn host_stream_recv(fd: i32, mut data: [u8]) -> i32 needs { HostIo } {
+    let n = HostIo.recv(fd, mut data, 0) catch { e => -e.code.to_i64() }
+    if n == -11 { 0 } else if n == 0 { -32 } else { n.to_i32() }
+}
+
+priv fn kvm_event() -> i32 needs { Kvm } {
+    Kvm.eventfd(0, CLOEXEC | NONBLOCK) catch { e => -e.code }
+}
+
+priv fn host_signal(fd: i32) -> i32 needs { HostIo } {
+    HostIo.notify(fd, 1) catch { e => -e.code }
+}
+
+priv fn host_consume(fd: i32) -> i32 needs { HostIo } {
+    let value = 0u64
+    HostIo.drain(fd, mut value) catch { e => -e.code }
+}
+
+@repr(C) @derive(Copy)
+priv struct IrqFd {
+    fd: u32, line: u32, flags: u32, reserved: [u32; 5] = [0; 5],
+}
+
+@repr(C) @derive(Copy)
+priv struct IoEventFd {
+    data: u64, address: u64, length: u32 = 4, fd: i32, flags: u32, reserved: [u32; 9] = [0; 9],
+}
+
+priv fn kvm_irqfd(vm: i32, fd: i32, line: u32, remove: i32) -> i32 needs { Kvm } {
+    let flags = if remove == 0 { 0u32 } else { KVM_IRQFD_FLAG_DEASSIGN.to_u32() }
+    let data = IrqFd { fd: fd.to_u32(), line, flags }
+    Kvm.interrupt(vm, KVM_IRQFD, mut data) catch { e => -e.code }
+}
+
+priv fn kvm_ioeventfd(vm: i32, fd: i32, address: u64, queue: u32, remove: i32) -> i32 needs { Kvm } {
+    let flags = KVM_IOEVENTFD_FLAG_DATAMATCH.to_u32()
+    if remove != 0 { flags |= KVM_IOEVENTFD_FLAG_DEASSIGN.to_u32() }
+    let data = IoEventFd { fd, address, data: queue.to_u64(), flags }
+    Kvm.doorbell(vm, KVM_IOEVENTFD, mut data) catch { e => -e.code }
+}
+
+// Pool threads must inherit a blocked device mask. The dispatcher
+// consumes these via signalfd in SMP mode, or on EINTR in single-CPU mode.
+priv fn kvm_block_wakes() -> i32 needs { Kvm } {
+    let mask: [u64; 16] = [0; 16]
+    let saved: [u64; 16] = [0; 16]
+    mask[0] = (1 << 28) | (1 << 9) | (1 << 27) | (1 << 11)
+    Kvm.block(0, mask, mut saved) catch { e => -e.code }
+}
+
+// One outstanding exit per worker, so eventfd addition combines disjoint
+// bits. During the barrier leave input queued until every CPU is parked.
+@budget(max_heap_allocs: 0)
+priv fn kvm_runner_wait(exits: i32, signals: i32, barrier: bool, mut pending: u8) -> i32 needs { Kvm, HostIo } {
+    loop {
+        if !barrier {
+            let rc = poll_pair(exits, 1, signals, -1)
+            if rc == -4 { continue }
+            if rc < 0 { return rc }
+            if rc >= 2 {
+                let info: [u8; 128] = [0; 128]
+                let n = Kvm.read(signals, mut info) catch { e => -e.code.to_i64() }
+                if n == -4 || n == -11 { continue }
+                if n != 128 { return -5 }
+                let sig = std.bytes.load_u32_le(info, 0)
+                if sig == 29 { pending |= WAKE_INPUT }
+                else if sig == 10 { pending |= WAKE_RESCAN }
+                else if sig == 28 { pending |= WAKE_TAP }
+                else if sig == 12 { pending |= WAKE_PAUSE }
+                else { return -22 }
+                return 0
+            }
+        }
+        let batch = 0u64
+        let rc = HostIo.drain(exits, mut batch) catch { e => -e.code }
+        if rc == -4 { continue }
+        if rc < 0 { return rc }
+        if batch == 0 || batch > 255 { return -5 }
+        return batch.to_i32()
+    }
+}

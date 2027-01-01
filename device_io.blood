@@ -9,7 +9,7 @@ priv service GuestMemory {
     fn write(addr: u64, src: [u8]) -> bool
 }
 
-priv layer GuestMemory.Live(ram: Ram): GuestMemory needs { HostIo } {
+priv layer GuestMemory.Live(ram: Ram): GuestMemory needs { DirtyPages, HostIo } {
     fn capacity() -> u64 { ram.bytes }
     fn hot_capacity() -> u64 { ram.hot }
     fn read(addr: u64, mut dst: [u8]) -> bool {
@@ -18,17 +18,17 @@ priv layer GuestMemory.Live(ram: Ram): GuestMemory needs { HostIo } {
             return HostIo.hot_read(ram.base + ram.bytes + (addr - MEM_BASE), mut dst) == 0
         }
         let off = ram_offset(ram.bytes, addr, dst.len) ?? return false
-        HostIo.fetch(ram.base, ram.bytes, off, mut dst) == 0
+        host_fetch(ram.base, ram.bytes, off, mut dst) == 0
     }
     fn write(addr: u64, src: [u8]) -> bool {
         if addr >= MEM_BASE {
             if !hot_range(addr, src.len, ram.hot) { return false }
-            if ram.tracking { HostIo.mark_dirty(ram.bytes + (addr - MEM_BASE), src.len) }
+            if ram.tracking { DirtyPages.mark(ram, ram.bytes + (addr - MEM_BASE), src.len) }
             return HostIo.hot_write(ram.base + ram.bytes + (addr - MEM_BASE), src) == 0
         }
         let off = ram_offset(ram.bytes, addr, src.len) ?? return false
-        if ram.tracking { HostIo.mark_dirty(off, src.len) }
-        HostIo.load(ram.base, ram.bytes, off, src) == 0
+        if ram.tracking { DirtyPages.mark(ram, off, src.len) }
+        host_load(ram.base, ram.bytes, off, src) == 0
     }
 }
 
@@ -44,36 +44,47 @@ priv service DeviceIo {
     fn tap_write(data: [u8]) -> i32
 }
 
-priv layer DeviceIo.Live(ram: Ram, input: i32, stream: i32, tap: i32): DeviceIo needs { HostIo } {
-    fn disk_sync(fd: i32) -> i32 { HostIo.disk_sync(fd) }
+priv layer DeviceIo.Live(ram: Ram, input: i32, stream: i32, tap: i32): DeviceIo needs { DirtyPages, HostIo } {
+    fn disk_sync(fd: i32) -> i32 { host_disk_sync(fd) }
     fn disk_io(fd: i32, addr: u64, length: u64, offset: u64, writing: i32) -> i32 {
         if addr >= MEM_BASE {
             if !hot_range(addr, length, ram.hot) { return -14 }
-            if ram.tracking && writing == 0 { HostIo.mark_dirty(ram.bytes + (addr - MEM_BASE), length) }
-            return HostIo.disk_io(fd, ram.base + ram.bytes, ram.hot, addr - MEM_BASE, length, offset, writing)
+            if ram.tracking && writing == 0 { DirtyPages.mark(ram, ram.bytes + (addr - MEM_BASE), length) }
+            return host_disk_io(fd, ram.base + ram.bytes, ram.hot, addr - MEM_BASE, length, offset, writing)
         }
         let off = ram_offset(ram.bytes, addr, length) ?? return -14
         // A short or failed pread can still have modified guest memory.
-        if ram.tracking && writing == 0 { HostIo.mark_dirty(off, length) }
-        HostIo.disk_io(fd, ram.base, ram.bytes, off, length, offset, writing)
+        if ram.tracking && writing == 0 { DirtyPages.mark(ram, off, length) }
+        host_disk_io(fd, ram.base, ram.bytes, off, length, offset, writing)
     }
-    fn serial_recv(mut data: [u8]) -> i32 { HostIo.read_ready(input, mut data) }
-    fn stream_recv(mut data: [u8]) -> i32 { HostIo.stream_recv(stream, mut data) }
-    fn stream_send(data: [u8]) -> i32 { HostIo.stream_send(stream, data) }
-    fn tap_read(mut data: [u8]) -> i32 { HostIo.read_ready(tap, mut data) }
-    fn tap_write(data: [u8]) -> i32 { HostIo.tap_write(tap, data) }
+    fn serial_recv(mut data: [u8]) -> i32 { host_read_ready(input, mut data) }
+    fn stream_recv(mut data: [u8]) -> i32 { host_stream_recv(stream, mut data) }
+    fn stream_send(data: [u8]) -> i32 { host_stream_send(stream, data) }
+    fn tap_read(mut data: [u8]) -> i32 { host_read_ready(tap, mut data) }
+    fn tap_write(data: [u8]) -> i32 { host_tap_write(tap, data) }
+}
+
+// Tracking cannot be enabled with a concurrent vsock worker. Keep the
+// writable DMA bitmap confined to the dispatcher even on an invalid call.
+priv layer DirtyPages.Disabled: DirtyPages {
+    fn scratch(n: u64) -> u64 { assert false; 0 }
+    fn mark(ram: Ram, offset: u64, length: u64) { assert false }
+    fn collect(ram: Ram, mut bits: [u8]) { assert false }
 }
 
 priv fn socket_worker(shared: std.sync.Mutex<Vsock>, ram: Ram, stream: i32, kick: i32, stop: i32, irq: i32) -> bool needs { std.sys.Poll, HostIo } {
+    assert !ram.tracking
+    provide { DirtyPages.Disabled } {
     provide { GuestMemory.Live(ram), DeviceIo.Live(ram, -1, stream, -1) } {
         // Never enter a blocking poll on an inline fallback task.
-        let ok = HostIo.worker_thread() != 0 && poll_socket(shared, stream, kick, stop, irq)
-        if !ok { HostIo.worker_failed() }
+        let ok = HostIo.tid() != HostIo.pid() && poll_socket(shared, stream, kick, stop, irq)
+        if !ok { let _ = HostIo.kill(HostIo.pid(), INPUT_SIGNAL) }
         ok
+    }
     }
 }
 
-priv fn run_linux(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: i32, ram: Ram, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode, hardware: Machine) -> u8 needs { Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
+priv fn run_linux(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: i32, ram: Ram, fd: i32, stream: i32, devices: DevicesV1, tap: i32, mode: NotifyMode, hardware: Machine) -> u8 needs { DirtyPages, Kvm, HostIo, std.sys.Stdio, std.tasks.Tasks, std.sys.Poll } {
     let socket = new_vsock(ram.bytes)
     socket.bus.hot = ram.hot
     socket.concurrent = mode is .Eventfd
@@ -83,30 +94,30 @@ priv fn run_linux(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: i32,
         if mode is .Signal {
             return run_loop(mut log, vm, cpus, size, stdin >= 0, ram, fd, stream >= 0, devices, tap >= 0, Route { hardware, irq: -1, worker: false }, shared)
         }
-        let line = own_file(Kvm.event()) catch { e => return error("IRQ eventfd", e.rc) }
+        let line = own_file(kvm_event()) catch { e => return error("IRQ eventfd", e.rc) }
         defer close_handle(move line)
         let irq = line.fd
-        let rc = Kvm.irqfd(vm, irq, SOCKET_IRQ, 0)
+        let rc = kvm_irqfd(vm, irq, SOCKET_IRQ, 0)
         if rc < 0 { return error("KVM_IRQFD", rc) }
-        defer { let _ = Kvm.irqfd(vm, irq, SOCKET_IRQ, 1) }
+        defer { let _ = kvm_irqfd(vm, irq, SOCKET_IRQ, 1) }
         if mode is .Irqfd {
             return run_loop(mut log, vm, cpus, size, false, ram, fd, true, devices, tap >= 0, Route { hardware, irq, worker: false }, shared)
         }
         if std.tasks.Tasks.width() < 2 { return error("eventfd requires two task slots", -22) }
-        let tx = own_file(Kvm.event()) catch { e => return error("TX eventfd", e.rc) }
+        let tx = own_file(kvm_event()) catch { e => return error("TX eventfd", e.rc) }
         defer close_handle(move tx)
-        let quit = own_file(Kvm.event()) catch { e => return error("stop eventfd", e.rc) }
+        let quit = own_file(kvm_event()) catch { e => return error("stop eventfd", e.rc) }
         defer close_handle(move quit)
         let kick = tx.fd
         let stop = quit.fd
         // Match only queue 1. RX refills and device control stay on MMIO.
-        rc = Kvm.ioeventfd(vm, kick, SOCKET_MMIO + 0x50, 1, 0)
+        rc = kvm_ioeventfd(vm, kick, SOCKET_MMIO + 0x50, 1, 0)
         if rc < 0 { return error("KVM_IOEVENTFD", rc) }
-        defer { let _ = Kvm.ioeventfd(vm, kick, SOCKET_MMIO + 0x50, 1, 1) }
+        defer { let _ = kvm_ioeventfd(vm, kick, SOCKET_MMIO + 0x50, 1, 1) }
         scope {
             let worker = fork { socket_worker(shared, ram, stream, kick, stop, irq) }
             let status = run_loop(mut log, vm, cpus, size, false, ram, fd, true, devices, tap >= 0, Route { hardware, irq, worker: true }, shared)
-            let _ = HostIo.signal(stop)
+            let _ = host_signal(stop)
             let ok = worker.join_ok()
             if ok { status } else { 1u8 }
         }

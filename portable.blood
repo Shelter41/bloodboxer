@@ -173,17 +173,34 @@ priv fn portable_cpu(mut ids: [u8], id: u32, count: u32, kind: u32, timer: bool)
     topology(mut ids, id, count)
 }
 
-priv fn prepare_portable(cpu: i32, policy: CpuPolicy) -> i32 needs { Kvm } {
+priv fn portable_msrs() -> [u32; 13] {
     // SYSENTER, SYSCALL, kernel GS, PAT, TSC and the two KVM clock MSRs.
     // EFER, APIC base and FS/GS bases travel in the special registers.
     // Append IA32_TSC_DEADLINE only when the feature is advertised.
     // The ioctl layer restores the deadline after restoring the TSC.
-    let msrs: [u32; 13] = [
+    [
         0x174, 0x175, 0x176, 0xc0000081, 0xc0000082, 0xc0000083, 0xc0000084,
         0xc0000102, 0x277, 0x10, 0x4b564d00, 0x4b564d01, 0x6e0
     ]
-    let end = if policy.kind == PORTABLE_V1 { 12u64 } else { 13u64 }
-    Kvm.portable(cpu, policy.khz, msrs[0..end], if policy.kind == PORTABLE_AVX2 { 1 } else { 0 })
+}
+
+priv fn msr_count(kind: u32) -> u64 { if kind == PORTABLE_V1 { 12 } else { 13 } }
+
+priv fn prepare_portable(cpu: i32, policy: CpuPolicy) -> i32 needs { Kvm } {
+    let native = kvm_request(cpu, KVM_GET_TSC_KHZ, 0)
+    if native <= 0 || policy.khz > 0x7fffffff { return -95 }
+    if policy.khz != 0 && policy.khz != native.to_u32() {
+        let rc = kvm_request(cpu, KVM_SET_TSC_KHZ, policy.khz.to_u64())
+        if rc < 0 { return rc }
+        if kvm_request(cpu, KVM_GET_TSC_KHZ, 0) != policy.khz.to_i32() { return -95 }
+    }
+    let indices = portable_msrs()
+    for i in 0..msr_count(policy.kind) {
+        let value = 0u64
+        let rc = transfer_msr(cpu, indices[i], mut value, false)
+        if rc != 0 { return rc }
+    }
+    0
 }
 
 @derive(Copy)
@@ -192,15 +209,15 @@ priv struct Peer { deadline: bool, avx2: bool, scaling: bool, khz: u32 }
 // A peer advertises its best portable profile and native clock. Even
 // with scaling, KVM must confirm the exact requested rate on each vCPU.
 priv fn local_peer(fd: i32, cpu: i32) -> Option<Peer> needs { Kvm } {
-    let khz = Kvm.tsc_khz(cpu)
-    let scaling = Kvm.tsc_control(fd)
-    let timer = Kvm.deadline_timer(fd)
+    let khz = kvm_request(cpu, KVM_GET_TSC_KHZ, 0)
+    let scaling = kvm_request(fd, KVM_CHECK_EXTENSION, KVM_CAP_TSC_CONTROL)
+    let timer = kvm_request(fd, KVM_CHECK_EXTENSION, KVM_CAP_TSC_DEADLINE_TIMER)
     if khz <= 0 || khz > 999999999 || scaling < 0 || timer < 0 { return .None }
     let avx2 = false
-    if timer > 0 && Kvm.xsave_supported(fd) > 0 {
+    if timer > 0 && kvm_xsave_supported(fd) > 0 {
         let ids: [u8; 10248] = [0; 10248]
         std.bytes.store_u32_le_slice(mut ids, 0, 256)
-        if Kvm.get_cpuid(fd, mut ids) < 0 { return .None }
+        if kvm_cpuid(fd, KVM_GET_SUPPORTED_CPUID, mut ids) < 0 { return .None }
         avx2 = avx_host(ids)
     }
     .Some(Peer { deadline: timer > 0, avx2, scaling: scaling > 0, khz: khz.to_u32() })
@@ -244,13 +261,14 @@ priv fn pair_policy(local: Peer, target: Peer, name: str, rate: str, image: [u8]
 priv fn probe_portable(device: KvmDevice) -> u8 needs { Kvm, std.sys.Stdio } {
     let machine = create_machine(device) catch { e => return error("KVM_CREATE_VM", e.rc) }
     defer close_machine(move machine)
-    let rc = Kvm.irqchip(machine.fd)
+    let rc = kvm_request(machine.fd, KVM_CREATE_IRQCHIP, 0)
     if rc < 0 { return error("KVM_CREATE_IRQCHIP", rc) }
     let processor = create_vcpu(machine, 0) catch { e => return error("KVM_CREATE_VCPU", e.rc) }
     defer close_vcpu(move processor)
     let .Some(peer) = local_peer(device.fd, processor.fd) else { return error("probe CPU clock", -95) }
     let kind = if peer.avx2 { PORTABLE_AVX2 } else if peer.deadline { PORTABLE_V2 } else { PORTABLE_V1 }
-    rc = configure_cpu(device.fd, processor.fd, CpuPolicy { kind, khz: peer.khz }, 0, 1)
+    let model = 0u32
+    rc = configure_cpu(device.fd, processor.fd, CpuPolicy { kind, khz: peer.khz }, 0, 1, mut model)
     if rc < 0 { return error("probe portable CPU", rc) }
     std.sys.Stdio.write_out("${peer_text(peer)}\n") ?? return 1
     0

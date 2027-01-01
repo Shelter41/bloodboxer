@@ -67,7 +67,7 @@ priv fn set_mem_target(mut d: MemDevice, vm: i32, bytes: u64) -> i32 needs { Kvm
     let rc = resize_charge(mut d, bytes, d.scaling.policy.floor)
     if rc < 0 { return rc }
     if !mem_target(mut d, bytes) { return -22 }
-    if !asserted && Kvm.irq(vm, MEM_IRQ, 1) < 0 { return -5 }
+    if !asserted && kvm_irq(vm, MEM_IRQ, 1) < 0 { return -5 }
     0
 }
 
@@ -93,7 +93,7 @@ priv service MemAccess {
 
 priv layer MemAccess.Live: MemAccess needs { Kvm } {
     fn change(address: u64, bytes: u64, enable: bool) -> bool {
-        Kvm.protect(address, bytes, if enable { 1 } else { 0 }) == 0
+        kvm_protect(address, bytes, if enable { 1 } else { 0 }) == 0
     }
 }
 
@@ -173,7 +173,7 @@ priv fn memory_write(mut d: MemDevice, reg: u64, value: u32) -> bool {
 
 priv fn memory_exit(mut d: MemDevice, vm: i32, area: u64, io: Mmio) -> bool needs { Kvm, GuestMemory } {
     if !io.write {
-        Kvm.mmio_reply(area, mem_config(d, io.reg))
+        kvm_mmio_reply(area, mem_config(d, io.reg))
         return true
     }
     let asserted = d.bus.irq || d.bus.changed
@@ -187,5 +187,5 @@ priv fn memory_exit(mut d: MemDevice, vm: i32, area: u64, io: Mmio) -> bool need
         if d.pool.fd >= 0 && resize_charge(mut d, d.target, d.scaling.policy.floor) < 0 { return false }
     }
     let active = d.bus.irq || d.bus.changed
-    asserted == active || Kvm.irq(vm, MEM_IRQ, if active { 1 } else { 0 }) >= 0
+    asserted == active || kvm_irq(vm, MEM_IRQ, if active { 1 } else { 0 }) >= 0
 }

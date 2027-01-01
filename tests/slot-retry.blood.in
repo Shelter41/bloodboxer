@@ -1,0 +1,20 @@
+namespace bloodboxer
+
+// Hardware-only test entry. A failed registration must leave the slot
+// available for reuse. Overlap fails inside KVM, after local validation.
+pub fn main() -> u8 {
+    provide { Kvm } {
+        let device = open_kvm() catch { e => return 1 }
+        defer close_kvm(move device)
+        let base = 0u64
+        if kvm_map_ram(2 * MIB, 0, mut base) != 0 { return 2 }
+        defer kvm_unmap(base, 2 * MIB)
+        let machine = create_machine(device) catch { e => return 3 }
+        defer close_machine(move machine)
+        let vm = machine.fd
+        if kvm_register_ram(vm, 0, 0, base, MIB, 1) != 0 { return 4 }
+        if kvm_register_ram(vm, 1, 0, base + MIB, MIB, 1) >= 0 { return 5 }
+        if kvm_register_ram(vm, 1, MIB, base + MIB, MIB, 1) != 0 { return 6 }
+        0
+    }
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise COW, writer death, interrupted saves and recovery on disposable KVM guests."""
 import argparse
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import runpy
@@ -57,7 +58,7 @@ def match_ram(file, reference):
 def run(args, root):
     sock = root / "api"
     base, failed, delta, lost = (root / key for key in ("base", "failed", "delta", "lost"))
-    with supervisor(args.binary, sock) as proc:
+    with ExitStack() as scratch, supervisor(args.binary, sock) as proc:
         start(proc, sock, args)
         vm = child(proc.pid)
         submit(sock, base, status=400)
@@ -89,6 +90,16 @@ def run(args, root):
         transition(sock, "Resumed")
         check(request(proc, b"V") == b"64", "live RAM corrupted")
         transition(sock, "Paused")
+        if args.small_fs:
+            # Keep the failed job directory until the VMM observes its
+            # final state. A missing path invalidates the delta chain.
+            space = scratch.enter_context(tempfile.TemporaryDirectory(dir=args.small_fs))
+            exhausted = Path(space) / "short"
+            submit(sock, exhausted, diff=True)
+            check(wait(sock) == "Failed", "short filesystem accepted a large delta")
+            check(not (exhausted / "snapshot").exists(), "partial delta visible")
+            check(not (exhausted / "pending").exists(), "partial files not reclaimed")
+            print("Writer ran out of space and removed partial files", flush=True)
         submit(sock, delta, diff=True)
         transition(sock, "Resumed")
         check(int(request(proc, b"Y")) > 0, "zero live pages")
@@ -157,7 +168,12 @@ def main():
     parser.add_argument("--binary", type=Path, default=ROOT / "bloodboxer")
     parser.add_argument("--vcpus", type=int, choices=range(1, 9), default=2)
     parser.add_argument("--memory-mib", type=int, default=1024)
+    parser.add_argument("--small-fs", type=Path, help="empty 1 MiB test tmpfs for an ENOSPC retry")
     args = parser.parse_args()
+    if args.small_fs:
+        stat = os.statvfs(args.small_fs)
+        if stat.f_blocks * stat.f_frsize != 1 << 20:
+            parser.error("--small-fs requires a disposable 1 MiB filesystem")
     args.binary = args.binary.resolve(strict=True)
     os.environ.pop("BLOODBOXER_ONLINE_VCPUS", None)
     os.environ.update(BLOODBOXER_CPU=benchmark_profile(), BLOOD_THREADS="2")

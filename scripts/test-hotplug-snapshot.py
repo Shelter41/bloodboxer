@@ -113,6 +113,29 @@ def trial(binary, ref, cpus, root, large):
     return sample
 
 
+def settled_floor(p, sock, first):
+    # The last unplug acknowledgement can precede guest RAM accounting.
+    # Require the worker to make progress at the floor across consecutive
+    # guest samples before capturing it. Keep exact checks on both replies
+    # after restore, including the first one.
+    deadline = time.monotonic() + 2
+    previous = first["ticks"]
+    stable = 0
+    while True:
+        held = read_guest(p, b"V")
+        check(held["held_mib"] == 16 and held["pid"] == first["pid"], held)
+        check(status(sock) == dict(SIZE, requested_size_mib=0, plugged_size_mib=0), "floor changed")
+        if held["mem_total_mib"] == first["mem_total_mib"] and held["ticks"] > previous:
+            stable += 1
+            if stable == 3:
+                return held
+        else:
+            stable = 0
+        check(time.monotonic() < deadline, ("guest did not settle after unplug", held))
+        previous = held["ticks"]
+        time.sleep(.02)
+
+
 def edge_checks(binary, cpus, root):
     """Paused target change, sparse holes, failed delta retry, release and replug."""
     sock = root / "api"
@@ -158,8 +181,7 @@ def edge_checks(binary, cpus, root):
         vm(sock, "Resumed")
         result, rc = resize(sock, wait=10)
         check(rc == 0 and result["plugged_total_mib"] == 256, result)
-        held = read_guest(p, b"V")
-        check(held["held_mib"] == 16 and held["mem_total_mib"] == first["mem_total_mib"], held)
+        held = settled_floor(p, sock, first)
         save(sock, floor, first, held, "Diff")
     with supervisor(binary, sock) as p:
         load(p, sock, floor, base)

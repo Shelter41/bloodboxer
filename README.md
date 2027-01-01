@@ -3,7 +3,7 @@
 </h1>
 
 **Bloodboxer** is a standalone microVM monitor for x86-64 Linux, written in
-[Blood](https://blood-lang.org/) with a C layer for the Linux ABI. It boots
+[Blood](https://blood-lang.org/) with a [small native layer](docs/development.md#linux-abi-checks-and-remaining-native-code). It boots
 Linux directly on KVM. One executable runs the VM, serves the control API
 and saves or restores snapshots. No cluster or other VMM is required.
 
@@ -85,6 +85,12 @@ See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.
 
 ## Benchmarks
+
+The [Linux rewrite](benchmarks/intel-linux/README.md) kept the median
+warm `/bin/true` round trip at **445 µs** on one vCPU with vsock and an
+initramfs. Firecracker v1.19.0 measured 437 µs. At p99 the rewrite took
+479 µs, the previous build took 483 µs and Firecracker took 523 µs.
+The earlier experiments below use different guests and workloads.
 
 [Copy-on-write Ubuntu disks](benchmarks/intel-cow/README.md) took **3.91 ms**
 to create individually, compared with 90.13 ms for a regular copy on the
@@ -272,7 +278,10 @@ native Bloodboxer and Firecracker.
   enforce zero Blood heap allocations during request processing.
 - The [device loop](linux.blood) serializes exits from all vCPUs. The optional
   [vsock task](notify.blood) polls the host socket and transmit queue.
-  [C bindings](kvm_linux.c) handle KVM ioctls and Linux file descriptors.
+  Blood issues [KVM requests](kvm.blood), [decodes exits](run.blood),
+  manages [RAM mappings](mappings.blood) and [restores CPU state](cpu_snapshot.blood).
+- The [Linux rewrite](benchmarks/intel-linux/README.md) cut host C code
+  by 75%. The report compares nine stages with earlier builds and Firecracker.
 
 ## Testing and contributing
 

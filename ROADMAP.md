@@ -5,6 +5,24 @@ a TAP interface, instance metadata, live memory resize and full snapshots.
 Firecracker v1.19.0 is the initial compatibility reference. The two executables
 should run independently against the same test fixtures.
 
+## Product priorities after the Linux rewrite
+
+1. **Make elastic memory predictable.** Reproduce the [continuous growth
+   stall](benchmarks/intel-reservation/README.md#growth-and-reclaim) from
+   a 512 MiB guarantee. Measure guest page metadata pressure separately
+   from host capacity. Test earlier growth and coordinated admission under
+   simultaneous bursts across 50 VMs. Expose why a grant or release stalled.
+2. **Pause and resume networked elastic guests.** Measure time to the first
+   verified command, durability after failure, safe disk and RAM pairing,
+   and shared versus private memory across clones of one template.
+3. **Harden isolation and cloning.** Verify process limits, network and
+   identity separation, clone cleanup, and upgrades and rollback with
+   existing snapshots before expanding the supported host matrix.
+4. **Improve CPU scheduling and persistent commands.** Track tail latency
+   under contention and across pauses. Extend cross-host migration,
+   storage, networking and [Firecracker API compatibility](docs/api-compatibility.md)
+   against shared workloads.
+
 ## Blood implementation priorities
 
 1. [x] Replace heap scratch in the block, vsock and network queues with
@@ -27,7 +45,7 @@ should run independently against the same test fixtures.
    backpressure, shared IRQ4, pause and resume, then compare
    [latency on both VMMs](benchmarks/intel-serial/README.md).
 8. [x] Move version 1 header validation, snapshot file ownership and the
-   restore sequence into Blood. Keep native CPU ioctls at the Linux boundary.
+   restore sequence into Blood. Preserve the on-disk CPU layout.
 9. [x] Put client deadlines, acknowledgement handling and failed launch
    recovery in [the Blood supervisor](api.blood).
 10. [x] Extend linear cleanup checks to disk, TAP, vsock and serial descriptors.
@@ -44,6 +62,10 @@ should run independently against the same test fixtures.
 15. [x] Separate the configured vCPU maximum from the [Linux online
     set](docs/guide.md#cpu-budgets-and-bursts). Compare [CPU quotas and
     command latency](benchmarks/intel-density/README.md) at up to ten VMs.
+16. [x] Move [Linux and KVM operations](docs/development.md#linux-abi-checks-and-remaining-native-code)
+    into Blood in [nine measured stages](benchmarks/intel-linux/README.md).
+    Keep callbacks, thread handoff, nested pointer lifetimes and post-fork
+    work at a narrow native boundary. Revalidate on native AMD separately.
 
 ## 1. First guest — in progress
 

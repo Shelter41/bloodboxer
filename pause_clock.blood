@@ -17,10 +17,10 @@ priv fn pause_policy(name: str) -> Option<bool> {
 }
 
 priv fn pause_time(vm: i32, cpus: Cpus, mut stamp: PauseClock) -> i32 needs { Kvm } {
-    let rc = Kvm.read_clock(vm, mut stamp.ns)
+    let rc = kvm_read_clock(vm, mut stamp.ns)
     if rc < 0 { return rc }
     for i in 0..cpus.total {
-        rc = Kvm.read_tsc(cpus.fds[i], mut stamp.ticks[i])
+        rc = kvm_read_tsc(cpus.fds[i], mut stamp.ticks[i])
         if rc < 0 { return rc }
         rc = Kvm.read_offset(cpus.fds[i], mut stamp.offsets[i])
         if rc < 0 { return rc }
@@ -37,9 +37,9 @@ priv fn resumed_offset(offset: u64, start: u64, end: u64) -> u64 {
 
 priv fn resume_time(vm: i32, cpus: Cpus, stamp: PauseClock) -> i32 needs { Kvm } {
     let end = 0u64
-    let rc = Kvm.read_tsc(cpus.fds[0], mut end)
+    let rc = kvm_read_tsc(cpus.fds[0], mut end)
     if rc < 0 { return rc }
-    rc = Kvm.set_clock(vm, stamp.ns)
+    rc = kvm_set_clock(vm, stamp.ns)
     if rc < 0 { return rc }
     for i in 0..cpus.total {
         let offset = resumed_offset(stamp.offsets[i], stamp.ticks[0], end)

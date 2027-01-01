@@ -117,7 +117,7 @@ priv fn disk_exit(mut d: Disk, vm: i32, area: u64, request: Option<Mmio>) -> boo
         let reg = io.reg
         let value = io.value
         if !io.write {
-            Kvm.mmio_reply(area, disk_config(d, reg))
+            kvm_mmio_reply(area, disk_config(d, reg))
             return true
         }
         if !write_mmio(mut d.bus, reg, value) || (reg == 0x50 && !service_disk(mut d)) {
@@ -126,11 +126,11 @@ priv fn disk_exit(mut d: Disk, vm: i32, area: u64, request: Option<Mmio>) -> boo
         }
     } else {
         let bytes: u64 = 0
-        if Kvm.disk_size(d.fd, mut bytes) < 0 || !grow(mut d, bytes) { return false }
+        if kvm_disk_size(d.fd, mut bytes) < 0 || !grow(mut d, bytes) { return false }
     }
     let active = d.bus.irq || d.bus.changed
     if asserted != active {
-        return Kvm.irq(vm, DISK_IRQ, if active { 1 } else { 0 }) >= 0
+        return kvm_irq(vm, DISK_IRQ, if active { 1 } else { 0 }) >= 0
     }
     true
 }
@@ -210,14 +210,14 @@ priv fn apply_block(mut d: Disk, image: BlockV1) -> bool {
 // Retrying a failed refresh must still notify the guest.
 priv fn refresh_capacity(vm: i32, mut d: Disk, path: [u8]) -> i32 needs { Kvm } {
     if d.fd < 0 { return -19 }
-    let rc = Kvm.disk_matches(d.fd, path)
+    let rc = kvm_disk_matches(d.fd, path)
     if rc < 0 { return rc }
     let bytes = 0u64
-    rc = Kvm.disk_size(d.fd, mut bytes)
+    rc = kvm_disk_size(d.fd, mut bytes)
     if rc < 0 { return rc }
     if bytes / 512 < d.sectors { return -22 }
     if bytes / 512 > d.sectors && !d.bus.irq && !d.bus.changed {
-        rc = Kvm.irq(vm, DISK_IRQ, 1)
+        rc = kvm_irq(vm, DISK_IRQ, 1)
         if rc < 0 { return rc }
     }
     if grow(mut d, bytes) { 0 } else { -22 }

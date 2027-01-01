@@ -11,14 +11,14 @@ priv const WORK_PAGES: u64 = 8192
 // cached by other processes, even before this VM has ever touched them.
 priv fn mapped_pages(ram: Ram, include_swap: bool, mut bits: [u8]) -> i32 needs { Kvm } {
     let mask = if include_swap { 192u8 } else { 128u8 }
-    let source = own_file(Kvm.pagemap()) catch { e => return e.rc }
+    let source = own_file(kvm_pagemap()) catch { e => return e.rc }
     defer close_handle(move source)
     let entries: [u8; 8192] = [0; 8192]
     let pos: u64 = 0
     while pos < bits.len {
         let n = std.num.min<u64>(entries.len / 64, bits.len - pos)
         let offset = ram.base / SNAP_PAGE * 8 + pos * 64
-        let rc = Kvm.image_read(source.fd, offset, mut entries[0..n * 64])
+        let rc = kvm_image_read(source.fd, offset, mut entries[0..n * 64])
         if rc < 0 { return rc }
         for i in 0..n {
             let marks: u8 = 0
@@ -64,10 +64,10 @@ priv fn record_work(ram: Ram, id: [u8], path: [u8]) -> i32 needs { Kvm, HostIo }
     let data = Vec.filled<u8>(WORK_BYTES, 0)
     let n = encode_work(bits, id, mut data)
     if n == 0 { return -7 }
-    let profile = own_file(Kvm.exclusive(path)) catch { e => return e.rc }
-    rc = Kvm.image_write(profile.fd, 0, data[0..n])
+    let profile = own_file(kvm_exclusive(path)) catch { e => return e.rc }
+    rc = kvm_image_write(profile.fd, 0, data[0..n])
     rc = finish_file(move profile, rc)
-    if rc < 0 { let _ = Kvm.remove_file(path) }
+    if rc < 0 { let _ = kvm_remove_file(path) }
     rc
 }
 
@@ -91,11 +91,11 @@ priv fn valid_work(data: [u8], id: [u8], bytes: u64) -> bool {
 
 priv fn read_work(ram: Ram, id: [u8], path: [u8], mut data: Vec<u8>) -> i32 needs { Kvm } {
     let size: u64 = 0
-    let profile = own_file(Kvm.image_open(path, mut size)) catch { e => return e.rc }
+    let profile = own_file(kvm_image_open(path, mut size)) catch { e => return e.rc }
     defer close_handle(move profile)
     if size <= WORK_HEADER || size > WORK_BYTES { return -22 }
     data = Vec.filled<u8>(size, 0)
-    let rc = Kvm.image_read(profile.fd, 0, mut data)
+    let rc = kvm_image_read(profile.fd, 0, mut data)
     if rc < 0 { return rc }
     if !valid_work(data, id, ram.bytes) { return -22 }
     0
@@ -130,7 +130,7 @@ priv fn cold_work(ram: Ram, data: [u8]) -> bool needs { Kvm } {
     let n = sample_offsets(data, mut offsets)
     let cold: u64 = 0
     for i in 0..n {
-        let cached = Kvm.cached(ram.base, ram.bytes, offsets[i])
+        let cached = kvm_cached(ram.base, ram.bytes, offsets[i])
         if cached < 0 { return false }
         if cached == 0 { cold += 1 }
     }
@@ -145,7 +145,7 @@ priv fn prefetch_work(ram: Ram, data: [u8]) needs { HostIo } {
     while at < data.len {
         let first = std.bytes.load_u32_le(data, at).to_u64()
         let count = std.bytes.load_u32_le(data, at + 4).to_u64()
-        HostIo.will_need(ram.base, ram.bytes, first * SNAP_PAGE, count * SNAP_PAGE)
+        host_will_need(ram.base, ram.bytes, first * SNAP_PAGE, count * SNAP_PAGE)
         at += 8
     }
 }

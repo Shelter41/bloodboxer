@@ -10,57 +10,57 @@ priv linear struct Mapping { address: u64, size: u64 }
 priv struct AcquireError { rc: i32 }
 
 priv fn open_kvm() -> KvmDevice needs { Kvm } fails { AcquireError } {
-    let fd = Kvm.open_device()
+    let fd = kvm_open_device()
     if fd < 0 { fail AcquireError { rc: fd } }
     KvmDevice { fd }
 }
 
 priv fn close_kvm(move owner: KvmDevice) needs { Kvm } {
     let KvmDevice { fd } = move owner
-    Kvm.close(fd)
+    kvm_close(fd)
 }
 
 priv fn create_machine(device: KvmDevice) -> Vm needs { Kvm } fails { AcquireError } {
-    let fd = Kvm.create_vm(device.fd)
+    let fd = kvm_request(device.fd, KVM_CREATE_VM, 0)
     if fd < 0 { fail AcquireError { rc: fd } }
     Vm { fd }
 }
 
 priv fn close_machine(move owner: Vm) needs { Kvm } {
     let Vm { fd } = move owner
-    Kvm.close(fd)
+    kvm_close(fd)
 }
 
 priv fn create_vcpu(vm: Vm, id: u64) -> Vcpu needs { Kvm } fails { AcquireError } {
-    let fd = Kvm.create_cpu(vm.fd, id.to_u32())
+    let fd = kvm_request(vm.fd, KVM_CREATE_VCPU, id)
     if fd < 0 { fail AcquireError { rc: fd } }
     Vcpu { fd }
 }
 
 priv fn close_vcpu(move owner: Vcpu) needs { Kvm } {
     let Vcpu { fd } = move owner
-    Kvm.close(fd)
+    kvm_close(fd)
 }
 
 priv fn map_guest(requested: u64, thp: bool, args: Vec<str>, mut image: Vec<u8>, mut pool: MemoryPool) -> Mapping needs { Kvm, HostIo } fails { AcquireError } {
     let size = requested
     let address: u64 = 0
     let rc = if args[0] == "restore" { restore_ram(args, mut size, mut image, mut address, mut pool) }
-        else { Kvm.map_ram(size, if thp { 1 } else { 0 }, mut address) }
+        else { kvm_map_ram(size, if thp { 1 } else { 0 }, mut address) }
     if rc < 0 { fail AcquireError { rc } }
     Mapping { address, size }
 }
 
 priv fn map_run_page(cpu: Vcpu, size: u64) -> Mapping needs { Kvm } fails { AcquireError } {
     let address: u64 = 0
-    let rc = Kvm.map_run(cpu.fd, size, mut address)
+    let rc = kvm_map_run(cpu.fd, size, mut address)
     if rc < 0 { fail AcquireError { rc } }
     Mapping { address, size }
 }
 
 priv fn release_mapping(move owner: Mapping) needs { Kvm } {
     let Mapping { address, size } = move owner
-    Kvm.unmap(address, size)
+    if size != 0 { kvm_unmap(address, size) }
 }
 
 // File-backed devices and snapshot files have the same close obligation.
@@ -69,7 +69,7 @@ priv linear struct FileHandle { fd: i32 }
 
 priv fn close_handle(move owner: FileHandle) needs { Kvm } {
     let FileHandle { fd } = move owner
-    if fd >= 0 { Kvm.close(fd) }
+    if fd >= 0 { kvm_close(fd) }
 }
 
 priv fn own_file(fd: i32) -> FileHandle fails { AcquireError } {

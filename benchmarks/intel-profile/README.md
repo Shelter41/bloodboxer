@@ -69,7 +69,7 @@ performance counter initialization showed about 8 ms on Bloodboxer.
 
 Firecracker [zeros CPUID leaf 0xA](https://github.com/firecracker-microvm/firecracker/blob/v1.19.0/src/vmm/src/cpu_config/x86_64/cpuid/intel/normalize.rs#L242-L257)
 and [sets the fast-string bit](https://github.com/firecracker-microvm/firecracker/blob/v1.19.0/src/vmm/src/arch/x86_64/msr.rs#L422).
-We tested both changes independently in an [Intel-only test build](../../tests/profile-cpu.patch).
+We tested both changes independently in an [Intel-only test build](../../tests/profile-cpu.c).
 
 | [Minimal console, THP, 10 boots](cpu.json) | Median ms |
 | --- | ---: |

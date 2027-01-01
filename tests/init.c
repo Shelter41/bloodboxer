@@ -10,6 +10,25 @@
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
+#ifdef BENCH_EXIT
+#include <sys/io.h>
+#include <time.h>
+// Guest only. Read COM1 line status without consuming input or emitting
+// output. Measure a batch to amortize the guest clock and console costs.
+static int measure_exits(int console) {
+    if (getpid() != 1 || ioperm(0x3fd, 1, 1)) return 1;
+    struct timespec begin, end;
+    unsigned count = 50000, ready = 0;
+    for (unsigned i = 0; i < 1000; i++) (void)inb(0x3fd);
+    if (clock_gettime(CLOCK_MONOTONIC_RAW, &begin)) return 1;
+    for (unsigned i = 0; i < count; i++) ready += !!(inb(0x3fd) & 32);
+    if (clock_gettime(CLOCK_MONOTONIC_RAW, &end) || !ready) return 1;
+    long ns = (end.tv_sec - begin.tv_sec) * 1000000000L + end.tv_nsec - begin.tv_nsec;
+    dprintf(console, "BB_PIO %u %ld\n", count, ns);
+    return 0;
+}
+#endif
+
 // Keep verbose initcall instrumentation off the serial path until after
 // the readiness marker. Printing during the boot would dominate the timing.
 static int report_calls(int console) {
@@ -53,6 +72,10 @@ int main(int argc, char **argv) {
     const char ready[] = "Bloodboxer: init reached userspace\n";
     if (write(console, ready, sizeof(ready) - 1) != sizeof(ready) - 1) return 5;
     if (argc == 2 && !strcmp(argv[1], "initcalls") && report_calls(console)) return 6;
+#ifdef BENCH_EXIT
+    if (measure_exits(console)) return 7;
+#else
     sleep(1);
+#endif
     return reboot(RB_AUTOBOOT);
 }

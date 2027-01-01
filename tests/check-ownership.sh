@@ -18,7 +18,7 @@ reject() {
     fi
     cp "$file" "$tmp/$file"
 }
-for owner in device memory machine processor run_page ap page disk_owner socket_owner input_owner tap_owner pool_owner; do
+for owner in device memory bitmap machine processor run_page ap page disk_owner socket_owner input_owner tap_owner pool_owner; do
     reject "/defer .*move $owner)/d" linear_not_consumed
     reject "/defer .*move $owner)/p" use_after_move
 done
@@ -35,5 +35,9 @@ for owner in meta backing; do
         reject "/$pattern/d" linear_not_consumed snapshot.blood
         reject "/$pattern/p" use_after_move snapshot.blood
     done
+done
+for owner in parent job; do
+    reject "/defer close_handle(move $owner)/d" linear_not_consumed persistence.blood
+    reject "/defer close_handle(move $owner)/p" use_after_move persistence.blood
 done
 echo "Compiler rejected missing and duplicate cleanup for KVM, devices and snapshot files"

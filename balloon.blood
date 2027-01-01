@@ -29,15 +29,15 @@ priv service PageDiscard {
     fn release(offset: u64, length: u64) -> bool
 }
 
-priv layer PageDiscard.Live(ram: Ram): PageDiscard needs { HostIo, Kvm } {
+priv layer PageDiscard.Live(ram: Ram): PageDiscard needs { DirtyPages, HostIo, Kvm } {
     fn release(offset: u64, length: u64) -> bool {
         // DONTNEED would reveal the snapshot beneath private dirty pages.
         // On restore replace just this range with fresh anonymous pages.
-        let rc = if ram.anonymous { Kvm.discard(ram.base + offset, length) }
-            else { Kvm.protect(ram.base + offset, length, 2) }
+        let rc = if ram.anonymous { kvm_discard(ram.base + offset, length) }
+            else { kvm_protect(ram.base + offset, length, 2) }
         if rc != 0 { return false }
         // KVM's CPU dirty bitmap cannot see host-initiated zeroing.
-        if ram.tracking { HostIo.mark_dirty(offset, length) }
+        if ram.tracking { DirtyPages.mark(ram, offset, length) }
         true
     }
 }
@@ -109,9 +109,9 @@ priv fn balloon_write(mut b: Balloon, reg: u64, value: u32) -> bool {
     true
 }
 
-priv fn balloon_exit(mut b: Balloon, ram: Ram, mem: MemDevice, vm: i32, area: u64, io: Mmio) -> bool needs { Kvm, HostIo, GuestMemory } {
+priv fn balloon_exit(mut b: Balloon, ram: Ram, mem: MemDevice, vm: i32, area: u64, io: Mmio) -> bool needs { DirtyPages, Kvm, HostIo, GuestMemory } {
     if !io.write {
-        Kvm.mmio_reply(area, if io.reg == 8 { 5 } else { read_mmio(b.bus, io.reg) })
+        kvm_mmio_reply(area, if io.reg == 8 { 5 } else { read_mmio(b.bus, io.reg) })
         return true
     }
     let asserted = b.bus.irq
@@ -121,7 +121,7 @@ priv fn balloon_exit(mut b: Balloon, ram: Ram, mem: MemDevice, vm: i32, area: u6
             if !service_reports(mut b, mem) { return false }
         }
     }
-    asserted == b.bus.irq || Kvm.irq(vm, BALLOON_IRQ, if b.bus.irq { 1 } else { 0 }) >= 0
+    asserted == b.bus.irq || kvm_irq(vm, BALLOON_IRQ, if b.bus.irq { 1 } else { 0 }) >= 0
 }
 
 priv fn report_size(image: [u8]) -> u64 {

@@ -94,11 +94,11 @@ priv fn mac_text(mac: u64) -> str {
 
 // Only a configured MAC extends the private launch reply. Each additional
 // word is positive or zero, keeping negative errno replies unambiguous.
-priv fn ack_machine(ram: Ram, count: u64, nic: Nic) -> i32 needs { Kvm } {
-    let status = net_status(ram, count, nic)
-    if nic.mac == 0 { return Kvm.ack(status) }
-    if Kvm.ack(status | MAC_READY) < 0 || Kvm.ack((nic.mac & 0xffffff).to_i32()) < 0 { return -32 }
-    Kvm.ack((nic.mac >> 24).to_i32())
+priv fn ack_machine(ram: Ram, cpus: Cpus, nic: Nic) -> i32 needs { Kvm } {
+    let status = net_status(ram, cpus.total, nic)
+    if nic.mac == 0 { return control_ack(cpus.control, status) }
+    if control_ack(cpus.control, status | MAC_READY) < 0 || control_ack(cpus.control, (nic.mac & 0xffffff).to_i32()) < 0 { return -32 }
+    control_ack(cpus.control, (nic.mac >> 24).to_i32())
 }
 
 test "fixed unicast MAC uses device byte order" {

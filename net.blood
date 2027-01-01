@@ -60,8 +60,8 @@ priv fn net_pump(mut bus: Transport, mut meta: Metadata, transmit: bool) -> bool
 }
 
 priv layer MetaRuntime.Live: MetaRuntime needs { Kvm } {
-    fn now() -> u64 { Kvm.scale_ms().to_u64() }
-    fn entropy(mut bytes: [u8]) -> bool { Kvm.random(mut bytes) == 0 }
+    fn now() -> u64 { kvm_scale_ms().to_u64() }
+    fn entropy(mut bytes: [u8]) -> bool { kvm_random(mut bytes) == 0 }
 }
 
 priv fn net_exit(mut bus: Transport, mut meta: Metadata, vm: i32, area: u64, request: Option<Mmio>) -> bool needs { Kvm, GuestMemory, DeviceIo } {
@@ -70,14 +70,14 @@ priv fn net_exit(mut bus: Transport, mut meta: Metadata, vm: i32, area: u64, req
         let reg = io.reg
         let value = io.value
         if !io.write {
-            Kvm.mmio_reply(area, read_mmio(bus, reg))
+            kvm_mmio_reply(area, read_mmio(bus, reg))
             return true
         }
         if !write_mmio(mut bus, reg, value) { return false }
         if reg == 0x50 && !provide { MetaRuntime.Live } { net_pump(mut bus, mut meta, value == 1) } { return false }
     } else if !provide { MetaRuntime.Live } { net_pump(mut bus, mut meta, false) } { return false }
     if previous == bus.irq { return true }
-    Kvm.irq(vm, TAP_IRQ, if bus.irq { 1 } else { 0 }) >= 0
+    kvm_irq(vm, TAP_IRQ, if bus.irq { 1 } else { 0 }) >= 0
 }
 
 test "network identity and bounded Ethernet without offloads" {

@@ -52,22 +52,22 @@ priv fn guest_address(offset: u64) -> u64 {
 priv fn register_memory(vm: i32, ram: Ram) -> i32 needs { Kvm } {
     let low = low_bytes(ram.bytes)
     let flag = if ram.tracking { 1i32 } else { 0i32 }
-    let rc = Kvm.register_ram(vm, 0, 0, ram.base, low, flag)
+    let rc = kvm_register_ram(vm, 0, 0, ram.base, low, flag)
     if rc < 0 { return rc }
     if low != ram.bytes {
-        rc = Kvm.register_ram(vm, 1, HIGH_BASE, ram.base + low, ram.bytes - low, flag)
+        rc = kvm_register_ram(vm, 1, HIGH_BASE, ram.base + low, ram.bytes - low, flag)
         if rc < 0 { return rc }
     }
     if ram.hot == 0 { return 0 }
     // Reserve fixed slots once. PROT_NONE keeps even partially plugged
     // slots inaccessible outside the blocks acknowledged by virtio-mem.
     if ram.anonymous {
-        rc = Kvm.protect(ram.base + ram.bytes, ram.hot, 0)
+        rc = kvm_protect(ram.base + ram.bytes, ram.hot, 0)
         if rc < 0 { return rc }
     }
     for i in 0..(ram.hot / MEM_SLOT) {
         let off = i * MEM_SLOT
-        rc = Kvm.register_ram(vm, i.to_u32() + 2, MEM_BASE + off, ram.base + ram.bytes + off, MEM_SLOT, flag)
+        rc = kvm_register_ram(vm, i.to_u32() + 2, MEM_BASE + off, ram.base + ram.bytes + off, MEM_SLOT, flag)
         if rc < 0 { return rc }
     }
     0

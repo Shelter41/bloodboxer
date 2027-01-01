@@ -10,6 +10,7 @@ check_failure() {
     test "$status" = 1
     printf '%s\n' "$diagnostic" | grep -F "$2"
 }
+check_failure short-run "KVM_GET_VCPU_MMAP_SIZE failed"
 check_failure version "expected KVM API 12"
 check_failure memory "KVM_CAP_USER_MEMORY unavailable"
 check_failure map-ram "map guest RAM failed"

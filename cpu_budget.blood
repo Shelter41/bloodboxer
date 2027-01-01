@@ -39,17 +39,17 @@ priv fn unified_path(text: str) -> Option<str> {
 }
 
 priv fn host_budget(maximum: u64) -> Option<u64> needs { Kvm } {
-    let available = Kvm.affinity()
+    let available = kvm_affinity()
     if available < 1 { return .None }
     let count = std.num.min<u64>(maximum, available.to_u64())
     let buf: [u8; 8192] = [0; 8192]
-    let n = Kvm.cpu_file("/proc/self/cgroup", mut buf)
+    let n = kvm_cpu_file("/proc/self/cgroup", mut buf)
     if n <= 0 { return .None }
     let path = unified_path(std.bytes.to_str(buf[0..n.to_u64()]) ?? return .None) ?? return .None
     let dir = "/sys/fs/cgroup"
     // A container can mount its own cgroup as the visible root. Check
     // that root too. The system root itself has no cpu.max file.
-    if Kvm.cpu_file("${dir}/cgroup.controllers", mut buf) < 0 { return .None }
+    if kvm_cpu_file("${dir}/cgroup.controllers", mut buf) < 0 { return .None }
     let parts = std.text.split(path, "/")
     for i in 0..(parts.len() + 1) {
         if i > 0 {
@@ -57,7 +57,7 @@ priv fn host_budget(maximum: u64) -> Option<u64> needs { Kvm } {
             dir.push("/")
             dir.push(parts[i - 1])
         }
-        let size = Kvm.cpu_file("${dir}/cpu.max", mut buf)
+        let size = kvm_cpu_file("${dir}/cpu.max", mut buf)
         if size == -2 { continue }
         if size <= 0 { return .None }
         count = cpu_limit(count, std.bytes.to_str(buf[0..size.to_u64()]) ?? return .None) ?? return .None

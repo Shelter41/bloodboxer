@@ -11,10 +11,7 @@
 #define EXITS 256
 #include <unistd.h>
 
-struct bb_exit { uint32_t reason; uint16_t port; uint8_t value, direction; };
 static sigset_t input_signal;
-static int pending;
-static void device_signal(int sig) { assert(sig == SIGUSR2); pending = 8; }
 static int result(int rc) { return rc < 0 ? -errno : rc; }
 static int fake_run(int cpu, unsigned long op) {
     static _Thread_local int turn;
@@ -35,9 +32,11 @@ int main(void) {
     sigemptyset(&input_signal);
     sigaddset(&input_signal, SIGUSR2);
     assert(!sigprocmask(SIG_BLOCK, &input_signal, NULL));
-    struct bb_exit event;
     for (unsigned count = 2; count <= 8; count++) {
-        assert(!bb_runners_open());
+        int exits = eventfd(0, EFD_CLOEXEC);
+        assert(exits >= 0);
+        int signals = bb_runners_open(exits);
+        assert(signals >= 0);
         for (unsigned i = 0; i < count; i++) assert(!bb_runner_add(i));
         assert(bb_runner_go(count) < 0);
         for (unsigned i = 0; i < count; i++) assert(!bb_runner_go(i));
@@ -45,7 +44,8 @@ int main(void) {
         assert(!raise(SIGUSR2));
         unsigned seen[8] = {0}, parked = 0;
         while (parked != (1u << count) - 1) {
-            int batch = bb_runner_wait(1, &event);
+            eventfd_t batch;
+            assert(!eventfd_read(exits, &batch));
             assert(batch > 0 && (unsigned)batch < (1u << count));
             assert(!(batch & parked));
             for (unsigned id = 0; id < count; id++) {
@@ -62,9 +62,12 @@ int main(void) {
                 }
             }
         }
-        assert(bb_runner_wait(0, &event) == 0 && event.value == 8);
+        struct signalfd_siginfo info;
+        assert(read(signals, &info, sizeof info) == sizeof info && info.ssi_signo == SIGUSR2);
         // Stop with half of the CPUs still blocked on an I/O reply.
         for (unsigned i = 0; i < count; i += 2) assert(!bb_runner_go(i));
         bb_runners_close();
+        close(signals);
+        close(exits);
     }
 }

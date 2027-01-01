@@ -32,15 +32,15 @@ priv fn open_pool(path: str, mut pool: MemoryPool) -> FileHandle needs { Kvm } f
     if path == "" { return FileHandle { fd: -1 } }
     if !std.text.starts_with(path, "/") { fail AcquireError { rc: -22 } }
     let size = 0u64
-    let fd = Kvm.image_open(path, mut size)
+    let fd = kvm_image_open(path, mut size)
     if fd < 0 { fail AcquireError { rc: fd } }
     let raw: [u8; 4096] = [0; 4096]
-    if size > 4096 || Kvm.image_read(fd, 0, mut raw[0..size]) < 0 {
-        Kvm.close(fd)
+    if size > 4096 || kvm_image_read(fd, 0, mut raw[0..size]) < 0 {
+        kvm_close(fd)
         fail AcquireError { rc: -22 }
     }
     let .Some(config) = pool_config(raw[0..size]) else {
-        Kvm.close(fd)
+        kvm_close(fd)
         fail AcquireError { rc: -22 }
     }
     pool = config
@@ -54,7 +54,7 @@ priv fn pool_usage(pool: MemoryPool) -> Option<PoolUsage> needs { Kvm } {
     let usage = PoolUsage {}
     for i in 0..POOL_SLOTS {
         let n = if i == pool.slot.to_u64() { pool.held.to_i32() }
-            else { Kvm.lease_size(pool.fd, i * POOL_STRIDE, POOL_STRIDE) }
+            else { kvm_lease_size(pool.fd, i * POOL_STRIDE, POOL_STRIDE) }
         if n < 0 { return .None }
         if n == 0 {
             if usage.empty == POOL_SLOTS { usage.empty = i }
@@ -82,20 +82,20 @@ priv fn reserve_memory(mut pool: MemoryPool, total: u64) -> i32 needs { Kvm } {
     if charge == pool.held.to_u64() { return 0 }
     if charge < pool.held.to_u64() {
         // Shrinking concurrently with a scan can only overestimate usage.
-        let rc = Kvm.lease(pool.fd, pool.slot.to_u64() * POOL_STRIDE + charge, pool.held.to_u64() - charge, 0)
+        let rc = kvm_lease(pool.fd, pool.slot.to_u64() * POOL_STRIDE + charge, pool.held.to_u64() - charge, 0)
         if rc == 0 { pool.held = charge.to_u32() }
         return rc
     }
     // Never block a running vCPU on another monitor. Automatic growth
     // retries on a later guest report. Cold launches can serialize.
-    let rc = Kvm.pool_lock(pool.fd, if pool.held.to_u64() == 0 { 1 } else { 2 })
+    let rc = kvm_pool_lock(pool.fd, if pool.held.to_u64() == 0 { 1 } else { 2 })
     if rc < 0 { return rc }
-    defer { let _ = Kvm.pool_lock(pool.fd, 0) }
+    defer { let _ = kvm_pool_lock(pool.fd, 0) }
     let usage = pool_usage(pool) ?? return -5
     if !pool_fits(pool, usage, charge) { return -28 }
     if !growth_headroom(charge, charge - pool.held.to_u64(), pool.reserve) { return -12 }
     let slot = if pool.held.to_u64() == 0 { usage.empty } else { pool.slot.to_u64() }
-    rc = Kvm.lease(pool.fd, slot * POOL_STRIDE, charge, 1)
+    rc = kvm_lease(pool.fd, slot * POOL_STRIDE, charge, 1)
     if rc == 0 {
         pool.slot = slot.to_u32()
         pool.held = charge.to_u32()
@@ -115,22 +115,22 @@ priv const WAIT_BYTE: u64 = POOL_SLOTS * POOL_STRIDE
 
 priv fn signal_demand(mut d: MemDevice, waiting: bool) -> bool needs { Kvm } {
     if d.pool.fd < 0 || d.scaling.waiting == waiting { return true }
-    if Kvm.lease(d.pool.fd, WAIT_BYTE, 1, if waiting { 1 } else { 0 }) < 0 { return false }
+    if kvm_lease(d.pool.fd, WAIT_BYTE, 1, if waiting { 1 } else { 0 }) < 0 { return false }
     d.scaling.waiting = waiting
     true
 }
 
 priv fn pool_pressure(pool: MemoryPool) -> bool needs { Kvm } {
-    Kvm.lease_size(pool.fd, WAIT_BYTE, 2) == 1 || !growth_headroom(pool.held.to_u64(), 128, pool.reserve)
+    kvm_lease_size(pool.fd, WAIT_BYTE, 2) == 1 || !growth_headroom(pool.held.to_u64(), 128, pool.reserve)
 }
 
 priv fn pool_status(path: str) -> u8 needs { Kvm, std.sys.Stdio } {
     let pool = MemoryPool {}
     let owner = open_pool(path, mut pool) catch { e => return error("open memory pool", e.rc) }
     defer close_handle(move owner)
-    if pool.fd < 0 || Kvm.pool_lock(pool.fd, 1) < 0 { return error("lock memory pool", -5) }
+    if pool.fd < 0 || kvm_pool_lock(pool.fd, 1) < 0 { return error("lock memory pool", -5) }
     let usage = pool_usage(pool) ?? return error("inspect memory pool", -5)
-    let demand = Kvm.lease_size(pool.fd, WAIT_BYTE, 2)
+    let demand = kvm_lease_size(pool.fd, WAIT_BYTE, 2)
     if demand < 0 { return error("inspect pool demand", demand) }
     let waiting = demand == 1
     let free = pool.budget.to_u64() - usage.used

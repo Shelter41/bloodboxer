@@ -1,0 +1,175 @@
+{
+  "memory_mib": 256,
+  "host_kernel": "7.1.6",
+  "cpu_profile": "intel-no-pmu",
+  "cmdline": "console=ttyS0,115200 reboot=k panic=-1 pci=off acpi=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd loglevel=1",
+  "sha256": {
+    "bloodboxer": "9b759e15767d194145d626996cc7e8864c288ffaff3d0ba38647fbef0fee3f55",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "kernel": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "initramfs": "9998a3cea7089b2661525466b011a9cc2cac4fa32bf393564e3c0d0a95c8463a",
+    "baseline": "addce71cd326cd06dd0a9041eeed5b6c684e5954ecb6cb5dcf31a3f6fa74acf8"
+  },
+  "system_ram_inclusive": {
+    "bloodboxer": [
+      [
+        4096,
+        654335
+      ],
+      [
+        1048576,
+        268435455
+      ]
+    ],
+    "firecracker": [
+      [
+        4096,
+        654335
+      ],
+      [
+        1048576,
+        268435455
+      ]
+    ],
+    "baseline": [
+      [
+        4096,
+        654335
+      ],
+      [
+        1048576,
+        268435455
+      ]
+    ]
+  },
+  "process_to_init_ms": {
+    "bloodboxer": [
+      95.094,
+      86.1,
+      87.203,
+      91.903,
+      89.034,
+      85.763,
+      89.51,
+      90.843,
+      89.643
+    ],
+    "firecracker": [
+      95.324,
+      95.979,
+      95.174,
+      93.844,
+      95.646,
+      93.716,
+      95.416,
+      96.177,
+      94.527
+    ],
+    "baseline": [
+      91.022,
+      87.411,
+      86.575,
+      89.405,
+      86.485,
+      90.34,
+      86.432,
+      86.477,
+      91.518
+    ]
+  },
+  "profiles": {
+    "bloodboxer": [
+      {
+        "pio_ns_per_read": 5798.29
+      },
+      {
+        "pio_ns_per_read": 5826.58
+      },
+      {
+        "pio_ns_per_read": 5823.08
+      },
+      {
+        "pio_ns_per_read": 5797.66
+      },
+      {
+        "pio_ns_per_read": 5833.58
+      },
+      {
+        "pio_ns_per_read": 5839.83
+      },
+      {
+        "pio_ns_per_read": 5720.34
+      },
+      {
+        "pio_ns_per_read": 5745.33
+      },
+      {
+        "pio_ns_per_read": 5807.33
+      }
+    ],
+    "firecracker": [
+      {
+        "pio_ns_per_read": 6882.09
+      },
+      {
+        "pio_ns_per_read": 6805.94
+      },
+      {
+        "pio_ns_per_read": 6828.08
+      },
+      {
+        "pio_ns_per_read": 6818.76
+      },
+      {
+        "pio_ns_per_read": 6731.19
+      },
+      {
+        "pio_ns_per_read": 6844.51
+      },
+      {
+        "pio_ns_per_read": 6757.95
+      },
+      {
+        "pio_ns_per_read": 6820.67
+      },
+      {
+        "pio_ns_per_read": 6952.21
+      }
+    ],
+    "baseline": [
+      {
+        "pio_ns_per_read": 5784.84
+      },
+      {
+        "pio_ns_per_read": 5669.66
+      },
+      {
+        "pio_ns_per_read": 5758.7
+      },
+      {
+        "pio_ns_per_read": 5673.35
+      },
+      {
+        "pio_ns_per_read": 5752.61
+      },
+      {
+        "pio_ns_per_read": 5666.09
+      },
+      {
+        "pio_ns_per_read": 5749.53
+      },
+      {
+        "pio_ns_per_read": 5809.07
+      },
+      {
+        "pio_ns_per_read": 5696.06
+      }
+    ]
+  },
+  "clock_ticks_per_sec": 100,
+  "median_ms": {
+    "bloodboxer": 89.51,
+    "firecracker": 95.324,
+    "baseline": 87.411
+  }
+}

@@ -10,6 +10,9 @@ docker run --rm --platform linux/amd64 --network none \
     cp -R /src/*.blood /src/*.h /src/scripts /tmp/fixture/
     cp /src/kvm_linux.c /tmp/fixture/kvm_real.h
     cp /src/tests/amd-fixture.c /tmp/fixture/kvm_linux.c
-    /tmp/fixture/scripts/build.sh
+    cd /tmp/fixture
+    sed -i "/^extern service Kvm {/a\    fn amd_topology(mut ids: [u8]) -> i32 = \"bb_amd_topology\"" main.blood
+    sed -i "/^    let rc = kvm_cpuid(fd, KVM_GET_SUPPORTED_CPUID/a\    if rc == 0 { rc = Kvm.amd_topology(mut ids) }" machine.blood
+    ./scripts/build.sh
     cp /tmp/fixture/build/bloodboxer /out/test-amd-topology'
 cp scripts/test-amd-topology.py build/boot-fixture/scripts/

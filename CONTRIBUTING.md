@@ -14,10 +14,13 @@ controls. If an operation has no equivalent, flag that limitation and
 compare the closest shared end-to-end workload. Firecracker is only a
 development reference and must stay out of runtime dependencies.
 
-Keep VM policy in Blood and the C boundary limited to Linux ABI operations.
+Keep VM policy, KVM requests and descriptor ownership in Blood. Document
+any addition to the [native boundary](docs/development.md#linux-abi-checks-and-remaining-native-code).
+Review generated kernel constants against the Linux headers and check
+snapshot compatibility in both directions after a layout change.
 Keep queue scratch bounded. Exercise queue changes through the in-memory
-layers in `queue_tests.blood`. Put allocation budgets on test wrappers so
-production code stays inlinable. Keep the Linux simulation and hardware
+layers in `queue_tests.blood`. Use allocation budgets for hot paths
+and test wrappers. Measure any inlining cost on KVM. Keep the Linux simulation and hardware
 checks for behavior at the ABI boundary.
 Cover each new guest-visible behavior with a positive case and a failure case.
 Keep the simulator out of production binaries. Use synthetic test guests.

@@ -61,18 +61,18 @@ test "API rejects duplicate and unsupported fields" {
     assert !fields(repeated, ["a", "b"])
 }
 
-extern service Supervisor {
-    fn listen(path: [u8]) -> i32 = "bb_listen"
-    fn accept(mut status: i32) -> i32 = "bb_accept"
-    fn now_ms() -> i64 = "bb_mono_ms"
-    fn receive(mut dst: [u8], timeout: i32) -> i32 = "bb_receive"
-    fn respond(data: [u8], timeout: i32) -> i32 = "bb_respond"
-    fn launch(args: [u8], tap: [u8], paused: i32, thp: i32, mib: u32, cpus: u32, dirty: i32, realtime: i32, hot: u32, profile: [u8], iface: [u8], mmds: i32, mac: [u8], reporting: i32) -> i32 = "bb_launch"
-    fn interrupt_child() -> i32 = "bb_interrupt_child"
-    fn wait_ack(timeout: i32, mut status: i32) -> i32 = "bb_wait_ack"
-    fn stop_child() = "bb_stop_child"
-    fn request(msg: [u8]) -> i32 = "bb_request"
-    fn cleanup() = "bb_api_cleanup"
+priv service Supervisor {
+    fn listen(path: [u8]) -> i32
+    fn accept(mut status: i32) -> i32
+    fn now_ms() -> i64
+    fn receive(mut dst: [u8], timeout: i32) -> i32
+    fn respond(data: [u8], timeout: i32) -> i32
+    fn launch(args: [u8], settings: str) -> i32
+    fn interrupt_child() -> i32
+    fn wait_ack(timeout: i32, mut status: i32) -> i32
+    fn stop_child()
+    fn request(msg: [u8]) -> i32
+    fn cleanup(path: str)
 }
 
 priv const PREBOOT: str = "The requested operation is not supported before starting the microVM."
@@ -177,7 +177,9 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
     // Install preloaded metadata and admit any higher guaranteed floor
     // over the private channel before running the first guest instruction.
     let hold = paused || vm.policy.floor > mib || (vm.metadata != "" && (vm.mmds || (args[0] == "restore" && vm.tap != "")))
-    let rc = Supervisor.launch(packed, vm.tap, if hold { 1 } else { 0 }, if vm.huge == "Transparent" { 1 } else { 0 }, mib.to_u32(), vm.cpus.to_u32(), if vm.dirty { 1 } else { 0 }, if realtime { 1 } else { 0 }, vm.hot.to_u32(), profile, vm.iface, if vm.mmds { 1 } else { 0 }, vm.mac, if vm.reporting { 1 } else { 0 })
+    if vm.tap.len >= 16 || profile.len >= 4096 || vm.iface.len > 64 || vm.mac.len > 17 { return bad(INVALID) }
+    let settings = child_settings(vm, hold, realtime, mib, profile)
+    let rc = Supervisor.launch(packed, settings)
     if rc < 0 { return bad("VMM launch failed ($rc)") }
     let status: i32 = 0
     rc = Supervisor.wait_ack(CONTROL_TIMEOUT_MS, mut status)
@@ -486,11 +488,11 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
             if !present(doc, key) { continue }
             let path = path_field(doc, key) ?? return bad(INVALID)
             let bytes = 0u64
-            let fd = Kvm.image_open(path, mut bytes)
+            let fd = kvm_image_open(path, mut bytes)
             if fd == -2 && key == "kernel_image_path" { return bad("Boot source error: The kernel file cannot be opened: No such file or directory (os error 2)") }
             if fd == -2 { return bad("Boot source error: The initrd file cannot be opened due to invalid path or invalid permissions. No such file or directory (os error 2)") }
             if fd < 0 { return bad("Boot source error: Cannot open $key ($fd)") }
-            Kvm.close(fd)
+            kvm_close(fd)
         }
     }
     if route == "/actions" {
@@ -618,17 +620,17 @@ priv fn transaction(mut vm: ApiState, mut buf: [u8]) -> Reply needs { Supervisor
 
 priv fn serve(path: str, config: str, id: str, pooled: bool) -> u8 needs { Kvm, Supervisor, std.sys.Stdio } {
     let rc = Supervisor.listen(path)
-    defer Supervisor.cleanup()
+    defer Supervisor.cleanup(path)
     defer Supervisor.stop_child()
     if rc < 0 { return error("listen on API socket", rc) }
     let vm = ApiState { id: id.clone(), pooled }
     let buf = Vec.filled<u8>(MAX_HEAD + MAX_BODY, 0)
     if config != "" {
         let bytes: u64 = 0
-        let fd = Kvm.image_open(config, mut bytes)
+        let fd = kvm_image_open(config, mut bytes)
         if fd < 0 { return error("open API config", fd) }
-        defer Kvm.close(fd)
-        if bytes == 0 || bytes > MAX_BODY || Kvm.image_read(fd, 0, mut buf[0..bytes]) < 0
+        defer kvm_close(fd)
+        if bytes == 0 || bytes > MAX_BODY || kvm_image_read(fd, 0, mut buf[0..bytes]) < 0
             || !boot_config(mut vm, buf[0..bytes]) { return error("load API config", -22) }
     }
     let status: i32 = 0

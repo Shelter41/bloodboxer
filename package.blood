@@ -3,7 +3,17 @@ Package {
     entry: "bloodboxer.main"
     toolchain: "0.0.25"
     ffi: Ffi {
-        symbols: ["bb_*"]
+        symbols: [
+            "bb_*",
+            "accept4", "bind", "clock_gettime", "close", "connect", "eventfd",
+            "eventfd_read", "eventfd_write", "fcntl", "fdatasync", "flock", "fstat",
+            "fsync", "ftruncate", "getpid", "getrandom", "getsockopt", "gettid",
+            "ioctl", "kill", "linkat", "listen", "madvise", "memcpy",
+            "memfd_create", "mincore", "mkdirat", "mmap", "mprotect", "munmap",
+            "open", "openat", "poll", "pread", "pwrite", "read",
+            "recv", "sched_getaffinity", "send", "signalfd", "sigprocmask", "socket",
+            "socketpair", "stat", "umask", "unlink", "waitpid", "write",
+        ]
         linux: Link { c_sources: ["kvm_linux.c"] }
     }
 }

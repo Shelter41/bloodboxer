@@ -19,7 +19,7 @@
 @@ -275,7 +270,7 @@
                  if byte < 0 { return error("serial input", byte) }
                  let reply = serial_read(regs, reg, byte)
-                 Kvm.reply(area, reply)
+                 kvm_reply(area, reply)
 -                if reg == 2 && (reply & 0x0f) == 2 { regs[10] = 0 }
 +                if reg == 2 && reply == 2 { regs[10] = 0 }
              } else if reg < 2 && (regs[3] & 0x80) != 0 {
