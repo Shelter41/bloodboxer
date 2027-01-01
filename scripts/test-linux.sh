@@ -2,9 +2,9 @@
 # Use the same kernel, initramfs and command line for both test backends.
 set -eu
 case "${1:-}" in
-    --help) echo "Usage: $0 --tcg | --kvm | --prepare"; exit 0 ;;
-    --tcg|--kvm|--prepare) mode=$1 ;;
-    *) echo "Usage: $0 --tcg | --kvm | --prepare" >&2; exit 2 ;;
+    --help) echo "Usage: $0 --tcg | --kvm | --prepare | --kernel-only"; exit 0 ;;
+    --tcg|--kvm|--prepare|--kernel-only) mode=$1 ;;
+    *) echo "Usage: $0 --tcg | --kvm | --prepare | --kernel-only" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/.."
 if [ "$mode" = --kvm ] && { [ "$(uname -sm)" != "Linux x86_64" ] || [ ! -c /dev/kvm ]; }; then
@@ -24,6 +24,7 @@ if command -v sha256sum >/dev/null; then
 else
     (cd build && shasum -a 256 -c ../tests/kernel.sha256)
 fi
+if [ "$mode" = --kernel-only ]; then exit 0; fi
 docker build --platform linux/amd64 --target build -t bloodboxer-tests:local .
 run_guest() {
     docker run --rm --network none --platform linux/amd64 -v "$tmp:/work" -w /work \

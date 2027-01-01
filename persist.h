@@ -75,6 +75,7 @@ int bb_fork_writer(int parent, int job, uint64_t base, uint64_t bytes,
     pid_t owner = getpid(), child = fork();
     if (child) return child < 0 ? -errno : 0;
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != owner) _exit(1);
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &writer_filter)) _exit(1);
     // Close inherited control, vCPU, disk and stdio descriptors.
     // Keep only the job lock and its parent for directory sync.
     int low = job < parent ? job : parent, high = job > parent ? job : parent;

@@ -3,7 +3,9 @@
 Bloodboxer targets the [Firecracker v1.19.0 Unix HTTP API](https://github.com/firecracker-microvm/firecracker/blob/v1.19.0/src/firecracker/swagger/firecracker.yaml).
 It cannot yet replace Firecracker for arbitrary clients. Check the operations
 and limits below before pointing a client at the [control socket](guide.md#snapshots-and-the-control-api).
-Snapshot files are specific to each VMM.
+Snapshot files are specific to each VMM. This table describes direct API
+use. The [optional jail](../SECURITY.md) further restricts peer credentials,
+host paths, TAP configuration and restore ordering.
 
 **Supported** means the operation works for Bloodboxer instances.
 **Partial** means a real operation works with the restrictions listed.

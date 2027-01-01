@@ -208,7 +208,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
     let vsock = new_vsock(ram.bytes)
     let balloon = devices.balloon ?? new_balloon(ram.bytes, ram.hot)
     let nic = devices.nic ?? Nic { bus: transport(2, 0, ram.bytes) }
-    let meta = Metadata { enabled: nic.mmds }
+    let meta = Metadata { enabled: nic.mmds, identity_pending: nic.restored, mac: nic.mac }
     let mem = devices.memory ?? memory_device(ram)
     disk.bus.hot = ram.hot
     vsock.bus.hot = ram.hot

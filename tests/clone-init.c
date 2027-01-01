@@ -19,6 +19,9 @@
 #define CHECK(x) do { if (!(x)) { perror(#x); return 1; } } while (0)
 static char response[65536];
 
+#ifdef JAILED_CLONE
+static int identity;
+#endif
 static int request(const char *token, int expected, char **body) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in dst = {.sin_family = AF_INET, .sin_port = htons(80)};
@@ -31,6 +34,9 @@ static int request(const char *token, int expected, char **body) {
     int n = snprintf(msg, sizeof msg,
         "%s HTTP/1.1\r\nHost: 169.254.169.254\r\nAccept: application/json\r\n"
         "Connection: close\r\n%s: %s\r\n\r\n",
+#ifdef JAILED_CLONE
+        identity ? "GET /latest/bloodboxer/identity" :
+#endif
         token ? "GET /meta-data" : "PUT /latest/api/token",
         token ? "X-metadata-token" : "X-metadata-token-ttl-seconds", token ? token : "60");
     CHECK(n > 0 && (size_t)n < sizeof msg && write(fd, msg, n) == n);
@@ -87,12 +93,43 @@ int main(int argc, char **argv) {
     strcpy(old, body);
     CHECK(write(fd, "seed", 4) == 4 && read(fd, buf, sizeof buf) == 4 && !memcmp(buf, "seed", 4));
     CHECK(write(tty, "READY\n", 6) == 6);
+#ifdef JAILED_CLONE
+    // Freeze here. No user tasks run before the clone refreshes its ID.
+    CHECK(read(fd, &action, 1) == 1);
+#else
     CHECK(read(tty, &action, 1) == 1);
+#endif
     if (action == 'Q') return reboot(RB_AUTOBOOT);
     CHECK(action == 'G');
     CHECK(!request(old, 401, &body));
     CHECK(!request(NULL, 200, &body) && strlen(body) < sizeof token && strcmp(old, body));
     strcpy(token, body);
+#ifdef JAILED_CLONE
+    identity = 1;
+    CHECK(!request(token, 200, &body) && strlen(body) == 96);
+    mkdir("/etc", 0755);
+    mknod("/dev/urandom", S_IFCHR | 0600, makedev(1, 9));
+    int channel[2];
+    CHECK(!pipe(channel) && write(channel[1], body, 96) == 96 && !close(channel[1]));
+    pid_t helper = fork();
+    CHECK(helper >= 0);
+    if (!helper) {
+        CHECK(dup2(channel[0], 0) == 0);
+        close(channel[0]);
+        execl("/refresh-identity", "refresh-identity", NULL);
+        _exit(127);
+    }
+    int result;
+    CHECK(!close(channel[0]) && waitpid(helper, &result, 0) == helper && result == 0);
+    int machine = open("/etc/machine-id", O_RDONLY);
+    char name[64];
+    CHECK(machine >= 0 && read(machine, buf, 33) == 33 && !close(machine));
+    CHECK(!gethostname(name, sizeof name) && strlen(name) == 32);
+    CHECK(!memcmp(buf, name, 32) && !memcmp(buf, body, 32));
+    CHECK(!request(token, 404, &body));
+    identity = 0;
+    CHECK(write(fd, name, 32) == 32);
+#endif
     CHECK(!request(token, 200, &body));
     CHECK(strlen(body) < sizeof buf && write(fd, body, strlen(body)) == (ssize_t)strlen(body));
     CHECK(read(fd, buf, sizeof buf) == 4 && !memcmp(buf, "exec", 4));
@@ -118,7 +155,11 @@ int main(int argc, char **argv) {
     CHECK(root >= 0 && !fsync(root) && !close(root));
 #endif
     CHECK(write(fd, body, strlen(body)) == (ssize_t)strlen(body));
+#ifdef JAILED_CLONE
+    CHECK(read(fd, &action, 1) == 1);
+#else
     CHECK(read(tty, &action, 1) == 1);
+#endif
     if (action == 'V') {
 #ifdef DISK_CLONE
         if (!access("/usr/sbin/clone-init", X_OK)) {

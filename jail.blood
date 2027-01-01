@@ -1,0 +1,85 @@
+namespace bloodboxer
+
+// Accept only a single name under the VM's bind mount. The launcher
+// supplies the filesystem boundary. Clients cannot name procfs, devices,
+// the API socket, or traverse through a client-selected parent directory.
+priv fn jail_file(path: str) -> bool {
+    let name = std.text.strip_prefix(path, "/vm/") ?? return false
+    if name.len == 0 || name.len > 255 || name == "api.sock" || name.byte(0) == '.' { return false }
+    let bytes: [u8] = name
+    for c in bytes {
+        if !(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z')
+            && c != '-' && c != '_' && c != '.' { return false }
+    }
+    true
+}
+
+priv fn jail_fields(doc: std.json.Value) -> bool {
+    for key in ["path_on_host", "kernel_image_path", "initrd_path", "uds_path", "snapshot_path",
+        "checkpoint_path", "mem_file_path", "backend_path", "directory", "prefetch_path", "profile_path"] {
+        if present(doc, key) && !jail_file(string_field(doc, key) ?? return false) { return false }
+    }
+    if has(doc, "host_dev_name") && (string_field(doc, "host_dev_name") ?? "") != "tap0" { return false }
+    if has(doc, "mem_backend") && !jail_fields(doc.get("mem_backend") ?? return false) { return false }
+    for key in ["drive_overrides", "network_overrides", "diff_paths"] {
+        if !has(doc, key) { continue }
+        let .List { items } = doc.get(key) ?? return false else { return false }
+        for i in 0..items.len() {
+            if key == "diff_paths" {
+                let .Str { value } = items.get(i) else { return false }
+                if !jail_file(value) { return false }
+            } else if !jail_fields(items.get(i)) { return false }
+        }
+    }
+    true
+}
+
+test "jailed paths include nested overrides and incremental layers" {
+    assert jail_file("/vm/boot-1.ext4")
+    for path in ["/vm", "/vm/", "/vm/../dev/kvm", "/vm/api.sock", "/vm/./file", "/vm/a/b", "/proc/self/fd/1", "relative"] {
+        assert !jail_file(path)
+    }
+    let doc = std.json.decode_value_bytes("{\"mem_backend\":{\"diff_paths\":[\"/vm/d1\",\"/etc/x\"]}}", 32) ?? std.json.Value.Null
+    assert !jail_fields(doc)
+}
+
+// A service manager can accept a limit while the host lacks a delegated
+// controller. Read the actual kernel values before publishing the socket.
+priv fn jail_value(path: str) -> str needs { Kvm } {
+    let buf: [u8; 8192] = [0; 8192]
+    let n = kvm_cpu_file(path, mut buf)
+    if n <= 0 { return "" }
+    std.text.trim(std.bytes.to_str(buf[0..n.to_u64()]) ?? return "").clone()
+}
+
+priv fn jail_ready() -> bool needs { Kvm, std.sys.Env } {
+    if Kvm.uid() == 0 || Kvm.pid() != 1 { return false }
+    let status = jail_value("/proc/self/status")
+    for field in ["CapBnd:\t0000000000000000", "CapEff:\t0000000000000000", "NoNewPrivs:\t1", "Seccomp:\t2"] {
+        if !std.text.contains(status, field) { return false }
+    }
+    let path = unified_path(jail_value("/proc/self/cgroup")) ?? return false
+    let base = "/sys/fs/cgroup/$path"
+    let memory = std.os.env("BLOODBOXER_JAIL_MEMORY") ?? return false
+    let tasks = std.os.env("BLOODBOXER_JAIL_TASKS") ?? return false
+    let cpu = positive_decimal(std.os.env("BLOODBOXER_JAIL_CPU") ?? "") ?? return false
+    if jail_value("$base/memory.max") != memory || jail_value("$base/memory.swap.max") != "0"
+        || jail_value("$base/pids.max") != tasks { return false }
+    let pair = std.text.split_once(jail_value("$base/cpu.max"), " ") ?? return false
+    let quota = positive_decimal(pair.before) ?? return false
+    let period = positive_decimal(pair.after) ?? return false
+    if cpu > 99999999 || period > 1000000 || quota > 1000000000000 || quota * 100 != cpu * period { return false }
+    let io = std.os.env("BLOODBOXER_JAIL_IO") ?? return false
+    if io != "0" {
+        let limits = jail_value("$base/io.max")
+        let tokens = std.text.split(limits, " ")
+        let read = false
+        let write = false
+        for word in tokens {
+            if word == "rbps=$io" { read = true }
+            if word == "wbps=$io" { write = true }
+        }
+        if !read || !write { return false }
+    }
+    true
+}

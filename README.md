@@ -9,7 +9,7 @@ and saves or restores snapshots. No cluster or other VMM is required.
 
 For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 
-[Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [Control API](#control-api) · [How it works](#how-it-works) · [Roadmap](ROADMAP.md) · [Star history](#star-history)
+[Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [Control API](#control-api) · [How it works](#how-it-works) · [Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [Star history](#star-history)
 
 > [!WARNING]
 > **Developer alpha.** Use trusted guests on an isolated test host.
@@ -19,6 +19,7 @@ For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 
 | Component | Current support |
 | --- | --- |
+| Host isolation | Linux seccomp filters are on by default. The [optional systemd launcher](SECURITY.md#run-a-jailed-api) adds unprivileged execution, private namespaces, resource limits and TAP filtering. [Tests and timings](benchmarks/intel-security/README.md). Independent review pending. |
 | Machine | [1–8 vCPUs and 256 MiB to 16 GiB of RAM](docs/guide.md#boot-linux). Tested on Intel Core i7-7700 and [AMD Ryzen 7 3700X](docs/amd-kvm.md) with KVM. Multiple vCPUs require an SMP guest with ACPI. |
 | Live memory resize | [Grow and shrink](docs/guide.md#resize-guest-memory-live) Linux guests with virtio-mem. Tested [growth to 16 GiB](benchmarks/intel-hotplug/README.md) and [8 → 4 → 2 → 8 GiB](benchmarks/intel-memory-resize/README.md) without a reboot. |
 | Free-page reporting | [Opt in](docs/guide.md#return-free-pages-to-the-host) to let Linux return unused pages to the host while keeping the same guest RAM size. [Host PSS fell from 823 to 141 MiB](benchmarks/intel-reclaim/README.md) after the guest freed 704 MiB. |
@@ -37,7 +38,8 @@ For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 On x86-64 Linux, check that your user can read and write `/dev/kvm`.
 Building requires glibc, Clang 16 or newer, Linux UAPI and libc development
 headers, curl, tar and coreutils. The build script downloads and verifies
-the pinned Blood 0.0.25 compiler.
+the pinned Blood 0.0.25 compiler. Running the Linux binary requires seccomp
+filter support with thread synchronization.
 
 ```sh
 git clone https://github.com/Shelter41/bloodboxer.git
@@ -86,6 +88,12 @@ See the [running guide](docs/guide.md) for kernel requirements, container
 builds, writable disks and networking.
 
 ## Benchmarks
+
+[Security benchmarks](benchmarks/intel-security/README.md) compare the
+current filters with the previous build and Firecracker v1.19.0. Under
+the same systemd launcher the median time to the first guest network
+marker was 352 ms versus 330 ms for Firecracker. The older results below
+predate the built-in seccomp filters.
 
 The [Linux rewrite](benchmarks/intel-linux/README.md) kept the median
 warm `/bin/true` round trip at **445 µs** on one vCPU with vsock and an

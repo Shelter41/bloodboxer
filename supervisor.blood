@@ -2,6 +2,7 @@ namespace bloodboxer
 
 @derive(Copy)
 priv struct Server {
+    jailed: bool = false,
     listener: i32 = -1,
     bound: bool = false,
     signals: i32 = -1,
@@ -91,6 +92,15 @@ priv fn next_client(mut s: Server, mut status: i32) -> i32 needs { Kvm } {
         let fd = Kvm.accept(s.listener, 0, 0, CLOEXEC | NONBLOCK) catch { e => -e.code }
         if fd == -4 || fd == -11 { continue }
         if fd < 0 { return fd }
+        // File mode 0700 is the first gate. Also check the credentials
+        // recorded by Linux at connect, even if the socket was chmod'ed.
+        let peer: [u32; 3] = [0; 3]
+        let bytes = 12u32
+        let auth = Kvm.credentials(fd, 1, 17, mut peer, mut bytes) catch { e => -e.code }
+        if auth != 0 || bytes != 12 || !trusted_uid(if s.jailed { 0 } else { Kvm.uid() }, peer[1]) {
+            kvm_close(fd)
+            continue
+        }
         s.peer = fd
         return 1
     }

@@ -1,0 +1,138 @@
+namespace bloodboxer
+
+// x86-64 classic BPF. Each packed sock_filter has code, jt, jf, k.
+// Every test either returns a verdict or leaves the syscall number in A.
+priv const PERMIT: u64 = 0x7fff0000
+priv const DENY: u64 = 0x50001 // EPERM
+priv const LOAD_WORD: u64 = 0x20
+priv const EQUAL: u64 = 0x15
+priv const VERDICT: u64 = 6
+
+priv fn bpf(op: u64, k: u64) -> u64 { op | (k << 32) }
+
+priv fn allow_calls(mut code: Vec<u64>, numbers: [u64]) {
+    for number in numbers {
+        code.push(bpf(EQUAL | (1 << 24), number))
+        code.push(bpf(VERDICT, PERMIT))
+    }
+}
+
+// seccomp_data.args begins at byte 16. These kernel arguments are ints.
+priv fn restrict_arg(mut code: Vec<u64>, number: u64, index: u64, values: [u64]) {
+    code.push(bpf(EQUAL | ((2 + 2 * values.len) << 24), number))
+    code.push(bpf(LOAD_WORD, 16 + 8 * index))
+    allow_calls(mut code, values)
+    code.push(bpf(VERDICT, DENY))
+}
+
+priv fn filter_header() -> Vec<u64> {
+    let code: Vec<u64> = [
+        bpf(LOAD_WORD, 4), bpf(EQUAL | (1 << 16), 0xc000003e), // AUDIT_ARCH_X86_64
+        bpf(VERDICT, 0x80000000), bpf(LOAD_WORD, 0)
+    ]
+    code
+}
+
+priv fn writer_policy() -> Vec<u64> {
+    let code = filter_header()
+    allow_calls(mut code, [
+        SYS_EXIT, SYS_EXIT_GROUP, SYS_CLOSE, SYS_CLOSE_RANGE, SYS_OPENAT, SYS_MKDIRAT,
+        SYS_FSYNC, SYS_FDATASYNC, SYS_FTRUNCATE, SYS_PWRITE64, SYS_RENAMEAT2, SYS_UNLINKAT
+    ])
+    code.push(bpf(VERDICT, DENY))
+    code
+}
+
+priv fn policy(api: bool, cpu: bool, pid: u64) -> Vec<u64> {
+    let code = filter_header()
+    // The x32 syscall bit is never stripped. Unknown calls fail closed.
+    if cpu {
+        // write(eventfd), signal return/masks, yield, teardown, timed
+        // signal wait, futex, restart_syscall and clock_gettime.
+        allow_calls(mut code, [
+            SYS_WRITE, SYS_RT_SIGPROCMASK, SYS_RT_SIGRETURN, SYS_SCHED_YIELD, SYS_MADVISE, SYS_EXIT,
+            SYS_RT_SIGTIMEDWAIT, SYS_FUTEX, SYS_RESTART_SYSCALL, SYS_CLOCK_GETTIME, SYS_EXIT_GROUP
+        ])
+        restrict_arg(mut code, SYS_IOCTL, 1, [KVM_RUN])
+    } else {
+        // A vCPU takes this path on every guest exit, including through
+        // the inherited launcher filter. Check the two hot ioctls first.
+        restrict_arg(mut code, SYS_IOCTL, 1, [
+            KVM_RUN, KVM_IRQ_LINE, KVM_GET_API_VERSION, KVM_CHECK_EXTENSION, KVM_GET_TSC_KHZ, KVM_GET_VCPU_MMAP_SIZE,
+            KVM_CREATE_VM, KVM_CREATE_VCPU, KVM_SET_TSS_ADDR, KVM_CREATE_IRQCHIP, KVM_CREATE_PIT2,
+            KVM_SET_USER_MEMORY_REGION, KVM_GET_DIRTY_LOG, KVM_GET_SUPPORTED_CPUID,
+            KVM_SET_CPUID2, KVM_SET_TSC_KHZ, KVM_GET_MSR_INDEX_LIST, KVM_GET_MSRS, KVM_SET_MSRS,
+            KVM_GET_REGS, KVM_SET_REGS, KVM_GET_SREGS, KVM_SET_SREGS, KVM_GET_LAPIC, KVM_SET_LAPIC,
+            KVM_GET_MP_STATE, KVM_SET_MP_STATE, KVM_GET_FPU, KVM_SET_FPU, KVM_GET_XSAVE, KVM_SET_XSAVE,
+            KVM_GET_XCRS, KVM_SET_XCRS, KVM_GET_DEBUGREGS, KVM_SET_DEBUGREGS, KVM_GET_VCPU_EVENTS,
+            KVM_SET_VCPU_EVENTS, KVM_GET_PIT2, KVM_SET_PIT2, KVM_GET_CLOCK, KVM_SET_CLOCK,
+            KVM_GET_IRQCHIP, KVM_SET_IRQCHIP, KVM_IRQFD, KVM_IOEVENTFD, KVM_SET_SIGNAL_MASK,
+            KVM_GET_DEVICE_ATTR, KVM_SET_DEVICE_ATTR, BLOCK_CAPACITY, CLONE_IOCTL, TAP_SET
+        ])
+        allow_calls(mut code, [
+            SYS_READ, SYS_WRITE, SYS_CLOSE, SYS_FSTAT, SYS_POLL, SYS_LSEEK, SYS_MMAP, SYS_MPROTECT,
+            SYS_MUNMAP, SYS_BRK, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_RT_SIGRETURN, SYS_PREAD64,
+            SYS_PWRITE64, SYS_READV, SYS_WRITEV, SYS_SCHED_YIELD, SYS_MREMAP, SYS_MINCORE, SYS_MADVISE,
+            SYS_NANOSLEEP, SYS_GETPID, SYS_SENDTO, SYS_RECVFROM
+        ])
+        // Linux files, locks, clocks, libc and Blood task synchronization.
+        allow_calls(mut code, [
+            SYS_GETSOCKNAME, SYS_GETSOCKOPT, SYS_EXIT, SYS_WAIT4, SYS_FCNTL, SYS_FLOCK, SYS_FSYNC,
+            SYS_FDATASYNC, SYS_FTRUNCATE, SYS_UNLINK, SYS_UMASK, SYS_GETTIMEOFDAY, SYS_GETUID,
+            SYS_GETGID, SYS_GETEUID, SYS_GETEGID, SYS_GETPPID, SYS_RT_SIGTIMEDWAIT, SYS_SIGALTSTACK,
+            SYS_ARCH_PRCTL, SYS_GETTID, SYS_FSETXATTR, SYS_FGETXATTR, SYS_FUTEX, SYS_SCHED_GETAFFINITY,
+            SYS_SET_TID_ADDRESS, SYS_RESTART_SYSCALL, SYS_CLOCK_GETTIME, SYS_CLOCK_NANOSLEEP,
+            SYS_EXIT_GROUP, SYS_OPENAT, SYS_MKDIRAT, SYS_NEWFSTATAT, SYS_LINKAT, SYS_PSELECT6,
+            SYS_PPOLL, SYS_SET_ROBUST_LIST, SYS_SIGNALFD, SYS_SIGNALFD4, SYS_EVENTFD2, SYS_PIPE2,
+            SYS_RENAMEAT2, SYS_GETRANDOM, SYS_MEMFD_CREATE, SYS_STATX, SYS_RSEQ,
+            SYS_FUTEX_WAITV, SYS_CLOSE_RANGE, SYS_UNLINKAT
+        ])
+        restrict_arg(mut code, SYS_PRLIMIT64, 0, [0]) // libc reads its own limits
+        restrict_arg(mut code, SYS_SOCKET, 0, [1]) // AF_UNIX
+        restrict_arg(mut code, SYS_SOCKETPAIR, 0, [1])
+        allow_calls(mut code, [SYS_CONNECT]) // connect to vsock backend
+        // glibc fork and pthread_create only. Reject clone3's indirect
+        // argument block with ENOSYS to select the libc clone fallback.
+        code.push(bpf(EQUAL | (1 << 24), SYS_CLONE3))
+        code.push(bpf(VERDICT, 0x50026))
+        restrict_arg(mut code, SYS_CLONE, 0, [0x1200011,0x3d0f00])
+        restrict_arg(mut code, SYS_PRCTL, 0, [1,22,38]) // PDEATHSIG, SECCOMP, NO_NEW_PRIVS
+        if api {
+            // execve inherits this policy. Allow loader startup and the
+            // child's second, narrower TSYNC filter before parsing images.
+            allow_calls(mut code, [
+                SYS_ACCESS, SYS_BIND, SYS_LISTEN, SYS_EXECVE, SYS_KILL, SYS_READLINK, SYS_TGKILL,
+                SYS_ACCEPT4, SYS_PROCESS_VM_READV, SYS_PROCESS_VM_WRITEV, SYS_SECCOMP
+            ])
+        } else {
+            // Signals and process_vm_{readv,writev} never target peers.
+            for nr in [SYS_KILL, SYS_TGKILL, SYS_PROCESS_VM_READV, SYS_PROCESS_VM_WRITEV] { restrict_arg(mut code, nr, 0, [pid]) }
+        }
+    }
+    code.push(bpf(VERDICT, DENY))
+    code
+}
+
+priv fn install_filter(api: bool) -> i32 needs { Kvm } {
+    let pid = Kvm.pid().to_u64()
+    let program = policy(api, false, pid)
+    let runner = policy(false, true, pid)
+    let writer = writer_policy()
+    Kvm.filter(program, runner, writer)
+}
+
+priv fn trusted_uid(owner: u32, peer: u32) -> bool { peer == 0 || peer == owner }
+
+priv fn check_filter() -> u8 needs { Kvm } {
+    // Invalid fd would give EBADF if this reached the ioctl implementation.
+    let denied = Kvm.request(-1, 0, 0) catch { e => -e.code }
+    let allowed = Kvm.request(-1, KVM_RUN, 0) catch { e => -e.code }
+    let inet = Kvm.socket(2, 1, 0) catch { e => -e.code }
+    if inet >= 0 { kvm_close(inet) }
+    if denied == -1 && allowed == -9 && inet == -1 { 0 } else { 1 }
+}
+
+test "accept API peers only from the VMM owner or root" {
+    assert trusted_uid(42, 0) && trusted_uid(42, 42)
+    assert !trusted_uid(42, 41) && !trusted_uid(0, 1)
+}

@@ -1,0 +1,59 @@
+namespace bloodboxer
+
+// Evaluate the actual packed words. This tests jump distances, argument
+// selection and fall-through, independently of syscall availability on macOS.
+priv fn decision(code: [u64], arch: u64, call: u64, a: u64, b: u64) -> u64 {
+    let acc = 0u64
+    let pc = 0u64
+    while pc < code.len {
+        let w = code[pc]
+        let k = w >> 32
+        pc += 1
+        if w & 65535 == LOAD_WORD {
+            acc = match k {
+                0 => call,
+                4 => arch,
+                16 => a,
+                24 => b,
+                _ => 0xffffffff,
+            }
+        } else if w & 65535 == EQUAL {
+            pc += if acc == k { (w >> 16) & 255 } else { (w >> 24) & 255 }
+        } else if w & 65535 == VERDICT {
+            return k
+        } else { break }
+    }
+    0
+}
+
+test "seccomp only admits native ABI and separates launch, device and CPU work" {
+    let x86 = 0xc000003eu64
+    let worker = policy(false, false, 57)
+    let launch = policy(true, false, 57)
+    let cpu = policy(false, true, 57)
+    let writer = writer_policy()
+    assert decision(writer, x86, SYS_CLOSE_RANGE, 0, 0) == PERMIT
+    assert decision(writer, x86, SYS_IOCTL, 5, KVM_RUN) == DENY
+    assert decision(writer, x86, SYS_EXECVE, 0, 0) == DENY
+    assert worker.len() < 4096 && cpu.len() <= 128
+    assert decision(worker, 0x40000003, SYS_WRITE, 0, 0) == 0x80000000
+    assert decision(worker, x86, SYS_WRITE | 0x40000000, 0, 0) == DENY
+    for call in [101u64,165,175,272,298,308,321,323] {
+        assert decision(worker, x86, call, 0, 0) == DENY
+        assert decision(launch, x86, call, 0, 0) == DENY
+    }
+    assert decision(launch, x86, SYS_EXECVE, 0, 0) == PERMIT
+    assert decision(worker, x86, SYS_EXECVE, 0, 0) == DENY
+    assert decision(worker, x86, SYS_SOCKET, 1, 0) == PERMIT
+    assert decision(worker, x86, SYS_SOCKET, 2, 0) == DENY
+    assert decision(worker, x86, SYS_CLONE3, 0, 0) == 0x50026
+    assert decision(worker, x86, SYS_CLONE, 0x3d0f00, 0) == PERMIT
+    assert decision(worker, x86, SYS_CLONE, 0x40000000, 0) == DENY
+    assert decision(worker, x86, SYS_PROCESS_VM_WRITEV, 57, 0) == PERMIT
+    assert decision(worker, x86, SYS_PROCESS_VM_WRITEV, 56, 0) == DENY
+    assert decision(worker, x86, SYS_IOCTL, 5, KVM_CREATE_VM) == PERMIT
+    assert decision(worker, x86, SYS_IOCTL, KVM_RUN, 0) == DENY
+    assert decision(cpu, x86, SYS_IOCTL, 7, KVM_RUN) == PERMIT
+    assert decision(cpu, x86, SYS_IOCTL, 7, KVM_CREATE_VM) == DENY
+    assert decision(cpu, x86, SYS_OPENAT, 0, 0) == DENY
+}

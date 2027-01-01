@@ -12,6 +12,7 @@ priv struct Nic {
     id: str = "",
     mac: u64 = 0,
     mmds: bool = false,
+    restored: bool = false,
 }
 
 priv fn net_size(image: [u8]) -> u64 {

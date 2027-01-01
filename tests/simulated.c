@@ -299,7 +299,7 @@ int fake_ioctl(int fd, unsigned long op, ...) {
     case KVM_GET_VCPU_MMAP_SIZE: rc = fault("short-run") ? sizeof(struct kvm_run) - 1 : 4096; break;
     case KVM_CREATE_VM:
         if (fault("create-vm")) { errno = ENOMEM; rc = -1; break; }
-        rc = vm = dup(device);
+        rc = vm = fcntl(device, F_DUPFD_CLOEXEC, 0);
         break;
     case KVM_SET_TSS_ADDR: assert(fd == vm); break;
     case KVM_SET_USER_MEMORY_REGION:
@@ -397,6 +397,10 @@ int fake_ioctl(int fd, unsigned long op, ...) {
 #define mmap fake_mmap
 #define munmap fake_munmap
 #define fdatasync fake_fdatasync
+int fake_filter(const uint64_t *a, size_t n, const uint64_t *b, size_t m, const uint64_t *c, size_t len) {
+    return a && n && b && m && c && len ? 0 : -EINVAL;
+}
+
 #define open fake_open
 #define close fake_close
 #define ioctl fake_ioctl

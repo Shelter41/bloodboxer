@@ -16,6 +16,7 @@ if [ -z "$binary" ]; then
     ./scripts/build.sh
     binary=build/bloodboxer
 fi
+timeout 10 "$binary" security-check
 timeout 10 "$binary" probe
 for n in 1 2 3 4 5; do
     output=$(timeout 10 "$binary" hello)

@@ -411,10 +411,14 @@ temporary copy, leaving the Blood runtime's own libc calls intact.
 
 The [Linux rewrite](../benchmarks/intel-linux/README.md) reduced the host
 C implementation from 1,396 to 349 physical lines across five files. The
-14 remaining bindings to project functions cover these operations.
+security milestone adds one binding and 35 native lines, bringing the
+total to 384 lines and 15 project bindings. [Blood](../seccomp.blood)
+generates the policies from Linux headers. The [review brief](security-review.md)
+describes the remaining trust boundaries.
 
 | Native source | Reason for the boundary | Blood caller |
 | --- | --- | --- |
+| [Seccomp installation](../kvm_linux.c) | The kernel borrows a nested sock_fprog pointer. Copy the two short filters before starting native pthreads or forking a writer. Neither callback may re-enter the Blood runtime. | [Startup](../main.blood), [filter builder](../seccomp.blood) |
 | [Signal callbacks and checked copies](../kvm_linux.c) | Async signal handlers must avoid the runtime. Local and remote iovec pointers exist only during process_vm_readv or process_vm_writev, which safely rejects protected hotplug pages. | [Device I/O](../device_io.blood), [run loop](../run.blood) |
 | [SMP workers](../smp_linux.h) | Each blocking KVM_RUN needs a dedicated, individually interruptible pthread, with atomic handoff, shutdown and join. Workers never hold a Blood pointer. | [CPU dispatch](../linux.blood), [event handling](../host_events.blood) |
 | [TSC offset](../snapshot.h) | The device attribute embeds a pointer to a live u64. The helper keeps its address valid throughout the ioctl. | [Pause clock](../pause_clock.blood) |
@@ -445,6 +449,10 @@ against a dense save of that same paused guest, except the generation ID.
 On Apple Silicon with Xcode Command Line Tools, the portable suite runs on
 macOS 15 or newer. The native macOS binary rejects VM execution. An emulated
 Linux build cannot establish hardware compatibility or performance.
+For cross-architecture Docker builds, `test.sh --emulated` skips native
+release execution and stubs filter installation in the simulator only.
+Native Linux and CI run the actual filter and rejection checks. See
+[jailed hardware verification](../benchmarks/intel-security/README.md#reproduce).
 
 ### Dirty pages and private restore
 

@@ -26,6 +26,7 @@ static int fake_run(int cpu, unsigned long op) {
     return sigsuspend(&mask);
 }
 #define ioctl(fd, op, ...) fake_run(fd, op)
+static int restrict_runner(void) { return 0; }
 #include "../smp_linux.h"
 
 int main(void) {

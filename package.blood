@@ -7,7 +7,7 @@ Package {
             "bb_*", "renameat2", "fsetxattr", "fgetxattr",
             "accept4", "bind", "clock_gettime", "close", "connect", "eventfd",
             "eventfd_read", "eventfd_write", "fcntl", "fdatasync", "flock", "fstat",
-            "fsync", "ftruncate", "getpid", "getrandom", "getsockopt", "gettid",
+            "fsync", "ftruncate", "getpid", "geteuid", "getrandom", "getsockopt", "gettid",
             "ioctl", "kill", "linkat", "listen", "madvise", "memcpy",
             "memfd_create", "mincore", "mkdirat", "mmap", "mprotect", "munmap",
             "open", "openat", "poll", "pread", "pwrite", "read",

@@ -723,6 +723,11 @@ modes are for isolated tests with trusted guests.
 
 ## Guest networking
 
+The [optional jailed launcher](../SECURITY.md#run-a-jailed-api) creates a
+private network with source checks and no external route. The direct
+CLI and API below leave network setup to the caller. With a fixed guest
+MAC, Bloodboxer drops frames from a different source MAC before MMDS or TAP.
+
 Set `BLOODBOXER_TAP` to the name of a dedicated TAP device for a Linux
 guest with ACPI, virtio-MMIO and virtio-net. The caller provides permissions,
 addressing, routes and isolation. The device uses one receive and one
@@ -794,6 +799,12 @@ Use the API to supply metadata. See the [clone comparison](../benchmarks/intel-c
 for test setup and timings.
 
 ## Snapshots and the control API
+
+Linux installs seccomp automatically. The direct socket accepts the
+service UID or root. The [jail](../SECURITY.md) requires root peers and
+private paths directly under `/vm`. Its restore workflow requires a
+matching TAP, a V2 template, explicit metadata refresh and a separate
+resume. See the [one-use guest identity endpoint](../SECURITY.md#restore-a-clone).
 
 The [native HTTP supervisor](../api.blood) is built into Bloodboxer. It runs
 one VM and requires no Python installation. On Linux, run the following

@@ -2,6 +2,7 @@
 // The two nested-pointer operations borrow buffers only within a call.
 #define _GNU_SOURCE
 #include <errno.h>
+#include <stddef.h>
 #include <fcntl.h>
 #include <linux/kvm.h>
 #include <stdlib.h>
@@ -79,6 +80,38 @@ uint8_t bb_take_pending(void) {
     uint8_t mask = pending;
     pending = 0;
     return mask;
+}
+
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+
+// Blood owns policy. The kernel borrows a nested pointer for seccomp(2).
+// The pthread entry point cannot call Blood, so copy its shorter program
+// once, before creating any runners.
+_Static_assert(sizeof(struct sock_filter) == 8 && offsetof(struct sock_filter, k) == 4,
+               "classic BPF instruction layout");
+static struct sock_filter runner_code[128];
+static struct sock_fprog runner_filter = { .filter = runner_code };
+static struct sock_filter writer_code[128];
+static struct sock_fprog writer_filter = { .filter = writer_code };
+int bb_filter(const uint64_t *code, size_t count, const uint64_t *runner, size_t n,
+              const uint64_t *writer, size_t m) {
+    if (!count || count > BPF_MAXINSNS || !n || n > 128 || !m || m > 128) return -EINVAL;
+    memcpy(writer_code, writer, m * sizeof(*writer));
+    writer_filter.len = m;
+    memcpy(runner_code, runner, n * sizeof(*runner));
+    runner_filter.len = n;
+    struct sock_fprog program = { .len = count, .filter = (struct sock_filter *)code };
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)) return -errno;
+    long rc = syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &program);
+    // TSYNC can return the positive TID of an unsynchronized thread.
+    if (rc < 0) return -errno;
+    return rc == 0 ? 0 : -EBUSY;
+}
+static int restrict_runner(void) {
+    return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &runner_filter);
 }
 
 #include "smp_linux.h"

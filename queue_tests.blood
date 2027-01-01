@@ -711,3 +711,48 @@ test "balloon snapshot restores feature and cursor but rejects damaged rings" {
     raw.put_u64_le(84, MEM_BASE)
     assert decode_balloon(raw, mem) is .None
 }
+
+test "a restored NIC releases one fresh identity only to a valid MMDS session" {
+    let m = Metadata { enabled: true, identity_pending: true, token: "fresh", expires: 101 }
+    let get = "GET /latest/bloodboxer/identity HTTP/1.1\r\nX-metadata-token: "
+    provide { MetaRuntime.Test } {
+        assert std.text.contains(meta_request(mut m, "${get}stale") ?? "", "401 Unauthorized")
+        let data = meta_request(mut m, "${get}fresh") ?? ""
+        assert std.text.contains(data, "200 OK") && std.text.contains(data, "Content-Length: 96")
+        assert std.text.contains(meta_request(mut m, "${get}fresh") ?? "", "404 Not Found")
+    }
+    let p: [u8; 14] = [0; 14]
+    p[6] = 2
+    assert source_matches(p, 2)
+    assert !source_matches(p, 4)
+    assert !source_matches(p[0..12], 2)
+}
+
+test "seeded device fuzzing keeps split ring completions bounded" {
+    // Reproducible, in-memory only. Vary direction, chain, range, size,
+    // descriptors and guest addresses without touching a host device.
+    let seed = 937u64
+    for i in 0..2048 {
+        seed = (1664525 * seed + 1013904223) & 0xffffffff
+        let mem = Vec.filled<u8>(640, 0)
+        mem.put_u16_le(130, 1)
+        let addr = if i % 5 == 0 { 0xffffffffffffffffu64 } else { 512 + (seed >> 28) }
+        entry(mut mem, 0, addr, ((seed >> 8) & 127).to_u32(), (seed & 7).to_u16(), ((seed >> 4) & 15).to_u16())
+        entry(mut mem, 1, 584, 24, ((seed >> 16) & 3).to_u16(), 0)
+        let d = Disk { bus: transport(1, BLOCK_FEATURES, DEFAULT_RAM), fd: 7, sectors: 8, generation: 0 }
+        d.bus.status = 15
+        d.bus.rings[0] = test_queue()
+        let v = new_vsock(DEFAULT_RAM)
+        v.bus.status = 15
+        v.bus.rings[1] = test_queue()
+        let net = transport(2, 0, DEFAULT_RAM)
+        net.status = 15
+        net.rings[1] = test_queue()
+        provide { GuestMemory.Test(test_memory(mem)), DeviceIo.Test } {
+            let _ = checked_disk(mut d)
+            let _ = checked_net(mut net, true)
+            let _ = checked_vsock(mut v)
+            assert d.bus.rings[0].cursor <= 1 && v.bus.rings[1].cursor <= 1 && net.rings[1].cursor <= 1
+        }
+    }
+}

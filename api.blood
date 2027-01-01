@@ -1,6 +1,8 @@
 namespace bloodboxer
 
 priv struct ApiState {
+    jailed: bool = false,
+    fresh_identity: bool = false,
     id: str = "anonymous-instance",
     drive_id: str = "rootfs",
     cache: str = "Unsafe",
@@ -319,6 +321,10 @@ priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervis
     let profile = if has(backend, "prefetch_path") {
         path_field(backend, "prefetch_path") ?? return bad(INVALID)
     } else { "" }
+    // Never auto-resume a jailed clone or carry preloaded metadata into it.
+    if vm.jailed && (value || vm.metadata != "" || tap == "") {
+        return bad("Jailed restores need a dedicated TAP, fresh metadata and explicit resume")
+    }
     let previous = vm.dirty
     let previous_huge = vm.huge.clone()
     if huge != "Snapshot" { vm.huge = huge }
@@ -326,6 +332,7 @@ priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervis
     vm.iface = iface
     vm.dirty = tracking
     let reply = launch_vm(mut vm, args, !value, advance, profile)
+    if vm.jailed && reply.status == 204 { vm.fresh_identity = true }
     if reply.status != 204 {
         vm.tap = ""
         vm.iface = ""
@@ -387,6 +394,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     if method != "PUT" && method != "PATCH" { return invalid_route(method, route) }
     if body.len == 0 { return bad("Empty $method request.") }
     let doc = std.json.decode_value_bytes(body, 32) ?? return bad("Invalid JSON body")
+    if vm.jailed && route != "/mmds" && !jail_fields(doc) { return bad("Path outside VM directory or invalid TAP") }
     if method == "PUT" && route == "/memory-reservation" {
         if !pre { return bad(POSTBOOT) }
         return configure_reservation(mut vm, doc)
@@ -432,8 +440,10 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         let state = string_field(doc, "state") ?? return bad(INVALID)
         let pause = state == "Paused" && vm.phase == "Running"
         if !pause && !(state == "Resumed" && vm.phase == "Paused") { return bad("Invalid state transition") }
+        if !pause && vm.fresh_identity && vm.metadata == "" { return bad("Install fresh metadata before resume") }
         let rc = control_request(mut vm, if pause { "" } else { "R" })
         if rc < 0 { return bad("State transition failed ($rc)") }
+        vm.fresh_identity = false
         vm.phase = if pause { "Paused" } else { "Running" }
         return done()
     }
@@ -631,12 +641,12 @@ priv fn transaction(mut vm: ApiState, mut buf: [u8]) -> Reply needs { Supervisor
     bad("Headers too large")
 }
 
-priv fn serve(path: str, config: str, id: str, pooled: bool) -> u8 needs { Kvm, Supervisor, std.sys.Stdio } {
+priv fn serve(path: str, config: str, id: str, pooled: bool, jailed: bool) -> u8 needs { Kvm, Supervisor, std.sys.Stdio } {
     let rc = Supervisor.listen(path)
     defer Supervisor.cleanup(path)
     defer Supervisor.stop_child()
     if rc < 0 { return error("listen on API socket", rc) }
-    let vm = ApiState { id: id.clone(), pooled }
+    let vm = ApiState { id: id.clone(), pooled, jailed }
     let buf = Vec.filled<u8>(MAX_HEAD + MAX_BODY, 0)
     if config != "" {
         let bytes: u64 = 0

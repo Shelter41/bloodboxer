@@ -10,6 +10,15 @@ priv fn valid_tx(frame: [u8]) -> bool {
         && frame[0] == 0 && frame[1] == 0
 }
 
+priv fn source_matches(packet: [u8], mac: u64) -> bool {
+    if mac == 0 { return true }
+    if packet.len < 14 { return false }
+    for i in 0..6 {
+        if packet[6+i] != ((mac >> (8*i)) & 255).to_u8() { return false }
+    }
+    true
+}
+
 priv fn local_reply(mut bus: Transport, mut meta: Metadata, packet: [u8]) -> bool needs { GuestMemory, MetaRuntime } {
     let rx = bus.rings[0]
     if !rx.ready { return true }
@@ -40,7 +49,10 @@ priv fn net_pump(mut bus: Transport, mut meta: Metadata, transmit: bool) -> bool
             let n = transfer(queue, id, mut buf, 0)
             if !valid_tx(buf[0..n]) { return false }
             let packet = buf[NET_HEADER..n]
-            if meta.enabled && for_metadata(packet) {
+            // Also cover local MMDS traffic, which never reaches TAP ingress.
+            if !source_matches(packet, meta.mac) {
+                // Consume and drop. A bad packet must not stall the queue.
+            } else if meta.enabled && for_metadata(packet) {
                 if !local_reply(mut bus, mut meta, packet) { return false }
             } else if DeviceIo.tap_write(packet) < 0 { return false }
         } else {

@@ -2,6 +2,7 @@
 // pure Blood tests too. Fail CI on layout drift, including snapshot sizes.
 #define _GNU_SOURCE
 #include <linux/kvm.h>
+#include <asm/unistd.h>
 #include <sys/signalfd.h>
 #include <signal.h>
 #include <poll.h>
@@ -98,6 +99,102 @@ int main(void) {
         sizeof(struct sockaddr_un) == 110 && sizeof(struct kvm_irqfd) == 32 &&
         sizeof(struct kvm_ioeventfd) == 64 && offsetof(struct kvm_ioeventfd, flags) == 24,
         "Linux device layout changed");
+    VALUE(SYS_READ, __NR_read);
+    VALUE(SYS_WRITE, __NR_write);
+    VALUE(SYS_CLOSE, __NR_close);
+    VALUE(SYS_FSTAT, __NR_fstat);
+    VALUE(SYS_POLL, __NR_poll);
+    VALUE(SYS_LSEEK, __NR_lseek);
+    VALUE(SYS_MMAP, __NR_mmap);
+    VALUE(SYS_MPROTECT, __NR_mprotect);
+    VALUE(SYS_MUNMAP, __NR_munmap);
+    VALUE(SYS_BRK, __NR_brk);
+    VALUE(SYS_RT_SIGACTION, __NR_rt_sigaction);
+    VALUE(SYS_RT_SIGPROCMASK, __NR_rt_sigprocmask);
+    VALUE(SYS_RT_SIGRETURN, __NR_rt_sigreturn);
+    VALUE(SYS_IOCTL, __NR_ioctl);
+    VALUE(SYS_PREAD64, __NR_pread64);
+    VALUE(SYS_PWRITE64, __NR_pwrite64);
+    VALUE(SYS_READV, __NR_readv);
+    VALUE(SYS_WRITEV, __NR_writev);
+    VALUE(SYS_ACCESS, __NR_access);
+    VALUE(SYS_SCHED_YIELD, __NR_sched_yield);
+    VALUE(SYS_MREMAP, __NR_mremap);
+    VALUE(SYS_MINCORE, __NR_mincore);
+    VALUE(SYS_MADVISE, __NR_madvise);
+    VALUE(SYS_NANOSLEEP, __NR_nanosleep);
+    VALUE(SYS_GETPID, __NR_getpid);
+    VALUE(SYS_SOCKET, __NR_socket);
+    VALUE(SYS_CONNECT, __NR_connect);
+    VALUE(SYS_SENDTO, __NR_sendto);
+    VALUE(SYS_RECVFROM, __NR_recvfrom);
+    VALUE(SYS_BIND, __NR_bind);
+    VALUE(SYS_LISTEN, __NR_listen);
+    VALUE(SYS_GETSOCKNAME, __NR_getsockname);
+    VALUE(SYS_SOCKETPAIR, __NR_socketpair);
+    VALUE(SYS_GETSOCKOPT, __NR_getsockopt);
+    VALUE(SYS_CLONE, __NR_clone);
+    VALUE(SYS_EXECVE, __NR_execve);
+    VALUE(SYS_EXIT, __NR_exit);
+    VALUE(SYS_WAIT4, __NR_wait4);
+    VALUE(SYS_KILL, __NR_kill);
+    VALUE(SYS_FCNTL, __NR_fcntl);
+    VALUE(SYS_FLOCK, __NR_flock);
+    VALUE(SYS_FSYNC, __NR_fsync);
+    VALUE(SYS_FDATASYNC, __NR_fdatasync);
+    VALUE(SYS_FTRUNCATE, __NR_ftruncate);
+    VALUE(SYS_UNLINK, __NR_unlink);
+    VALUE(SYS_READLINK, __NR_readlink);
+    VALUE(SYS_UMASK, __NR_umask);
+    VALUE(SYS_GETTIMEOFDAY, __NR_gettimeofday);
+    VALUE(SYS_GETUID, __NR_getuid);
+    VALUE(SYS_GETGID, __NR_getgid);
+    VALUE(SYS_GETEUID, __NR_geteuid);
+    VALUE(SYS_GETEGID, __NR_getegid);
+    VALUE(SYS_GETPPID, __NR_getppid);
+    VALUE(SYS_RT_SIGTIMEDWAIT, __NR_rt_sigtimedwait);
+    VALUE(SYS_SIGALTSTACK, __NR_sigaltstack);
+    VALUE(SYS_PRCTL, __NR_prctl);
+    VALUE(SYS_ARCH_PRCTL, __NR_arch_prctl);
+    VALUE(SYS_GETTID, __NR_gettid);
+    VALUE(SYS_FSETXATTR, __NR_fsetxattr);
+    VALUE(SYS_FGETXATTR, __NR_fgetxattr);
+    VALUE(SYS_FUTEX, __NR_futex);
+    VALUE(SYS_SCHED_GETAFFINITY, __NR_sched_getaffinity);
+    VALUE(SYS_SET_TID_ADDRESS, __NR_set_tid_address);
+    VALUE(SYS_RESTART_SYSCALL, __NR_restart_syscall);
+    VALUE(SYS_CLOCK_GETTIME, __NR_clock_gettime);
+    VALUE(SYS_CLOCK_NANOSLEEP, __NR_clock_nanosleep);
+    VALUE(SYS_EXIT_GROUP, __NR_exit_group);
+    VALUE(SYS_TGKILL, __NR_tgkill);
+    VALUE(SYS_OPENAT, __NR_openat);
+    VALUE(SYS_MKDIRAT, __NR_mkdirat);
+    VALUE(SYS_NEWFSTATAT, __NR_newfstatat);
+    VALUE(SYS_LINKAT, __NR_linkat);
+    VALUE(SYS_PSELECT6, __NR_pselect6);
+    VALUE(SYS_PPOLL, __NR_ppoll);
+    VALUE(SYS_SET_ROBUST_LIST, __NR_set_robust_list);
+    VALUE(SYS_SIGNALFD, __NR_signalfd);
+    VALUE(SYS_ACCEPT4, __NR_accept4);
+    VALUE(SYS_SIGNALFD4, __NR_signalfd4);
+    VALUE(SYS_EVENTFD2, __NR_eventfd2);
+    VALUE(SYS_PIPE2, __NR_pipe2);
+    VALUE(SYS_PRLIMIT64, __NR_prlimit64);
+    VALUE(SYS_PROCESS_VM_READV, __NR_process_vm_readv);
+    VALUE(SYS_PROCESS_VM_WRITEV, __NR_process_vm_writev);
+    VALUE(SYS_RENAMEAT2, __NR_renameat2);
+    VALUE(SYS_SECCOMP, __NR_seccomp);
+    VALUE(SYS_GETRANDOM, __NR_getrandom);
+    VALUE(SYS_MEMFD_CREATE, __NR_memfd_create);
+    VALUE(SYS_STATX, __NR_statx);
+    VALUE(SYS_RSEQ, __NR_rseq);
+    VALUE(SYS_CLONE3, __NR_clone3);
+    VALUE(SYS_FUTEX_WAITV, __NR_futex_waitv);
+    VALUE(SYS_CLOSE_RANGE, __NR_close_range);
+    VALUE(SYS_UNLINKAT, __NR_unlinkat);
+    K(SET_SIGNAL_MASK); K(GET_DEVICE_ATTR); K(SET_DEVICE_ATTR);
+    _Static_assert(SO_PEERCRED == 17 && sizeof(struct ucred) == 12 && offsetof(struct ucred, uid) == 4,
+                   "peer credentials");
     K(RUN); K(EXIT_INTR); K(EXIT_IO_IN); K(EXIT_IO_OUT);
     FIELD(RUN_REASON, run, exit_reason);
     FIELD(RUN_IO, run, io.direction);

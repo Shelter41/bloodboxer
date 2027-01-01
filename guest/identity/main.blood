@@ -1,0 +1,55 @@
+namespace identity
+
+// A Linux guest init passes the authenticated, one-use MMDS body via a
+// private pipe. Never put the seed on the command line or in the environment.
+extern service Guest {
+    fn read(fd: i32, mut data: [u8]) -> i64 = "read"
+    fn write(fd: i32, data: [u8]) -> i64 = "write"
+    fn open(path: std.ffi.CStr, flags: i32, ...mode: u32) -> i32 = "open"
+    fn close(fd: i32) -> i32 = "close"
+    fn add(fd: i32, op: u64, ...@ptr data: [u8]) -> i32 = "ioctl"
+    fn reseed(fd: i32, op: u64, ...arg: u64) -> i32 = "ioctl"
+    fn hostname(name: [u8]) -> i32 = "sethostname"
+    fn replace(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "rename"
+}
+
+priv fn refresh() -> u8 needs { Guest } {
+    let raw: [u8; 97] = [0; 97]
+    let used = 0u64
+    while used < raw.len {
+        let n = Guest.read(0, mut raw[used..raw.len])
+        if n < 0 { return 1 }
+        if n == 0 { break }
+        used += n.to_u64()
+    }
+    if used != 96 { return 1 }
+    // struct rand_pool_info: 256 entropy bits from host getrandom, 32 bytes.
+    let pool: [u8; 40] = [0; 40]
+    pool[1] = 1
+    pool[4] = 32
+    for i in 0..96 {
+        let c = raw[i]
+        let digit = if c >= '0' && c <= '9' { c - '0' }
+            else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else { return 1 }
+        if i >= 32 {
+            let at = 8 + (i - 32) / 2
+            pool[at] = pool[at] * 16 + digit
+            raw[i] = 0
+        }
+    }
+    let rng = Guest.open(c"/dev/urandom", 0x80002, 0)
+    if rng < 0 { return 1 }
+    defer { Guest.close(rng) }
+    if Guest.add(rng, 0x40085203, pool) != 0 || Guest.reseed(rng, 0x5207, 0) != 0 { return 1 }
+    raw[32] = 10
+    let fd = Guest.open(c"/etc/.bloodboxer-id", 0x800c1, 0x124)
+    if fd < 0 { return 1 }
+    let n = Guest.write(fd, raw[0..33])
+    if Guest.close(fd) != 0 || n != 33 || Guest.replace(c"/etc/.bloodboxer-id", c"/etc/machine-id") != 0
+        || Guest.hostname(raw[0..32]) != 0 { return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { Guest } { refresh() }
+}

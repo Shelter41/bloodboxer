@@ -7,9 +7,10 @@ should run independently against the same test fixtures.
 
 ## Product priorities after the Linux rewrite
 
-1. **Harden isolation and cloning.** Verify process limits, network and
-   identity separation, clone cleanup, and upgrades and rollback with
-   existing snapshots before expanding the supported host matrix.
+1. **Validate isolation and cloning.** [Seccomp and the optional jail](SECURITY.md)
+   have [Intel KVM coverage](benchmarks/intel-security/README.md). Complete
+   the [independent review](docs/security-review.md), repeat on AMD, and
+   extend upgrade, rollback and power-loss tests before production use.
 2. **Improve CPU scheduling and persistent commands.** Track tail latency
    under contention and across pauses. Extend cross-host migration,
    storage, networking and [Firecracker API compatibility](docs/api-compatibility.md)

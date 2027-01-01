@@ -1,0 +1,8 @@
+Package {
+    name: "identity"
+    entry: "identity.main"
+    toolchain: "0.0.25"
+    ffi: Ffi {
+        symbols: ["read", "write", "open", "close", "ioctl", "sethostname", "rename"]
+    }
+}

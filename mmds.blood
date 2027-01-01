@@ -4,6 +4,8 @@ namespace bloodboxer
 // document, token, connection or host file descriptor enters the NIC record.
 priv struct Metadata {
     enabled: bool = false,
+    identity_pending: bool = false,
+    mac: u64 = 0,
     data: str = "{}",
     token: str = "",
     expires: u64 = 0,
@@ -76,6 +78,22 @@ priv fn meta_request(mut m: Metadata, raw: str) -> Option<str> needs { MetaRunti
     if head.method != "GET" || !std.text.starts_with(head.route, "/") { return .None }
     if token == "" || token != m.token || now >= m.expires {
         return .Some(meta_response("401 Unauthorized", "text/plain", ""))
+    }
+    // The guest init consumes this after restore, before starting users.
+    // The first 16 bytes are public identity, the remaining 32 are seed
+    // material. Neither is stored in the user's document or the NIC record.
+    if head.route == "/latest/bloodboxer/identity" {
+        if !m.identity_pending { return .Some(meta_response("404 Not Found", "text/plain", "")) }
+        let seed: [u8; 48] = [0; 48]
+        if !MetaRuntime.entropy(mut seed) { return .None }
+        let hex: [u8; 96] = [0; 96]
+        let digits = "0123456789abcdef"
+        for i in 0..48 {
+            hex[2*i] = digits.byte((seed[i] >> 4).to_u64())
+            hex[2*i+1] = digits.byte((seed[i] & 15).to_u64())
+        }
+        m.identity_pending = false
+        return .Some(meta_response("200 OK", "text/plain", std.bytes.to_str(hex) ?? return .None))
     }
     let value = std.json.decode_value_bytes(m.data, 32) ?? return .None
     for part in std.text.split(head.route, "/") {

@@ -284,6 +284,7 @@ def main():
     parser.add_argument("--disk", choices=["reflink", "copy"], help="include Ubuntu disk provisioning and a synced guest write")
     parser.add_argument("--elastic", action="store_true", help="checkpoint a 416 MiB live working set and Ubuntu disk")
     parser.add_argument("--baseline", type=Path, help="previous Bloodboxer with separate disk and RAM capture")
+    parser.add_argument("--baseline-paired", action="store_true", help="use paired checkpoints on both Bloodboxer builds")
     parser.add_argument("--check-config", action="store_true", help="also check a Bloodboxer template with a memory pool")
     parser.add_argument("--counts", nargs="+", type=int, default=[1, 10, 25])
     parser.add_argument("--rounds", type=int, default=5)
@@ -291,6 +292,8 @@ def main():
     args = parser.parse_args()
     if args.elastic and (args.disk != "reflink" or max(args.counts) > 50):
         parser.error("--elastic requires --disk reflink and at most 50 guests")
+    if args.baseline_paired and not args.baseline:
+        parser.error("--baseline-paired requires --baseline")
     if args.baseline and not args.elastic:
         parser.error("--baseline requires --elastic")
     if args.disk and args.check_config:
@@ -313,6 +316,12 @@ def main():
         result["disk_mode"] = args.disk
         result["disk_mib"] = 256
         result["before_boot"] = {}
+    if args.baseline_paired:
+        result["baseline_paired"] = True
+
+    def uses_pair(name):
+        return args.elastic and (name == "bloodboxer" or (name == "previous" and args.baseline_paired))
+
     templates = {}
     with tempfile.TemporaryDirectory() as tmp:
         if args.elastic:
@@ -331,7 +340,7 @@ def main():
             dest = Path(tmp) / name
             dest.mkdir()
             fc = name == "firecracker"
-            paired = args.elastic and name == "bloodboxer"
+            paired = uses_pair(name)
             print("Preparing", name, file=sys.stderr)
             with ProcessPoolExecutor(1, mp_context=mp.get_context("fork")) as pool:
                 result["save_ms"][name] = pool.submit(seed, dest, binary, fc, args.vcpus, False, args.disk, args.elastic, paired).result()
@@ -348,7 +357,7 @@ def main():
             for i in range(args.rounds):
                 for name in list(binaries)[::1 if i % 2 == 0 else -1]:
                     rows = cohort(Path(tmp) / name, binaries[name], name == "firecracker", count, disk_mode=args.disk,
-                                  elastic=args.elastic, paired=args.elastic and name == "bloodboxer")
+                                  elastic=args.elastic, paired=uses_pair(name))
                     if args.elastic and name != "firecracker":
                         stats = json.loads(subprocess.check_output([binaries[name], "memory-pool", pool_path]))
                         check(stats["members"] == stats["charged_mib"] == 0, stats)

@@ -5,6 +5,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 | Experiment | Measurements |
 | --- | --- |
+| [Security and isolation](intel-security/README.md) | Cold launch under the same systemd policy, seccomp checks and first verified command at 1–50 concurrent restores |
 | [Paired elastic checkpoints](intel-checkpoint/README.md) | First network command, disk and RAM pairing, crash recovery and shared memory across 1–50 clones |
 | [Linux and KVM rewrite](intel-linux/README.md) | Nine stages, port reads, boot, commands, SMP pause and snapshot compatibility against the previous VMM and Firecracker |
 | [Copy-on-write Ubuntu disks](intel-cow/README.md) | Reflinks and regular copies, networked restore through a synced guest write, private file data at up to 50 clones |
@@ -113,8 +114,8 @@ The runner warms the file cache once per binary, rotates launch order and checks
 the memory map and reboot before accepting a sample. Add `--baseline` with a
 previous Bloodboxer executable to compare changes. Both VMMs use the same
 single-vCPU, 256 MiB, initramfs-only workload. Firecracker runs with its API off.
-This measures the minimal boot path only. Bloodboxer lacks most of Firecracker's
-devices and isolation controls.
+This historical comparison measures the minimal boot path only and
+predates the [security milestone](intel-security/README.md).
 
 ### First Intel measurements
 

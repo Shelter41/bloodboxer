@@ -23,6 +23,7 @@ static void interrupt_run(int sig) { (void)sig; }
 
 static void *run_thread(void *ptr) {
     struct bb_runner *r = ptr;
+    if (restrict_runner()) _exit(125);
     for (;;) {
         // The semaphore and eventfd outlive every thread. A broken
         // handoff cannot safely continue or leave the dispatcher asleep.
