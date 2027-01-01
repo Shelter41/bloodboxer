@@ -30,6 +30,7 @@ For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. [Copy-on-write disk clones](docs/guide.md#copy-on-write-disks) on reflink-capable filesystems. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
 | Networking | One [virtio-net interface](docs/guide.md#guest-networking) with a host TAP, optional fixed MAC and [V2 guest metadata](docs/guide.md#networked-clones). |
+| Prepared clones | [Claim a paused jail once](docs/guide.md#single-use-prepared-clones) with fresh V2 metadata, a private writable disk and disposable storage. Tested up to 100 simultaneous activations. |
 | Paired checkpoints | [Capture RAM and disk together](docs/guide.md#paired-disk-and-ram-checkpoints) and restore with a fresh writable disk. [50 networked elastic clones](benchmarks/intel-checkpoint/README.md) reached a verified reply in 141 ms median versus 166 ms on Firecracker. |
 | Snapshots | [Portable Intel ↔ AMD snapshots](docs/portable.md) (experimental), sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. [Resized VMs](benchmarks/intel-hotplug-snapshots/README.md) support synchronous saves. Networked guests support synchronous Full saves with a replacement TAP on restore. Vsock saves remain unsupported. |
 
@@ -89,11 +90,15 @@ builds, writable disks and networking.
 
 ## Benchmarks
 
-[Security benchmarks](benchmarks/intel-security/README.md) compare the
-current filters with the previous build and Firecracker v1.19.0. Under
-the same systemd launcher the median time to the first guest network
-marker was 352 ms versus 330 ms for Firecracker. The older results below
-predate the built-in seccomp filters.
+[Isolated cloning benchmarks](benchmarks/intel-isolated/README.md) measured
+**109 ms** median from activation to a verified command with 50 prepared
+guests, versus 141 ms on Firecracker v1.19.0. Preparing those jails
+took 1.26 seconds per guest at the median when started together. A fresh
+jailed boot to the guest network marker took about 285 ms on both VMMs.
+These tests used an Intel i7-7700 and RAM-backed storage.
+
+See the [initial seccomp comparison](benchmarks/intel-security/README.md)
+for the previous launcher. The older results below predate built-in filters.
 
 The [Linux rewrite](benchmarks/intel-linux/README.md) kept the median
 warm `/bin/true` round trip at **445 µs** on one vCPU with vsock and an

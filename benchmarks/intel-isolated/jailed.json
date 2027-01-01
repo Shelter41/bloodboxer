@@ -1,0 +1,421 @@
+{
+  "host_kernel": "7.1.6",
+  "systemd": "257",
+  "vcpus": 2,
+  "memory_mib": 256,
+  "rounds": 11,
+  "sha256": {
+    "baseline": "1092dffb4019ca31bda00925eb725d1f6af2642f2d753c5c7a4025f2d90b8456",
+    "bloodboxer": "37e03ef84318dfba3ddbfea30a524f47533ff74bd45a8fed8ec4dc3bdd81fa6e",
+    "firecracker": "2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a",
+    "vmlinux": "e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+    "clone.cpio": "abefa74e9d369cf1eedbe338efc175c59973eb3984cc00a846c92438fec8a26a",
+    "command-cmdline": "bc232df0b3fffed4f295192a016cf737162f9897ae918bade92cf6e2b6b458f4",
+    "run-jailed.sh": "8110c4bf85640058babddc0519a887024b580d9339ddcb55cc0deb0cb20b2a7d",
+    "old.sh": "80c98b64e8ec2e4efdee3b4f92e44a47f8ffee3b666533917e8c2ca6d59cd456"
+  },
+  "samples": {
+    "previous": [
+      {
+        "launcher_ms": 225.191,
+        "boot_ms": 129.799,
+        "total_ms": 366.719,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 170.884,
+        "boot_ms": 150.085,
+        "total_ms": 334.359,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 224.952,
+        "boot_ms": 129.423,
+        "total_ms": 366.911,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 195.608,
+        "boot_ms": 134.503,
+        "total_ms": 341.846,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 121.359,
+        "boot_ms": 136.726,
+        "total_ms": 270.851,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 151.915,
+        "boot_ms": 123.684,
+        "total_ms": 287.061,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 195.398,
+        "boot_ms": 142.932,
+        "total_ms": 349.393,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 223.667,
+        "boot_ms": 123.587,
+        "total_ms": 357.372,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 162.923,
+        "boot_ms": 144.874,
+        "total_ms": 324.015,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 199.601,
+        "boot_ms": 133.92,
+        "total_ms": 346.665,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 217.956,
+        "boot_ms": 128.031,
+        "total_ms": 355.602,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      }
+    ],
+    "bloodboxer": [
+      {
+        "launcher_ms": 105.633,
+        "boot_ms": 142.313,
+        "total_ms": 261.365,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 152.069,
+        "boot_ms": 135.469,
+        "total_ms": 302.682,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 157.947,
+        "boot_ms": 146.252,
+        "total_ms": 316.941,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 133.046,
+        "boot_ms": 123.914,
+        "total_ms": 266.69,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 152.111,
+        "boot_ms": 123.188,
+        "total_ms": 284.56,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 150.735,
+        "boot_ms": 140.126,
+        "total_ms": 302.938,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 73.66,
+        "boot_ms": 123.697,
+        "total_ms": 208.469,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 150.257,
+        "boot_ms": 142.743,
+        "total_ms": 304.078,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 156.169,
+        "boot_ms": 124.987,
+        "total_ms": 290.905,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 94.762,
+        "boot_ms": 152.628,
+        "total_ms": 259.168,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      },
+      {
+        "launcher_ms": 121.26,
+        "boot_ms": 142.759,
+        "total_ms": 276.807,
+        "seccomp_layers": [
+          32,
+          33,
+          34,
+          34,
+          34
+        ]
+      }
+    ],
+    "firecracker": [
+      {
+        "launcher_ms": 154.227,
+        "boot_ms": 120.375,
+        "total_ms": 285.369,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 152.21,
+        "boot_ms": 131.858,
+        "total_ms": 300.753,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 148.669,
+        "boot_ms": 121.403,
+        "total_ms": 283.347,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 152.913,
+        "boot_ms": 113.474,
+        "total_ms": 276.986,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 148.041,
+        "boot_ms": 127.907,
+        "total_ms": 289.215,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 150.634,
+        "boot_ms": 124.2,
+        "total_ms": 287.705,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 157.99,
+        "boot_ms": 118.651,
+        "total_ms": 287.263,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 160.038,
+        "boot_ms": 113.773,
+        "total_ms": 286.151,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 151.638,
+        "boot_ms": 115.447,
+        "total_ms": 279.803,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 154.219,
+        "boot_ms": 117.811,
+        "total_ms": 282.773,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      },
+      {
+        "launcher_ms": 153.136,
+        "boot_ms": 116.0,
+        "total_ms": 280.32,
+        "seccomp_layers": [
+          32,
+          32,
+          32,
+          32,
+          32
+        ]
+      }
+    ]
+  }
+}

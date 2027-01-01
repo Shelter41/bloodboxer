@@ -5,7 +5,9 @@ It cannot yet replace Firecracker for arbitrary clients. Check the operations
 and limits below before pointing a client at the [control socket](guide.md#snapshots-and-the-control-api).
 Snapshot files are specific to each VMM. This table describes direct API
 use. The [optional jail](../SECURITY.md) further restricts peer credentials,
-host paths, TAP configuration and restore ordering.
+host paths, TAP configuration and restore ordering. The jailed
+[prepare and activate endpoints](guide.md#single-use-prepared-clones)
+are Bloodboxer extensions outside the 45-operation compatibility count.
 
 **Supported** means the operation works for Bloodboxer instances.
 **Partial** means a real operation works with the restrictions listed.

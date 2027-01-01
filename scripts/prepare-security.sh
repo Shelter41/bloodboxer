@@ -23,3 +23,10 @@ cp build/refresh-identity "$tmp/"
 (cd "$tmp" && printf 'init\nrefresh-identity\n' | cpio -o -H newc) > "$dest/jailed.cpio"
 cp scripts/run-jailed.sh scripts/test-jail-io.sh scripts/test-snapshot.py scripts/test-security.py scripts/benchmark-security.py "$dest/scripts/"
 cp tests/command-cmdline "$dest/tests/"
+mkdir -p "$tmp/dev" "$tmp/etc" "$tmp/sbin"
+clang -static -Wall -Wextra -Werror -Os -DJAILED_CLONE -DDISK_CLONE tests/clone-init.c -o "$tmp/init"
+# The repeated command execs /init probe on the mounted writable disk.
+rm -f "$dest/jailed.ext4"
+mkfs.ext4 -q -F -d "$tmp" "$dest/jailed.ext4" 64M
+cp scripts/seal-checkpoint.sh scripts/run-prepared.sh scripts/benchmark-isolated.py scripts/clone_disk.py "$dest/scripts/"
+cp tests/disk-cmdline "$dest/tests/"

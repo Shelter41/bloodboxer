@@ -302,7 +302,12 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
     loop {
         let n = control_receive(cpus.control, mut msg, false)
         if n < 0 { return n }
-        if n == 1 && msg[0] == 'R' {
+        // One control packet commits the document before unfreezing time.
+        // J is valid only at the initial barrier of a restored MMDS guest.
+        let activate = n > 1 && msg[0] == 'J'
+        if activate && (!initial || !meta.identity_pending || meta.data != "{}"
+            || metadata_control(mut meta, msg[0..n.to_u64()]) != 0) { return -22 }
+        if activate || (n == 1 && msg[0] == 'R') {
             if cpus.freeze {
                 let rc = resume_time(vm, cpus, stamp)
                 if rc < 0 { return rc }

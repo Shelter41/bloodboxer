@@ -74,6 +74,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--user', required=True, help='dedicated disposable service account')
     parser.add_argument('--rounds', type=int, default=7)
+    parser.add_argument('--previous-launcher', type=Path, help='use the historical launcher for the previous binary')
     args = parser.parse_args()
     check(args.rounds > 0, 'invalid rounds')
     account = pwd.getpwnam(args.user)
@@ -81,6 +82,8 @@ def main():
     names = ['previous', 'bloodboxer', 'firecracker']
     binaries = {name: ROOT / ('baseline' if name == 'previous' else name) for name in names}
     files = [*binaries.values(), ROOT / 'vmlinux', ROOT / 'clone.cpio', ROOT / 'tests/command-cmdline', launch]
+    if args.previous_launcher:
+        files.append(args.previous_launcher)
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     rows = {name: [] for name in names}
     with tempfile.TemporaryDirectory() as tmp:
@@ -91,11 +94,15 @@ def main():
             (root / image).chmod(0o444)
         for i in range(args.rounds + 1):
             for name in names:
-                row = sample(binaries[name], root, account, launch, name)
+                launcher = args.previous_launcher.resolve() if args.previous_launcher and name == 'previous' else launch
+                row = sample(binaries[name], root, account, launcher, name)
                 if i:
                     rows[name].append(row)
             names.append(names.pop(0))
-    floor = max(max(row['seccomp_layers']) for row in rows['previous'])
+    # Legacy data predates Bloodboxer's filters. Hardened baselines use
+    # the same supervisor filter count as the candidate.
+    floor = min(min(row['seccomp_layers']) for row in rows['previous']) - 1 if args.previous_launcher else max(
+        max(row['seccomp_layers']) for row in rows['previous'])
     for name in ('bloodboxer', 'firecracker'):
         check(all(min(row['seccomp_layers']) > floor for row in rows[name]), 'missing VMM seccomp layer')
     print(json.dumps(dict(host_kernel=platform.release(), systemd=test['output']('systemd-run', '--version').split()[1],

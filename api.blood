@@ -3,6 +3,7 @@ namespace bloodboxer
 priv struct ApiState {
     jailed: bool = false,
     fresh_identity: bool = false,
+    prepared: bool = false,
     id: str = "anonymous-instance",
     drive_id: str = "rootfs",
     cache: str = "Unsafe",
@@ -354,6 +355,25 @@ priv fn job_status(path: str) -> Reply needs { Kvm } {
     ok("{\"state\":\"Complete\"}")
 }
 
+// The supervisor serializes requests. A prepared VM has no tenant data
+// and accepts exactly one claim. Never retry a lost child acknowledgement.
+priv fn activate_clone(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervisor } {
+    if !vm.jailed || !vm.prepared || !vm.fresh_identity || vm.phase != "Paused"
+        || !vm.mmds || vm.metadata != "" { return bad("No prepared clone") }
+    let .Object { keys, .. } = doc else { return bad(INVALID) }
+    if keys.len() == 0 { return bad(INVALID) }
+    let reply = write_metadata(mut vm, doc, false)
+    if reply.status != 204 { return reply }
+    vm.prepared = false
+    if control_request(mut vm, "J${vm.metadata}") != 0 {
+        vm.lost = true
+        return bad("Discard failed clone")
+    }
+    vm.fresh_identity = false
+    vm.phase = "Running"
+    done()
+}
+
 priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply needs { Supervisor, Kvm } {
     let pre = vm.phase == "Not started"
     if method == "GET" {
@@ -394,6 +414,8 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     if method != "PUT" && method != "PATCH" { return invalid_route(method, route) }
     if body.len == 0 { return bad("Empty $method request.") }
     let doc = std.json.decode_value_bytes(body, 32) ?? return bad("Invalid JSON body")
+    if method == "PUT" && route == "/snapshot/activate" { return activate_clone(mut vm, doc) }
+    if vm.prepared { return bad("Activate the prepared clone first") }
     if vm.jailed && route != "/mmds" && !jail_fields(doc) { return bad("Path outside VM directory or invalid TAP") }
     if method == "PUT" && route == "/memory-reservation" {
         if !pre { return bad(POSTBOOT) }
@@ -505,6 +527,12 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         return done()
     }
     if !pre { return bad(POSTBOOT) }
+    if route == "/snapshot/prepare" {
+        if !vm.jailed { return bad("Preparation requires a jail") }
+        let reply = load_vm(mut vm, doc)
+        vm.prepared = reply.status == 204
+        return reply
+    }
     if route == "/snapshot/load" { return load_vm(mut vm, doc) }
     if route == "/boot-source" {
         for key in ["kernel_image_path", "initrd_path"] {

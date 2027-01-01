@@ -58,6 +58,8 @@ def main():
                     check(server.poll() is None and time.monotonic() < deadline, "API failed to start")
                     time.sleep(0.005)
                 check(sock.stat().st_mode & 0o077 == 0, "socket permissions")
+                call("/snapshot/prepare", {}, 400)
+                call("/snapshot/activate", {"meta-data": "no jail"}, 400)
                 conflict = subprocess.run(argv, stderr=subprocess.PIPE, timeout=5)
                 check(conflict.returncode == 1, "replaced an existing listener")
                 # An abandoned request must not prevent a fresh connection.

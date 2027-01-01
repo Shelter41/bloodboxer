@@ -406,7 +406,7 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     let tap_owner = FileHandle { fd: net }
     defer close_handle(move tap_owner)
     if block {
-        let fd = if restore && args[2] == "" { checkpoint_disk(cpu, args[1], image[24..40], args[3]) }
+        let fd = if restore && args[2] == "" { restore_checkpoint(cpu, args[1], image[24..40], args[3], ram, devices) }
             else { kvm_disk_open(cpu, if restore { args[3] } else { args[2] }) }
         let disk_owner = own_file(fd) catch { e => return error("open root disk", e.rc) }
         defer close_handle(move disk_owner)

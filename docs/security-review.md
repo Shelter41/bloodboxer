@@ -23,6 +23,15 @@ tokens, seeds and memory dumps as confidential.
 | Clone bootstrap | [V2 metadata](../mmds.blood), [network state](../network_snapshot.blood), [guest helper](../guest/identity/main.blood) | Verify token renewal, one-time secret delivery, guest reseed, machine ID changes, credential lifecycle and the guest readiness barrier. Require application-specific key and PRNG handling. |
 | Operations | [Native tests](../scripts/test.sh), [isolation tests](../scripts/test-security.py), [I/O test](../scripts/test-jail-io.sh) | Repeat on each proposed kernel, toolchain, storage stack and CPU vendor. Check actual cgroup enforcement under pressure, independent network controls and cleanup of stale resources. |
 
+### Follow-up scope for single-use jails
+
+Review the [prepared clone lifecycle](guide.md#single-use-prepared-clones)
+and [hardware evidence](../benchmarks/intel-isolated/README.md) separately
+from the original isolation candidate. Check offline generation ownership,
+the read-only bind, path validation, activation races, failure between
+resume and acknowledgement, and cleanup when the controller itself dies.
+The original review archive predates these changes.
+
 ## Evidence and open risks
 
 - The automated suite includes a deterministic 2,048-case descriptor

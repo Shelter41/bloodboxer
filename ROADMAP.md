@@ -11,6 +11,9 @@ should run independently against the same test fixtures.
    have [Intel KVM coverage](benchmarks/intel-security/README.md). Complete
    the [independent review](docs/security-review.md), repeat on AMD, and
    extend upgrade, rollback and power-loss tests before production use.
+   [Single-use jailed clones](benchmarks/intel-isolated/README.md) now
+   cover up to 100 concurrent activations on Intel. Measure sustained
+   replacement demand, real NVMe and the cost of idle prepared guests.
 2. **Improve CPU scheduling and persistent commands.** Track tail latency
    under contention and across pauses. Extend cross-host migration,
    storage, networking and [Firecracker API compatibility](docs/api-compatibility.md)

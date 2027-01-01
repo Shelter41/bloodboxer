@@ -840,6 +840,7 @@ ends the instance because the supervisor cannot establish its state.
 | Disk | PUT /drives/{drive_id} before boot. PATCH the same ID and path to [refresh capacity](#boot-a-writable-root-disk). |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
+| Single-use clones | [PUT /snapshot/prepare and PUT /snapshot/activate](#single-use-prepared-clones) restore a jailed VM ahead of time and claim it once. |
 | Checkpoint | [PUT /snapshot/checkpoint](#paired-disk-and-ram-checkpoints) saves a paused VM with its disk. PUT /snapshot/load with checkpoint_path creates a private disk. |
 | Save | Pause, then PUT /snapshot/create with Full or [Diff](#incremental-snapshots), snapshot_path and mem_file_path. Choose two unused paths. |
 | Load | On a fresh instance, PUT /snapshot/load with snapshot_path, a File mem_backend and optional resume_vm. Pass a [private rootfs](#copy-on-write-disks) in drive_overrides for disk guests. |
@@ -924,6 +925,69 @@ pipe. For the end-to-end tests, prepare the command and disk fixtures,
 then run `./scripts/test-snapshot.py` and `./scripts/test-snapshot.py --disk`
 from the fixture directory on Linux KVM. Add `--measure-api` to include fresh
 supervisor processes.
+
+### Single-use prepared clones
+
+Use a prepared VM when a controller can keep capacity ready ahead of a
+burst. Each slot is a complete paused VM with a private identity boundary,
+disk, namespace and resource limits. It already holds KVM descriptors,
+memory mappings and a dedicated UID. Count those resources against the
+host budget even if the slot never receives a request.
+
+Use the [jailer prerequisites](../SECURITY.md#run-a-jailed-api) and an
+offline, trusted [paired checkpoint](#paired-disk-and-ram-checkpoints).
+The guest must have a fixed MAC, V2 MMDS, `eth0`, a root disk and a
+[guest initialization barrier](../SECURITY.md#restore-a-clone). This
+launcher does not supply a shared memory pool. Use a checkpoint without
+a pool requirement. Use a protected, root-owned 0700 parent on the same
+reflink filesystem for the checkpoint and disposable directories. Exclude
+other writers, open writable descriptors and nested mounts.
+
+Run the following on an isolated test host as root. The first script
+takes ownership of the offline checkpoint **in place**. It preserves the
+inodes and makes the two directories 0555 and their three files 0444.
+Keep the parent private. Permissions cannot authenticate a checkpoint.
+The second script needs curl and prints a unique socket path after the
+paused restore succeeds. It stays in the foreground.
+
+```sh
+./scripts/seal-checkpoint.sh /srv/private/generation
+./scripts/run-prepared.sh /opt/bloodboxer/bloodboxer box01 /srv/private \
+    768 150 64 100 02:00:00:11:22:44 169.254.169.2 169.254.169.1 /srv/private/generation
+```
+
+The root controller uses the printed path for one assignment. Here `SOCKET`
+holds the path and `METADATA` names a file with a fresh JSON document.
+
+```sh
+curl -q -fsS --noproxy '*' --unix-socket "$SOCKET" -X PUT \
+    -H 'Content-Type: application/json' --data-binary "@$METADATA" \
+    http://localhost/snapshot/activate
+```
+
+A 204 acknowledges resume. Wait for the cooperating guest to refresh its
+identity and signal readiness before giving it tenant work. On any
+ambiguous response discard the slot. Never reassign it or reuse the path.
+Stop the service with `systemctl stop "bloodboxer-$(id -u box01)"`.
+**The wrapper deletes all writes**, including the clone disk, once systemd
+has collected the unit and its cgroup. Killing the wrapper with SIGKILL or
+losing the host can leave resources behind. Reconcile unit state and
+private storage before reusing the account.
+
+For custom controllers, [run-jailed.sh](../scripts/run-jailed.sh) accepts
+`--template DIR` before the binary. It binds one generation read-only
+at `/vm/template` and leaves writable storage management to the caller.
+The following routes are Bloodboxer extensions.
+
+| Request | Contract |
+| --- | --- |
+| `PUT /snapshot/prepare` | Same body as a paused jailed load. The wrapper sets `checkpoint_path` to `/vm/template`, TAP override to `tap0` and disk destination to `/vm/clone`. No preloaded document or automatic resume. |
+| `PUT /snapshot/activate` | One nonempty MMDS object, up to 51,200 encoded bytes. The supervisor serializes claims. One child control message installs the document and resumes. A second claim fails even after another pause. |
+
+Until activation, read-only queries remain available. Direct metadata
+updates, ordinary resume and all other mutations are rejected. The
+existing `/snapshot/load` path keeps its original behavior. See the
+[measured preparation and activation costs](../benchmarks/intel-isolated/README.md).
 
 ### Guest time while paused
 

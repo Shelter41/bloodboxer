@@ -121,3 +121,40 @@ test "checkpoint label binds generation, inode, capacity and modification time" 
     assert std.bytes.load_u64_le(tag, 16) == 123 && std.bytes.load_u64_le(tag, 24) == 512
     assert std.bytes.load_u64_le(tag, 32) == 456 && std.bytes.load_u64_le(tag, 40) == 789
 }
+
+// Let Linux overlap read-ahead of queue pages with disk cloning. Starting
+// a Blood worker for each VM increased latency at 50 and 100 clones.
+// Hints skip the MMIO gap and hotplug area. RAM stays lazily mapped.
+priv fn queue_page(bytes: u64, addr: u64) -> Option<u64> {
+    let offset = ram_offset(bytes, addr, 1) ?? return .None
+    .Some(offset - offset % SNAP_PAGE)
+}
+
+priv fn warm_queues(ram: Ram, rings: [Ring; 3]) needs { HostIo } {
+    for ring in rings {
+        if !ring.ready { continue }
+        for addr in [ring.desc, ring.avail, ring.used] {
+            if queue_page(ram.bytes, addr) is .Some(offset) {
+                host_will_need(ram.base, ram.bytes, offset, SNAP_PAGE)
+            }
+        }
+    }
+}
+
+priv fn restore_checkpoint(cpu: i32, path: str, id: [u8], dest: str, ram: Ram, devices: DevicesV1)
+    -> i32 needs { Kvm, HostIo } {
+    if devices.nic is .Some(net) && devices.block is .Some(disk) {
+        let rings = [net.bus.rings[0], net.bus.rings[1], disk.ring]
+        warm_queues(ram, rings)
+    }
+    checkpoint_disk(cpu, path, id, dest)
+}
+
+test "queue hints use packed offsets and skip non-base memory" {
+    let size = LOW_LIMIT + SNAP_PAGE
+    assert queue_page(size, 4095) is .Some(0)
+    assert queue_page(size, LOW_LIMIT) is .None
+    assert queue_page(size, HIGH_BASE + 8) is .Some(value) && value == LOW_LIMIT
+    assert queue_page(size, HIGH_BASE + SNAP_PAGE) is .None
+    assert queue_page(size, std.u64.MAX) is .None
+}

@@ -100,13 +100,27 @@ int main(int argc, char **argv) {
     CHECK(read(tty, &action, 1) == 1);
 #endif
     if (action == 'Q') return reboot(RB_AUTOBOOT);
+#if defined(DISK_CLONE) && defined(JAILED_CLONE)
+    // The isolated Firecracker comparison supplies the same 48 random
+    // bytes in its regular V2 document. It has no one-shot endpoint.
+    int reference = action == 'F';
+    CHECK(reference || action == 'G');
+#else
     CHECK(action == 'G');
+#endif
     CHECK(!request(old, 401, &body));
     CHECK(!request(NULL, 200, &body) && strlen(body) < sizeof token && strcmp(old, body));
     strcpy(token, body);
 #ifdef JAILED_CLONE
     identity = 1;
-    CHECK(!request(token, 200, &body) && strlen(body) == 96);
+    CHECK(!request(token, 200, &body));
+#ifdef DISK_CLONE
+    if (reference && body[0] == '"' && strlen(body) == 98 && body[97] == '"') {
+        body[97] = 0;
+        body++;
+    }
+#endif
+    CHECK(strlen(body) == 96);
     mkdir("/etc", 0755);
     mknod("/dev/urandom", S_IFCHR | 0600, makedev(1, 9));
     int channel[2];
@@ -126,40 +140,51 @@ int main(int argc, char **argv) {
     CHECK(machine >= 0 && read(machine, buf, 33) == 33 && !close(machine));
     CHECK(!gethostname(name, sizeof name) && strlen(name) == 32);
     CHECK(!memcmp(buf, name, 32) && !memcmp(buf, body, 32));
+#ifdef DISK_CLONE
+    if (!reference) { CHECK(!request(token, 404, &body)); }
+#else
     CHECK(!request(token, 404, &body));
+#endif
     identity = 0;
     CHECK(write(fd, name, 32) == 32);
 #endif
     CHECK(!request(token, 200, &body));
     CHECK(strlen(body) < sizeof buf && write(fd, body, strlen(body)) == (ssize_t)strlen(body));
-    CHECK(read(fd, buf, sizeof buf) == 4 && !memcmp(buf, "exec", 4));
-    pid_t pid = fork();
-    CHECK(pid >= 0);
-    if (!pid) {
-#ifdef DISK_CLONE
-        execl("/bin/true", "true", NULL);
+    int first = 1, status;
+    pid_t pid;
+    for (;;) {
+        ssize_t len = read(fd, buf, sizeof buf);
+        if (!first && len == 1 && buf[0] == 'Q') { action = 'Q'; break; }
+        CHECK(len == 4 && !memcmp(buf, "exec", 4));
+        pid = fork();
+        CHECK(pid >= 0);
+        if (!pid) {
+#if defined(DISK_CLONE) && !defined(JAILED_CLONE)
+            execl("/bin/true", "true", NULL);
 #else
-        execl("/init", "init", "probe", NULL);
+            execl("/init", "init", "probe", NULL);
 #endif
-        _exit(127);
+            _exit(127);
+        }
+        CHECK(waitpid(pid, &status, 0) == pid && status == 0);
+#ifdef DISK_CLONE
+        // Persist the clone-specific identity before acknowledging the command.
+        // The host reads it back independently after the VMM exits.
+        if (first) {
+            int id = open("/clone-id", O_WRONLY | O_CREAT | O_EXCL, 0600);
+            CHECK(id >= 0 && write(id, body, strlen(body)) == (ssize_t)strlen(body));
+            CHECK(!fsync(id) && !close(id));
+            int root = open("/", O_DIRECTORY | O_RDONLY);
+            CHECK(root >= 0 && !fsync(root) && !close(root));
+        }
+#endif
+        CHECK(write(fd, body, strlen(body)) == (ssize_t)strlen(body));
+        first = 0;
+#ifndef JAILED_CLONE
+        CHECK(read(tty, &action, 1) == 1);
+        break;
+#endif
     }
-    int status;
-    CHECK(waitpid(pid, &status, 0) == pid && status == 0);
-#ifdef DISK_CLONE
-    // Persist the clone-specific identity before acknowledging the command.
-    // The host reads it back independently after the VMM exits.
-    int id = open("/clone-id", O_WRONLY | O_CREAT | O_EXCL, 0600);
-    CHECK(id >= 0 && write(id, body, strlen(body)) == (ssize_t)strlen(body));
-    CHECK(!fsync(id) && !close(id));
-    int root = open("/", O_DIRECTORY | O_RDONLY);
-    CHECK(root >= 0 && !fsync(root) && !close(root));
-#endif
-    CHECK(write(fd, body, strlen(body)) == (ssize_t)strlen(body));
-#ifdef JAILED_CLONE
-    CHECK(read(fd, &action, 1) == 1);
-#else
-    CHECK(read(tty, &action, 1) == 1);
-#endif
     if (action == 'V') {
 #ifdef DISK_CLONE
         if (!access("/usr/sbin/clone-init", X_OK)) {

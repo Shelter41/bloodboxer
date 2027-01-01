@@ -116,6 +116,24 @@ survive a snapshot. Do not snapshot secrets. Restart or reinitialize
 applications and issue credentials only after successful guest initialization.
 No attestation of guest compliance is provided.
 
+### Prepared jails
+
+[Prepared clones](docs/guide.md#single-use-prepared-clones) add a trusted
+offline sealing step and an optional foreground controller. The
+read-only bind exposes a single checkpoint to each participating VMM.
+Only share a clean template with guests allowed to see its entire
+contents. Keep the 0700 parent private, reject concurrent writers and
+exclude nested mounts. Permissions cannot invalidate existing writable
+handles. Each controller must use an exclusive service account and a new
+directory. Do not put keys or tenant data in the template.
+
+Preparation stops before any guest instruction. A root peer supplies
+fresh metadata and resumes the guest in one request. The supervisor
+rejects competing claims and shuts down on lost guest acknowledgement.
+Only the optional foreground wrapper owns and removes its scratch
+directory. If it is killed or cannot verify teardown, the operator
+must check the transient service, cgroup and scratch directory.
+
 ## Verification and release gate
 
 See the [hardware runs and reproducible scripts](benchmarks/intel-security/README.md)
