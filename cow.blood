@@ -14,6 +14,16 @@ priv fn clone_leaf(path: [u8]) -> Option<u64> {
     .Some(leaf)
 }
 
+priv fn prepare_clone(source: i32, target: i32, bytes: u64) -> i32 needs { Kvm, HostIo } {
+    let rc = kvm_reflink(source, target)
+    if rc < 0 { return rc }
+    let size = 0u64
+    rc = kvm_disk_size(target, mut size)
+    if rc < 0 { return rc }
+    if bytes != size { return -116 }
+    host_disk_sync(target)
+}
+
 // A paused VM already owns an exclusive lock. Clone the open descriptor
 // so a replaced rootfs symlink cannot redirect a paused capture.
 priv fn clone_disk(source: i32, bytes: u64, path: [u8]) -> i32 needs { Kvm, HostIo } {
@@ -23,13 +33,7 @@ priv fn clone_disk(source: i32, bytes: u64, path: [u8]) -> i32 needs { Kvm, Host
     defer close_handle(move directory)
     let target = own_file(kvm_clone_tmp(directory.fd)) catch { e => return e.rc }
     defer close_handle(move target)
-    let rc = kvm_reflink(source, target.fd)
-    if rc < 0 { return rc }
-    let size = 0u64
-    rc = kvm_disk_size(target.fd, mut size)
-    if rc < 0 { return rc }
-    if bytes != size { return -116 }
-    rc = host_disk_sync(target.fd)
+    let rc = prepare_clone(source, target.fd, bytes)
     if rc < 0 { return rc }
     // Before publication every error just closes the unnamed inode. The
     // link never replaces an existing name, including a dangling symlink.

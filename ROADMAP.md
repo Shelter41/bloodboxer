@@ -7,13 +7,10 @@ should run independently against the same test fixtures.
 
 ## Product priorities after the Linux rewrite
 
-1. **Pause and resume networked elastic guests.** Measure time to the first
-   verified command, durability after failure, safe disk and RAM pairing,
-   and shared versus private memory across clones of one template.
-2. **Harden isolation and cloning.** Verify process limits, network and
+1. **Harden isolation and cloning.** Verify process limits, network and
    identity separation, clone cleanup, and upgrades and rollback with
    existing snapshots before expanding the supported host matrix.
-3. **Improve CPU scheduling and persistent commands.** Track tail latency
+2. **Improve CPU scheduling and persistent commands.** Track tail latency
    under contention and across pauses. Extend cross-host migration,
    storage, networking and [Firecracker API compatibility](docs/api-compatibility.md)
    against shared workloads.
@@ -164,8 +161,11 @@ should run independently against the same test fixtures.
    tests](benchmarks/intel-milestones/README.md) on one Intel host.
    [Copy-on-write Ubuntu disks](benchmarks/intel-cow/README.md) passed
    with 50 networked clones, per-guest V2 metadata and verified writes on
-   RAM-backed XFS. Test physical storage, full guest identity refresh and
-   live memory growth together. Direct Firecracker state interchange remains
+   RAM-backed XFS. [Paired elastic checkpoints](benchmarks/intel-checkpoint/README.md)
+   passed first-command and sharing measurements with up to 50 networked
+   clones, rejection of mixed generations, recovery after VMM death and
+   guest shrink after restore. Test physical storage, power loss and full
+   guest identity refresh. Direct Firecracker state interchange remains
    an open question.
 
 ## 5. Release criteria

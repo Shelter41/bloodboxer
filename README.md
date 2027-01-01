@@ -29,6 +29,7 @@ For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 | Storage | One virtio-block drive with read, write, flush and online capacity growth. [Copy-on-write disk clones](docs/guide.md#copy-on-write-disks) on reflink-capable filesystems. |
 | Guest I/O | Serial console or one guest-initiated [virtio-vsock stream](docs/guide.md#persistent-virtio-vsock-stream) to host port 5000. |
 | Networking | One [virtio-net interface](docs/guide.md#guest-networking) with a host TAP, optional fixed MAC and [V2 guest metadata](docs/guide.md#networked-clones). |
+| Paired checkpoints | [Capture RAM and disk together](docs/guide.md#paired-disk-and-ram-checkpoints) and restore with a fresh writable disk. [50 networked elastic clones](benchmarks/intel-checkpoint/README.md) reached a verified reply in 141 ms median versus 166 ms on Firecracker. |
 | Snapshots | [Portable Intel ↔ AMD snapshots](docs/portable.md) (experimental), sparse full snapshots, [incremental saves](docs/guide.md#incremental-snapshots) and private file-backed restore for paused serial guests. [Resized VMs](benchmarks/intel-hotplug-snapshots/README.md) support synchronous saves. Networked guests support synchronous Full saves with a replacement TAP on restore. Vsock saves remain unsupported. |
 
 ## Quickstart

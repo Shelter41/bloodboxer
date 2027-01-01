@@ -1,0 +1,123 @@
+namespace bloodboxer
+
+// Tag both headers so a checkpoint cannot be loaded as a loose File
+// snapshot with an arbitrary same-size drive. Old readers reject bit 10.
+priv const CHECKPOINT_FLAG: u64 = 0x400
+
+priv fn bound_disk(image: [u8]) -> bool {
+    image.len >= 40 && (std.bytes.load_u64_le(image, 8) & CHECKPOINT_FLAG) != 0
+}
+
+// Attach the generation and original file metadata to the raw inode.
+// This catches accidental substitution and ordinary edits in trusted
+// storage. An administrator can forge a label or rewrite the snapshots.
+priv fn disk_label(id: [u8], stat: [u64]) -> [u8; 48] {
+    let label: [u8; 48] = [0; 48]
+    for i in 0..16 { label[i] = id[i] }
+    std.bytes.store_u64_le_slice(mut label, 16, stat[1])
+    std.bytes.store_u64_le_slice(mut label, 24, stat[6])
+    std.bytes.store_u64_le_slice(mut label, 32, stat[11])
+    std.bytes.store_u64_le_slice(mut label, 40, stat[12])
+    label
+}
+
+priv fn writable_disk(fd: i32) -> i32 needs { Kvm } {
+    let data: [u8; 48] = [0; 48]
+    let _ = Kvm.read_label(fd, c"user.bloodboxer.checkpoint", mut data) catch { e => {
+        if e.code == 61 || e.code == 95 { return 0 } // ENODATA or no xattrs
+        return -e.code
+    } }
+    -30
+}
+
+priv fn check_disk(fd: i32, id: [u8], seal: bool) -> i32 needs { Kvm } {
+    let stat: [u64; 18] = [0; 18]
+    let _ = Kvm.fstat(fd, mut stat) catch { e => return -e.code }
+    if id.len != 16 || (stat[3] & 0xf000) != 0x8000 || stat[6] == 0 || stat[6] % 512 != 0 { return -22 }
+    let label = disk_label(id, stat)
+    if seal {
+        let _ = Kvm.set_label(fd, c"user.bloodboxer.checkpoint", label, 1) catch { e => return -e.code }
+        return Kvm.sync_dir(fd) catch { e => -e.code }
+    }
+    let data: [u8; 48] = [0; 48]
+    let n = Kvm.read_label(fd, c"user.bloodboxer.checkpoint", mut data) catch { e => return -e.code }
+    if n != 48 { return -116 }
+    for i in 0..48 { if data[i] != label[i] { return -116 } }
+    0
+}
+
+// Publish a single directory only after all three files and their names
+// are durable. A killed writer leaves an uncommitted pending/ directory.
+// Never reuse a generation, including after an ambiguous fsync failure.
+priv fn save_checkpoint(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock,
+                        serial: [u8], mem: MemDevice, nic: Nic, balloon: Balloon, disk: Disk,
+                        path: [u8]) -> i32 needs { Kvm, HostIo, DirtyPages, GuestMemory } {
+    let leaf = clone_leaf(path) ?? return -22
+    let name: [u8; 256] = [0; 256]
+    if path.len > 4079 || !terminate_path(path[leaf..path.len], mut name) { return -22 }
+    let parent = own_file(kvm_clone_dir(path[0..leaf])) catch { e => return e.rc }
+    defer close_handle(move parent)
+    Kvm.mkdir(parent.fd, name, 448) catch { e => return -e.code }
+    let job = Kvm.open_dir(parent.fd, name, JOB_FLAGS, 0) catch { e => return -e.code }
+    defer kvm_close(job)
+    Kvm.lock(job, 6) catch { e => return -e.code }
+    Kvm.sync_dir(parent.fd) catch { e => return -e.code }
+    if !terminate_path("pending", mut name) { return -22 }
+    Kvm.mkdir(job, name, 448) catch { e => return -e.code }
+    let dir = Kvm.openat(job, c"pending", JOB_FLAGS, 0) catch { e => return -e.code }
+    defer kvm_close(dir)
+    let target = own_file(kvm_clone_tmp(dir)) catch { e => return e.rc }
+    defer close_handle(move target)
+    let rc = prepare_clone(disk.fd, target.fd, disk.sectors * 512)
+    if rc < 0 { return rc }
+    let state = "/proc/self/fd/$dir/state"
+    rc = save_snapshot(vm, mut log, cpus, ram, stamp, serial, mem, nic, balloon,
+                       state, "/proc/self/fd/$dir/memory", 'B')
+    if rc < 0 { return rc }
+    let bytes = 0u64
+    let meta = own_file(kvm_image_open(state, mut bytes)) catch { e => return e.rc }
+    defer close_handle(move meta)
+    let id: [u8; 16] = [0; 16]
+    rc = kvm_image_read(meta.fd, 24, mut id)
+    if rc == 0 { rc = check_disk(target.fd, id, true) }
+    // Linking the last file also syncs the containing directory.
+    if rc == 0 { rc = kvm_clone_link(dir, target.fd, "disk") }
+    if rc < 0 { return rc }
+    Kvm.publish(job, c"pending", job, c"snapshot", 1) catch { e => return -e.code }
+    Kvm.sync_dir(job) catch { e => -e.code }
+}
+
+// Validate and reflink the same descriptor. Lock the private inode
+// before publication and hand it directly to the running VMM.
+priv fn checkpoint_disk(cpu: i32, path: str, id: [u8], dest: str) -> i32 needs { Kvm, HostIo } {
+    let leaf = clone_leaf(dest) ?? return -22
+    let bytes = 0u64
+    let source = own_file(kvm_image_open("$path/snapshot/disk", mut bytes)) catch { e => return e.rc }
+    defer close_handle(move source)
+    let rc = kvm_shared_lock(source.fd)
+    if rc == 0 { rc = check_disk(source.fd, id, false) }
+    if rc < 0 { return rc }
+    let dir = own_file(kvm_clone_dir(dest[0..leaf])) catch { e => return e.rc }
+    defer close_handle(move dir)
+    let fd = kvm_clone_tmp(dir.fd)
+    if fd < 0 { return fd }
+    rc = prepare_clone(source.fd, fd, bytes)
+    if rc == 0 { rc = kvm_pool_lock(fd, 2) }
+    if rc == 0 { rc = Kvm.wake_on(cpu, 10) }
+    if rc == 0 { rc = kvm_clone_link(dir.fd, fd, dest[leaf..dest.len]) }
+    if rc < 0 { kvm_close(fd); return rc }
+    fd
+}
+
+test "checkpoint label binds generation, inode, capacity and modification time" {
+    let id: [u8; 16] = [7; 16]
+    let stat: [u64; 18] = [0; 18]
+    stat[1] = 123
+    stat[6] = 512
+    stat[11] = 456
+    stat[12] = 789
+    let tag = disk_label(id, stat)
+    assert tag[0] == 7 && tag[15] == 7
+    assert std.bytes.load_u64_le(tag, 16) == 123 && std.bytes.load_u64_le(tag, 24) == 512
+    assert std.bytes.load_u64_le(tag, 32) == 456 && std.bytes.load_u64_le(tag, 40) == 789
+}

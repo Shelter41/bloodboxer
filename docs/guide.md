@@ -751,7 +751,9 @@ Bloodboxer attaches the TAP you name. The caller provides network isolation.
    `mmds-config`. Boot a template that waits for a signal before requesting
    its identity. Avoid secrets in the template. Guest RAM and disk retain
    anything the guest already received, including cached metadata.
-3. Quiesce applications, pause and create a synchronous Full snapshot.
+3. Quiesce applications and pause. Disk-backed guests can use the
+   [paired checkpoint workflow](#paired-disk-and-ram-checkpoints).
+   For the separate-file workflow, create a synchronous Full snapshot.
    Use [private disk clones](#copy-on-write-disks) for writable guests. The snapshot captures the
    virtqueues and device interrupt state. Frames pending on the host TAP
    and MMDS connections are discarded. Reconnect external sessions.
@@ -827,6 +829,7 @@ ends the instance because the supervisor cannot establish its state.
 | Disk | PUT /drives/{drive_id} before boot. PATCH the same ID and path to [refresh capacity](#boot-a-writable-root-disk). |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
+| Checkpoint | [PUT /snapshot/checkpoint](#paired-disk-and-ram-checkpoints) saves a paused VM with its disk. PUT /snapshot/load with checkpoint_path creates a private disk. |
 | Save | Pause, then PUT /snapshot/create with Full or [Diff](#incremental-snapshots), snapshot_path and mem_file_path. Choose two unused paths. |
 | Load | On a fresh instance, PUT /snapshot/load with snapshot_path, a File mem_backend and optional resume_vm. Pass a [private rootfs](#copy-on-write-disks) in drive_overrides for disk guests. |
 | Metadata | Before boot or with MMDS enabled, PUT /mmds replaces host metadata, PATCH applies a JSON merge patch and GET reads it. The serialized store is limited to 51200 bytes. |
@@ -836,7 +839,7 @@ operation. Without a guest metadata interface, all three MMDS operations
 return HTTP 400 after launch. This changes previous host-only behavior.
 The VMM excludes its metadata document from configuration export and device state. Guest memory can still contain previously delivered values.
 
-`PUT /snapshot/load` accepts either a File `mem_backend` or the legacy
+For separate files, `PUT /snapshot/load` accepts either a File `mem_backend` or the legacy
 `mem_file_path`. Either `enable_diff_snapshots` or `track_dirty_pages`
 can enable tracking. Use `huge_pages: "Transparent"` for a host memory hint.
 `"Snapshot"` leaves the existing hint unchanged. The image does not record
@@ -898,9 +901,10 @@ Keep the state and RAM files private, trusted and immutable. The reader
 checks sizes, format, a shared generation ID and selected CPU properties.
 These checks cannot authenticate contents. Each restore privately maps
 the RAM file and faults pages in on demand. The original files must remain
-intact for the life of the VM. For disk guests, copy or snapshot the
+intact for the life of the VM. For disk guests, use a
+[paired checkpoint](#paired-disk-and-ram-checkpoints) or copy the
 external disk **while paused** and provide each clone a writable copy of
-that exact image. The reader checks capacity only. Quiesce applications
+that exact image. The separate-file reader checks disk capacity only. Quiesce applications
 before saving and account for cloned identities, secrets and randomness.
 
 For a direct resume without HTTP, run
@@ -929,6 +933,75 @@ Freezing requires x86 KVM vCPU TSC offset support. If the startup probe
 fails, use `elapsed` to launch a controlled guest on that host. Timers
 may still be pending on resume. This setting does not synchronize wall
 time with external services or freeze every device timer.
+
+### Paired disk and RAM checkpoints
+
+Use a checkpoint to resume a disk-backed guest on the same host or
+start several independent copies. A single synchronous request captures
+the paused CPU and devices, sparse RAM and a reflink of the open root
+disk. It works with [elastic reservations](#elastic-sandbox-reservations)
+and [networked clones](#networked-clones). Vsock is unsupported.
+The checkpoint is independent of any incremental snapshot chain.
+
+**Storage requirements.** Use a trusted private directory on the same
+local filesystem as the root disk and all writable copies. The filesystem
+must support reflinks, unnamed temporary files, user extended attributes,
+directory sync and no-replace rename. Tests use Linux XFS with reflinks.
+Keep the checkpoint intact and immutable throughout the life of every
+clone. The binding uses local inode metadata. Copying the files to
+another filesystem or stripping extended attributes breaks the binding.
+For cross-host transfers, use the separate Full snapshot and disk workflow.
+
+**Capture.** Quiesce applications and flush guest writes first. Pause
+with `PATCH /vm` and `{"state":"Paused"}`. Choose a fresh directory name
+under an existing parent. Send this body to `PUT /snapshot/checkpoint`.
+
+```json
+{"directory":"/vm/checkpoints/run-1"}
+```
+
+A 204 response leaves the original paused. It can resume independently
+on its original disk. Each checkpoint contains `snapshot/state`,
+`snapshot/memory` and `snapshot/disk`. A successful load creates a new
+writable disk without modifying the saved one.
+
+**After an interruption**, send the same directory body to
+`PUT /snapshot/status` on a live or new supervisor. `Pending` indicates
+a writer, `Complete` indicates a published generation with matching
+headers and disk label, and `Failed` indicates an abandoned directory.
+Missing or inconsistent files can return HTTP 400. A timeout can end
+the source VM. Check status before assuming publication succeeded.
+Keep the previous generation until the new one is complete. Never
+restore `pending/` or reuse a job name. Failed captures can leave large
+staging files. Remove an abandoned directory only after its writer exits.
+
+**Restore.** Start a fresh API supervisor. For elastic guests set
+`BLOODBOXER_MEMORY_POOL` and allow enough budget for the saved allocation
+and pending growth. Send this example to `PUT /snapshot/load`.
+
+```json
+{
+  "checkpoint_path": "/vm/checkpoints/run-1",
+  "drive_overrides": [{"drive_id":"rootfs","path_on_host":"/vm/disks/clone-1.img"}],
+  "network_overrides": [{"iface_id":"eth0","host_dev_name":"clone1"}],
+  "resume_vm": false
+}
+```
+
+Use a **new destination path** per clone. The VMM creates the disk and
+refuses to overwrite any existing entry. A failed launch after linking
+the disk can leave that private file behind. Omit `network_overrides`
+for guests without a NIC. With a NIC, provide a dedicated isolated TAP,
+set fresh metadata while paused, then resume with `PATCH /vm` and
+`{"state":"Resumed"}`. The guest must refresh its identity and reconnect.
+The reporter resumes with its saved process state. The VMM waits for a
+fresh report before making an autoscaling decision.
+
+Use `checkpoint_path` alone to select the generation. Mixing it with
+separate state or RAM paths fails. The generation checks catch accidental
+file swaps and ordinary disk edits. They do not authenticate files,
+validate all payload bytes, or protect against an untrusted host writer.
+See the [crash test and comparison](../benchmarks/intel-checkpoint/README.md).
 
 ### Incremental snapshots
 

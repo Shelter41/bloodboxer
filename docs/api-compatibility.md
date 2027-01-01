@@ -76,6 +76,7 @@ some validation errors differ. Bloodboxer-specific
 [GET and PUT /memory-reservation](guide.md#elastic-sandbox-reservations),
 [GET /memory-reclamation](guide.md#return-free-pages-to-the-host),
 [GET and PUT /memory-autoscaling](guide.md#optional-memory-autoscaling),
+[paired disk and RAM checkpoints](guide.md#paired-disk-and-ram-checkpoints),
 [paused disk capture via PUT /snapshot/disk](guide.md#copy-on-write-disks),
 asynchronous snapshots,
 working set profiles and incremental restore options are outside this inventory.

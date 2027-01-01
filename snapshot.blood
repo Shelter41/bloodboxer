@@ -46,7 +46,14 @@ priv fn matching_layout(image: [u8], header: [u8], bytes: u64, count: u64, hot: 
 
 priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut address: u64, mut pool: MemoryPool) -> i32 needs { Kvm, HostIo } {
     let size: u64 = 0
-    let meta = own_file(kvm_image_open(args[1], mut size)) catch { e => return e.rc }
+    let checkpoint = args[2] == ""
+    if checkpoint {
+        if args.len() != 4 || args[3] == "" { return -22 }
+        let ready = kvm_persist_status(args[1])
+        if ready < 0 { return ready }
+    }
+    let state = if checkpoint { "${args[1]}/snapshot/state" } else { args[1].clone() }
+    let meta = own_file(kvm_image_open(state, mut size)) catch { e => return e.rc }
     defer close_handle(move meta)
     let stride = MACHINE_BYTES
     if size < stride || size > stride * MAX_CPUS + HOT_RECORD + SCALE_BYTES + NET_RECORD + REPORT_RECORD || stride <= HOT_RECORD + SCALE_BYTES + NET_RECORD + REPORT_RECORD { return -22 }
@@ -54,6 +61,7 @@ priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut addr
     image = Vec.filled<u8>(size, 0)
     let rc = kvm_image_read(meta.fd, 0, mut image)
     if rc < 0 { return rc }
+    if bound_disk(image) != checkpoint { return -22 }
     bytes = std.bytes.load_u64_le(image, 16)
     let hot = saved_hot(image)
     let tail = net_size(image) + report_size(image)
@@ -72,7 +80,8 @@ priv fn restore_ram(args: Vec<str>, mut bytes: u64, mut image: Vec<u8>, mut addr
         let admitted = reserve_memory(mut pool, needed)
         if admitted < 0 { return admitted }
     }
-    let backing = own_file(kvm_image_open(args[2], mut size)) catch { e => return e.rc }
+    let memory = if checkpoint { "${args[1]}/snapshot/memory" } else { args[2].clone() }
+    let backing = own_file(kvm_image_open(memory, mut size)) catch { e => return e.rc }
     defer close_handle(move backing)
     if size != bytes + SNAP_PAGE { return -22 }
     let header: [u8; 40] = [0; 40]
@@ -206,6 +215,7 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
         let tag = memory_tag(cpus.total, image, ram.hot) | (if ram.reporting { REPORT_FLAG } else { 0 }) | (if nic.id != "" { NET_FLAG } else { 0 })
         image.put_u64_le(8, tag)
     }
+    if kind == 'B' { image.put_u64_le(8, std.bytes.load_u64_le(image, 8) | CHECKPOINT_FLAG) }
     rc = kvm_random(mut image[24..40])
     if rc < 0 { return rc }
     let start = DEVICE_OFFSET
@@ -222,7 +232,8 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
     }
     let backing = own_file(kvm_exclusive(memory)) catch { e => return e.rc }
     let fd = backing.fd
-    if ram.tracking { rc = collect_dirty(vm, ram, mut log) }
+    // A checkpoint is a standalone branch, never a new Diff parent.
+    if ram.tracking && kind != 'B' { rc = collect_dirty(vm, ram, mut log) }
     if rc == 0 && kind == 'I' {
         if ram.hot != 0 { clear_hole_marks(mut log, ram, mem) }
         rc = write_diff(fd, ram, image, log, mem)
@@ -246,7 +257,7 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
         if rc < 0 { let _ = kvm_remove_file(state) }
     }
     if rc < 0 { let _ = kvm_remove_file(memory) }
-    else if ram.tracking {
+    else if ram.tracking && kind != 'B' {
         let depth = if kind == 'I' { log.depth + 1 } else { 0u64 }
         commit_generation(mut log, image[24..40], depth)
     }
@@ -323,6 +334,12 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
         }
         // A paused drive refresh can change capacity and IRQ state between saves.
         save_devices(regs, ctl, disk, mut serial)
+        if n > 1 && msg[0] == 'B' && allowed && disk.fd >= 0 {
+            let rc = save_checkpoint(vm, mut log, cpus, ram, stamp, serial, mem, nic, balloon, disk,
+                                     msg[1..n.to_u64()])
+            if control_ack(cpus.control, rc) < 0 { return -32 }
+            continue
+        }
         let status = handle_save(vm, mut log, cpus, ram, stamp, serial, mem, nic, balloon, msg[0..n.to_u64()], allowed)
         if ram.hot != 0 && status == 0 { mem.cleared = [0; 128] }
         if control_ack(cpus.control, status) < 0 { return -32 }

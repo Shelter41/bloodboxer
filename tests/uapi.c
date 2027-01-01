@@ -87,7 +87,8 @@ int main(void) {
     VALUE(BLOCK_CAPACITY, BLKGETSIZE64); VALUE(CLONE_IOCTL, FICLONE);
     _Static_assert(sizeof(struct stat) == 144 && offsetof(struct stat, st_dev) == 0 &&
         offsetof(struct stat, st_ino) == 8 && offsetof(struct stat, st_mode) == 24 &&
-        offsetof(struct stat, st_size) == 48 && sizeof(struct flock) == 32 &&
+        offsetof(struct stat, st_size) == 48 && offsetof(struct stat, st_mtim) == 88 &&
+        sizeof(struct flock) == 32 &&
         offsetof(struct flock, l_start) == 8 && offsetof(struct flock, l_pid) == 24 &&
         F_OFD_GETLK == 36 && F_OFD_SETLK == 37, "Linux file layout changed");
     K(IRQFD); K(IOEVENTFD); K(IRQFD_FLAG_DEASSIGN);

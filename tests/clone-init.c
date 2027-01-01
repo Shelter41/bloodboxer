@@ -120,6 +120,14 @@ int main(int argc, char **argv) {
     CHECK(write(fd, body, strlen(body)) == (ssize_t)strlen(body));
     CHECK(read(tty, &action, 1) == 1);
     if (action == 'V') {
+#ifdef DISK_CLONE
+        if (!access("/usr/sbin/clone-init", X_OK)) {
+            pid = fork();
+            CHECK(pid >= 0);
+            if (!pid) { execl("/usr/sbin/init", "init", "verify", NULL); _exit(127); }
+            CHECK(waitpid(pid, &status, 0) == pid && status == 0);
+        }
+#endif
         CHECK(!request(token, 200, &body) && strlen(body) > 4096);
         CHECK(strstr(body, "verified-end") && write(tty, "VERIFIED\n", 9) == 9);
         CHECK(read(tty, &action, 1) == 1);

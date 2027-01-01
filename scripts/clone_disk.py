@@ -11,12 +11,20 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def prepare(root, directory):
+def prepare(root, directory, elastic=False):
     tree = directory / "tree"
     tree.mkdir()
     disk = directory / "source.img"
     subprocess.run(["tar", "--no-same-owner", "-xzf", root / "ubuntu.tar.gz"], cwd=tree, check=True)
-    subprocess.run(["install", "-m755", root / "clone-disk-init", tree / "usr/sbin/init"], check=True)
+    def install(source, name):
+        subprocess.run(["install", "-m755", root / source, tree / "usr/sbin" / name], check=True)
+
+    if elastic:
+        install("tests/checkpoint-init.sh", "init")
+        install("memory-reporter", "memory-reporter")
+        install("clone-disk-init", "clone-init")
+    else:
+        install("clone-disk-init", "init")
     subprocess.run(["mkfs.ext4", "-q", "-F", "-d", tree, disk, "256M"], check=True, stdout=subprocess.DEVNULL)
     shutil.rmtree(tree)
     return dict(drive_id="rootfs", path_on_host=str(disk), is_root_device=True, is_read_only=False)

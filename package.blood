@@ -4,7 +4,7 @@ Package {
     toolchain: "0.0.25"
     ffi: Ffi {
         symbols: [
-            "bb_*",
+            "bb_*", "renameat2", "fsetxattr", "fgetxattr",
             "accept4", "bind", "clock_gettime", "close", "connect", "eventfd",
             "eventfd_read", "eventfd_write", "fcntl", "fdatasync", "flock", "fstat",
             "fsync", "ftruncate", "getpid", "getrandom", "getsockopt", "gettid",

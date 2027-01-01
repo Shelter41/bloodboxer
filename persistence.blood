@@ -31,13 +31,28 @@ priv fn saved_status(path: str, expected: [u8]) -> i32 needs { Kvm } {
     let meta = own_file(kvm_image_open("$path/snapshot/state", mut size)) catch { e => return e.rc }
     defer close_handle(move meta)
     let stride = MACHINE_BYTES
-    if size < stride || size > stride * MAX_CPUS + REPORT_RECORD { return -22 }
+    if size < stride || size > stride * MAX_CPUS + HOT_RECORD + SCALE_BYTES + REPORT_RECORD + NET_RECORD { return -22 }
     let count = size / stride
     let image = Vec.filled<u8>(size, 0)
     rc = kvm_image_read(meta.fd, 0, mut image)
     if rc < 0 { return rc }
     let bytes = std.bytes.load_u64_le(image, 16)
-    if size != count * stride + report_size(image) || !valid_memory(bytes) || !matching_pair(image, image[0..40], bytes, count) { return -22 }
+    let hot = saved_hot(image)
+    let tail = net_size(image) + report_size(image)
+    let checkpoint = bound_disk(image)
+    if !valid_memory(bytes) || hot >= bytes || !valid_memory(bytes - hot)
+        || !matching_layout(image, image[0..40], bytes, count, hot) { return -22 }
+    if checkpoint {
+        if expected.len != 0 || size < count * stride + tail { return -22 }
+        if hot != 0 {
+            let ram = Ram { base: 0, bytes: bytes - hot, hot, tracking: false, anonymous: false }
+            if decode_memory(image[count * stride..size - tail], ram) is .None { return -22 }
+        } else if size != count * stride + tail { return -22 }
+        let disk = own_file(kvm_image_open("$path/snapshot/disk", mut size)) catch { e => return e.rc }
+        defer close_handle(move disk)
+        rc = check_disk(disk.fd, image[24..40], false)
+        if rc < 0 { return rc }
+    } else if hot != 0 || net_size(image) != 0 || size != count * stride + tail { return -22 }
     if expected.len != 0 {
         if expected.len != 16 { return -22 }
         for i in 0..16 { if expected[i] != image[24 + i] { return -22 } }
@@ -50,7 +65,7 @@ priv fn saved_status(path: str, expected: [u8]) -> i32 needs { Kvm } {
     for i in 8..40 { if header[i] != image[i] { return -22 } }
     let magic = std.bytes.load_u64_le(header, 0)
     if magic == SNAP_MAGIC { return if size == SNAP_PAGE + bytes { 0 } else { -22 } }
-    if magic != DIFF_MAGIC { return -22 }
+    if checkpoint || magic != DIFF_MAGIC { return -22 }
     let n = bytes / (8 * SNAP_PAGE)
     let bits = Vec.filled<u8>(n, 0)
     rc = kvm_image_read(file.fd, DIFF_HEADER, mut bits)

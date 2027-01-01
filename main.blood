@@ -33,6 +33,9 @@ shareable extern service HostIo {
 
 // Never retain a borrowed Blood buffer in a KVM slot.
 extern service Kvm {
+    fn publish(dir: i32, from: std.ffi.CStr, target: i32, name: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "renameat2"
+    fn set_label(fd: i32, name: std.ffi.CStr, data: [u8], flags: i32) -> i32 fails { std.os.Errno } = "fsetxattr"
+    fn read_label(fd: i32, name: std.ffi.CStr, mut data: [u8]) -> i64 fails { std.os.Errno } = "fgetxattr"
     fn mkdir(dir: i32, @ptr name: [u8], mode: u32) -> i32 fails { std.os.Errno } = "mkdirat"
     fn open_dir(dir: i32, @ptr name: [u8], flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "openat"
     fn fork_writer(parent: i32, job: i32, base: u64, bytes: u64, state: [u8], prefix: [u8], ranges: [u64], packed: i32) -> i32 = "bb_fork_writer"
@@ -393,7 +396,9 @@ priv fn with_cpus(device: KvmDevice, machine: Vm, size: u64, ram: Ram, args: Vec
     let tap_owner = FileHandle { fd: net }
     defer close_handle(move tap_owner)
     if block {
-        let disk_owner = own_file(kvm_disk_open(cpu, if restore { args[3] } else { args[2] })) catch { e => return error("open root disk", e.rc) }
+        let fd = if restore && args[2] == "" { checkpoint_disk(cpu, args[1], image[24..40], args[3]) }
+            else { kvm_disk_open(cpu, if restore { args[3] } else { args[2] }) }
+        let disk_owner = own_file(fd) catch { e => return error("open root disk", e.rc) }
         defer close_handle(move disk_owner)
         let disk = disk_owner.fd
         let result = run_devices(mut log, vm, cpus, size, ram, disk, args, devices, net, hardware)

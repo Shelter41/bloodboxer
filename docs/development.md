@@ -41,6 +41,24 @@ is unchanged. [Offline tests](../scripts/test-cow.py) cover sparse writes,
 growth, contention and publication. The [live fixture](../scripts/clone_disk.py)
 also swaps the source pathname during a paused capture.
 
+[Paired checkpoints](../checkpoint.blood) reserve bit 10 in the state
+and RAM version words. A private directory lock covers synchronous
+capture through publication. Blood stages both files under the open
+directory via procfs. It stores a 48-byte `user.bloodboxer.checkpoint`
+attribute on the unnamed disk reflink. The first 16 bytes are the random
+generation ID. Four little-endian u64 values record inode, size, mtime
+seconds and nanoseconds. Blood syncs the disk including the attribute,
+links it, syncs the staging directory and publishes it with
+`renameat2(RENAME_NOREPLACE)`. Status and restore repeat the directory
+sync in case the writer died between rename and the final barrier.
+
+The private restore argv reserves an empty RAM path for checkpoint
+directories. Both headers must carry the checkpoint flag. The VMM validates
+the open template against the generation before reflinking it, locks the
+new disk before linking and uses that descriptor directly. Ordinary boot
+and loose snapshot restore refuse labeled disks as writable drives. A
+checkpoint leaves the previous Diff parent and dirty bits intact.
+
 [Network snapshots](../network_snapshot.blood) use bit 8 of the version
 word in both headers. The 156-byte tail follows any memory extensions and
 holds selectors, device flags, interface ID, both split rings and the MAC.

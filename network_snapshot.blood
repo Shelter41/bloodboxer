@@ -53,7 +53,7 @@ priv fn decode_net(raw: [u8], id: str, mem: MemDevice) -> Option<Nic> {
 }
 
 priv fn layout_tag(count: u64, image: [u8], hot: u64) -> u64 {
-    memory_tag(count, image, hot) | (if report_size(image) != 0 { REPORT_FLAG } else { 0 }) | (if net_size(image) != 0 { NET_FLAG } else { 0 })
+    memory_tag(count, image, hot) | (if bound_disk(image) { CHECKPOINT_FLAG } else { 0 }) | (if report_size(image) != 0 { REPORT_FLAG } else { 0 }) | (if net_size(image) != 0 { NET_FLAG } else { 0 })
 }
 
 priv fn net_status(ram: Ram, count: u64, nic: Nic) -> i32 {

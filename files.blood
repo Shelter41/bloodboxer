@@ -79,6 +79,7 @@ priv fn kvm_disk_open(cpu: i32, path: [u8]) -> i32 needs { Kvm } {
     let size = 0u64
     let rc = kvm_disk_size(fd, mut size)
     if rc == 0 { rc = kvm_pool_lock(fd, 2) }
+    if rc == 0 { rc = writable_disk(fd) }
     if rc == 0 { rc = Kvm.wake_on(cpu, 10) }
     if rc < 0 { kvm_close(fd); return rc }
     fd

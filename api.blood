@@ -252,7 +252,7 @@ priv fn start_vm(mut vm: ApiState) -> Reply needs { Supervisor } {
 
 priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervisor } {
     if vm.reporting || vm.hot != 0 || vm.kernel != "" || vm.disk != "" || vm.tap != "" || vm.vsock != ""
-        || !fields(doc, ["snapshot_path", "mem_backend", "mem_file_path", "resume_vm", "drive_overrides", "track_dirty_pages", "enable_diff_snapshots", "clock_realtime", "network_overrides", "pmem_overrides", "huge_pages"]) { return bad(INVALID) }
+        || !fields(doc, ["checkpoint_path", "snapshot_path", "mem_backend", "mem_file_path", "resume_vm", "drive_overrides", "track_dirty_pages", "enable_diff_snapshots", "clock_realtime", "network_overrides", "pmem_overrides", "huge_pages"]) { return bad(INVALID) }
     if has(doc, "pmem_overrides") && std.json.encode(doc.get("pmem_overrides") ?? return bad(INVALID)) != "[]" { return bad(INVALID) }
     let iface = ""
     let tap = ""
@@ -266,14 +266,18 @@ priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervis
             if !fields(nic, ["iface_id", "host_dev_name"]) || !valid_id(iface) || tap.len >= 16 { return bad(INVALID) }
         }
     }
-    if present(doc, "mem_backend") == present(doc, "mem_file_path") { return bad(INVALID) }
+    let checkpoint = has(doc, "checkpoint_path")
+    if checkpoint {
+        if has(doc, "snapshot_path") || has(doc, "mem_backend") || has(doc, "mem_file_path") { return bad(INVALID) }
+    } else if present(doc, "mem_backend") == present(doc, "mem_file_path") { return bad(INVALID) }
     let backend = doc.get("mem_backend") ?? std.json.Value.Null
-    let mem = if present(doc, "mem_backend") {
+    // A blank RAM argument is reserved for loading a complete directory.
+    let mem = if checkpoint { "" } else if present(doc, "mem_backend") {
         if !fields(backend, ["backend_type", "backend_path", "diff_paths", "prefetch_path"])
             || (string_field(backend, "backend_type") ?? "") != "File" { return bad(INVALID) }
         path_field(backend, "backend_path") ?? return bad(INVALID)
     } else { path_field(doc, "mem_file_path") ?? return bad(INVALID) }
-    let state = path_field(doc, "snapshot_path") ?? return bad(INVALID)
+    let state = path_field(doc, if checkpoint { "checkpoint_path" } else { "snapshot_path" }) ?? return bad(INVALID)
     let args: Vec<str> = ["restore", state, mem]
     let id = "rootfs"
     let path = ""
@@ -288,6 +292,7 @@ priv fn load_vm(mut vm: ApiState, doc: std.json.Value) -> Reply needs { Supervis
             args.push(path.clone())
         }
     }
+    if checkpoint && path == "" { return bad("Supply a new writable disk destination") }
     if has(backend, "diff_paths") {
         let .List { items } = backend.get("diff_paths") ?? return bad(INVALID) else { return bad(INVALID) }
         if items.len() > MAX_DIFFS { return bad(INVALID) }
@@ -433,6 +438,14 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         return done()
     }
     if method != "PUT" { return invalid_route(method, route) }
+    if route == "/snapshot/checkpoint" {
+        if vm.phase != "Paused" || vm.disk == "" { return bad("Pause a VM with a root disk first") }
+        if !fields(doc, ["directory"]) { return bad(INVALID) }
+        let path = path_field(doc, "directory") ?? return bad(INVALID)
+        let rc = control_request(mut vm, "B$path")
+        if rc < 0 { return bad("Checkpoint failed ($rc)") }
+        return done()
+    }
     if route == "/snapshot/disk" {
         if vm.phase != "Paused" || vm.disk == "" { return bad("Pause a VM with a root disk first") }
         if !fields(doc, ["drive_id", "path_on_host"]) || (string_field(doc, "drive_id") ?? "") != vm.drive_id { return bad(INVALID) }
