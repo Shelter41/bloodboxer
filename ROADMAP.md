@@ -14,8 +14,14 @@ should run independently against the same test fixtures.
    [Single-use jailed clones](benchmarks/intel-isolated/README.md) now
    cover up to 100 concurrent activations on Intel. Measure sustained
    replacement demand, real NVMe and the cost of idle prepared guests.
-2. **Improve CPU scheduling and persistent commands.** Track tail latency
-   under contention and across pauses. Extend cross-host migration,
+2. **Improve CPU scheduling and persistent commands.** The opt-in
+   [CPU controller](docs/guide.md#adaptive-host-cpu-budget) and
+   [command channel](docs/guide.md#persistent-command-channel) have
+   [Intel measurements](benchmarks/intel-cpu/README.md). Reduce p95 under
+   contention without slowing the workers. Aim for a median below 2 ms
+   for 50 simultaneous commands. Measure idle CPU and reconnect on a fresh
+   guest stream after restore before enabling either feature by default.
+3. Extend cross-host migration,
    storage, networking and [Firecracker API compatibility](docs/api-compatibility.md)
    against shared workloads.
 

@@ -28,3 +28,4 @@ docker run --rm --platform linux/amd64 --network none -v "$tmp:/work" -w /work \
 cp "$tmp/serial-baseline" "$dest/"
 cp tests/command-cmdline "$dest/tests/"
 cp scripts/test-live-api.py scripts/benchmark-resume.sh scripts/benchmark-smp.py scripts/test-portable.py scripts/test-smp-compat.py scripts/benchmark-commands.py scripts/benchmark-restore.py scripts/test-snapshot.py scripts/benchmark-snapshot.py scripts/test-wakeups.py scripts/test-pause-clock.py "$dest/scripts/"
+cp scripts/summarize-cpu.py scripts/command_channel.py scripts/benchmark-burst.py scripts/benchmark-channel.py scripts/benchmark-density.py scripts/test-burst.py "$dest/scripts/"

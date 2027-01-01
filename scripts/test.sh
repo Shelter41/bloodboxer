@@ -12,6 +12,7 @@ blood=$(./scripts/setup.sh)
 "$blood" lint
 "$blood" test
 ./tests/check-ownership.sh
+./scripts/test-channel.py
 if [ "${1:-}" != --emulated ]; then
     build/bloodboxer --help
     status=0

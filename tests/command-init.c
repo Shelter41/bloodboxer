@@ -1,5 +1,6 @@
 // Trusted benchmark PID 1. Use the same fixed commands over COM1 or a persistent vsock stream.
 #define _GNU_SOURCE
+#include <endian.h>
 #include <fcntl.h>
 #include <sched.h>
 #include <cpuid.h>
@@ -76,6 +77,24 @@ static int command(char request) {
     }
     int status;
     return waitpid(pid, &status, 0) == pid && status == 0 ? 0 : -1;
+}
+
+// Framing fixture for command_channel.py. Echo the opaque request ID.
+// Only the same fixed /bin/true and no-op as the single-byte probe are safe.
+static int framed(int fd) {
+    unsigned char frame[21] = {'!'};
+    for (size_t used = 1; used < 14;) {
+        ssize_t n = read(fd, frame + used, 14 - used);
+        if (n <= 0) return -1;
+        used += n;
+    }
+    if (memcmp(frame + 9, "\0\0\0\1", 4)) return -1;
+    uint64_t start = now();
+    if (frame[13] != 'P' && (frame[13] != 'T' || command('T'))) return -1;
+    uint64_t elapsed = htobe64(now() - start);
+    frame[12] = 8;
+    memcpy(frame + 13, &elapsed, sizeof elapsed);
+    return write(1, frame, sizeof frame) == sizeof frame ? 0 : -1;
 }
 
 static int serial(void) {
@@ -283,6 +302,10 @@ int main(int argc, char **argv) {
     unsigned char *area = NULL;
     const unsigned mib = 1024 * 1024;
     while (read(channel, &request, 1) == 1) {
+        if (request == '!') {
+            if (framed(channel)) return 4;
+            continue;
+        }
         if (request == 'P' && stamps[0].wall) sample_clock(2);
         if (request == 'p') {
             if (!stamps[2].wall) return 9;

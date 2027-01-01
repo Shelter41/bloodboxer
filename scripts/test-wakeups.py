@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check serial and vsock input across API pause and resume on both VMMs."""
 import argparse
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -47,7 +48,29 @@ def serial(binary, kernel, reference, mib, cpus):
     print(binary.name, "passed serial bursts across six pause/resume cycles")
 
 
-def exercise(binary, kernel, reference, mib, cpus, mode=None, machine=None):
+async def framed(conn, sock):
+    from command_channel import CommandChannel
+    channel = CommandChannel(*await asyncio.open_unix_connection(sock=conn.dup()))
+    try:
+        for _ in range(3):
+            channel.pause()
+            api(sock, "/vm", {"state": "Paused"}, "PATCH")
+            try:
+                await channel.call(b"T")
+            except ConnectionError:
+                pass
+            else:
+                raise RuntimeError("accepted command during pause")
+            api(sock, "/vm", {"state": "Resumed"}, "PATCH")
+            channel.resume()
+            results = await asyncio.gather(*(channel.call(b"T") for _ in range(8)))
+            if any(len(reply) != 8 or not int.from_bytes(reply, "big") for reply in results):
+                raise RuntimeError("unexpected framed reply")
+    finally:
+        await channel.close()
+
+
+def exercise(binary, kernel, reference, mib, cpus, mode=None, machine=None, channel=False):
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as listener:
         base = Path(tmp)
         sock = base / "api"
@@ -98,6 +121,9 @@ def exercise(binary, kernel, reference, mib, cpus, mode=None, machine=None):
                             stamp.extend(chunk)
                         if not re.fullmatch(rb"[0-9a-f]{8}\n", stamp):
                             raise RuntimeError("missing command completion")
+                    if channel:
+                        asyncio.run(framed(conn, sock))
+                        print(binary.name, "passed framed commands after three resumes")
                     conn.sendall(b"Q")
                     if p.wait(timeout=5):
                         raise RuntimeError("guest shutdown failed")
@@ -141,6 +167,7 @@ def main():
     parser.add_argument("--binary", type=Path, default=ROOT / "bloodboxer")
     parser.add_argument("--firecracker", type=Path, required=True)
     parser.add_argument("--kernel", type=Path, default=ROOT / "vmlinux")
+    parser.add_argument("--channel", action="store_true", help="also check framed commands across pauses")
     parser.add_argument("--compare-notify", action="store_true",
                         help="also exercise both experimental Bloodboxer modes and worker errors")
     parser.add_argument("--compare-machine", action="store_true",
@@ -158,10 +185,10 @@ def main():
         serial(path, kernel, reference, args.memory_mib, args.vcpus)
         if args.compare_notify and not reference:
             for mode in ("signal", "irqfd", "eventfd"):
-                exercise(path, kernel, reference, args.memory_mib, args.vcpus, mode)
+                exercise(path, kernel, reference, args.memory_mib, args.vcpus, mode, channel=args.channel)
             worker_errors(path, kernel)
         else:
-            exercise(path, kernel, reference, args.memory_mib, args.vcpus)
+            exercise(path, kernel, reference, args.memory_mib, args.vcpus, channel=args.channel)
         if args.compare_machine and not reference:
             exercise(path, kernel, False, args.memory_mib, args.vcpus, machine="minimal")
             bad = subprocess.run([path, "linux", kernel, ROOT / "commands.cpio", "quiet"],

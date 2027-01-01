@@ -31,6 +31,12 @@ user's permissions. Its API accepts the same effective UID or host root
 via [SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html).
 Keep client access private. Clients select paths and control guest execution.
 
+Keep the optional [CPU budget controller](docs/guide.md#adaptive-host-cpu-budget)
+outside the VM jail with access only to its delegated cgroup. Never accept
+its path or budget from a guest. The [command channel](docs/guide.md#persistent-command-channel)
+requires a trusted peer and application-level authorization. Request IDs
+provide no authentication or protection against replay.
+
 ## Run a jailed API
 
 The [optional launcher](scripts/run-jailed.sh) uses systemd 257 or newer,

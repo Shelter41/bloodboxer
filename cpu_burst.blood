@@ -1,0 +1,146 @@
+namespace bloodboxer
+
+// Operate outside the VM jail. Only the operator's delegated subtree is
+// writable. A finite starting quota is the absolute limit, even at idle.
+priv fn delegated(path: str) -> bool {
+    if !std.text.starts_with(path, "/sys/fs/cgroup/") { return false }
+    let parts = std.text.split_once(path, "/sys/fs/cgroup/") ?? return false
+    for part in std.text.split(parts.after, "/") {
+        if part == "" || part == "." || part == ".." { return false }
+    }
+    true
+}
+
+priv fn base_limit(original: str, percent: u64) -> Option<str> {
+    let pair = std.text.split_once(original, " ") ?? return .None
+    let quota = positive_decimal(pair.before) ?? return .None
+    let period = positive_decimal(pair.after) ?? return .None
+    if percent > 102400 || period < 1000 || period > 1000000 { return .None }
+    // Preserve the operator's bandwidth period and Linux's 1 ms minimum.
+    let base = percent * period / 100
+    if base < 1000 || base >= quota { return .None }
+    .Some("${base} ${period}")
+}
+
+// Field four of /proc/loadavg is instantaneous, unlike the load averages.
+// The controller itself is running. Count other runnable tasks only.
+priv fn demand(line: str) -> Option<u64> {
+    let fields = std.text.split(line, " ")
+    if fields.len() < 4 { return .None }
+    let tasks = std.text.split_once(fields[3], "/") ?? return .None
+    let running = positive_decimal(tasks.before) ?? return .None
+    .Some(running - 1)
+}
+
+@derive(Copy)
+priv struct BurstState { limited: bool = false, streak: u64 = 0 }
+
+priv fn adjust_burst(mut state: BurstState, running: u64, cpus: u64) -> bool {
+    let release = running < cpus
+    if (state.limited && release) || (!state.limited && running > cpus) {
+        state.streak += 1
+        if state.streak >= (if state.limited { 6u64 } else { 2u64 }) {
+            state.limited = !state.limited
+            state.streak = 0
+            return true
+        }
+    } else { state.streak = 0 }
+    false
+}
+
+priv fn cpu_read(dir: i32, name: std.ffi.CStr) -> str needs { Kvm } {
+    let fd = Kvm.openat(dir, name, CLOEXEC | 0x20000, 0) catch { std.os.Errno { .. } => return "" }
+    defer kvm_close(fd)
+    let buf: [u8; 128] = [0; 128]
+    let n = Kvm.read(fd, mut buf) catch { std.os.Errno { .. } => return "" }
+    if n <= 0 || n >= 128 { return "" }
+    std.text.trim(std.bytes.to_str(buf[0..n.to_u64()]) ?? return "").clone()
+}
+
+priv fn cpu_replace(dir: i32, name: std.ffi.CStr, expected: str, value: str) -> i32 needs { Kvm, HostIo } {
+    // Refuse to overwrite a new limit observed from another manager.
+    if cpu_read(dir, name) != expected { return -16 }
+    if expected == value { return 0 }
+    let fd = Kvm.openat(dir, name, CLOEXEC | 0x20001, 0) catch { e => return -e.code }
+    defer kvm_close(fd)
+    let n = HostIo.write(fd, value) catch { e => return -e.code }
+    if n.to_u64() != value.len { return -5 }
+    0
+}
+
+priv fn cpu_burst(path: str, base: str, weight: str) -> i32 needs { Kvm, HostIo } {
+    let percent = positive_decimal(base) ?? return -22
+    let share = positive_decimal(weight) ?? return -22
+    if share > 10000 || !delegated(path) { return -22 }
+    let cpus = kvm_affinity()
+    if cpus <= 0 { return -22 }
+    let dir = open_path(path, 0x30000)
+    if dir < 0 { return dir }
+    defer kvm_close(dir)
+    Kvm.lock(dir, 6) catch { e => return -e.code }
+    let ceiling = cpu_read(dir, c"cpu.max")
+    let limit = base_limit(ceiling, percent) ?? return -22
+    let saved = cpu_read(dir, c"cpu.weight")
+    if saved == "" { return -5 }
+
+    let mask: [u64; 16] = [0; 16]
+    mask[0] = (1 << 14) | (1 << 1)
+    let old: [u64; 16] = [0; 16]
+    Kvm.block(0, mask, mut old) catch { e => return -e.code }
+    let stop = Kvm.signals(-1, mask, CLOEXEC | NONBLOCK) catch { e => return -e.code }
+    defer kvm_close(stop)
+    let desired = "${share}"
+    let rc = cpu_replace(dir, c"cpu.weight", saved, desired)
+    if rc < 0 { return rc }
+    let current = ceiling.clone()
+    let state = BurstState {}
+    let buf: [u8; 256] = [0; 256]
+    loop {
+        // Avoid sampling the same phase of the bandwidth period.
+        let ready = poll_pair(stop, 1, -1, 107)
+        if ready == -4 { continue }
+        if ready != 0 {
+            if ready < 0 { rc = ready }
+            break
+        }
+        let n = kvm_cpu_file("/proc/loadavg", mut buf)
+        if n <= 0 { rc = -5; break }
+        let line = std.bytes.to_str(buf[0..n.to_u64()]) ?? ""
+        let running = demand(line) ?? 0xffffffffffffffffu64
+        if running == 0xffffffffffffffffu64 { rc = -5; break }
+        if adjust_burst(mut state, running, cpus.to_u64()) {
+            let next = if state.limited { limit.clone() } else { ceiling.clone() }
+            rc = cpu_replace(dir, c"cpu.max", current, next)
+            if rc < 0 { break }
+            current = next
+        }
+    }
+    let restored = cpu_replace(dir, c"cpu.max", current, ceiling)
+    let reset = cpu_replace(dir, c"cpu.weight", desired, saved)
+    if restored < 0 { return restored }
+    if reset < 0 { return reset }
+    rc
+}
+
+test "CPU bursts stay inside a finite delegated budget" {
+    assert delegated("/sys/fs/cgroup/test/busy")
+    for path in ["/sys/fs/cgroup", "/sys/fs/cgroup/", "/sys/fs/cgroup/a/..", "/sys/fs/cgroup//b", "/tmp"] {
+        assert !delegated(path)
+    }
+    assert base_limit("80000 10000", 650) is .Some("65000 10000")
+    assert base_limit("max 100000", 100) is .None
+    assert base_limit("10000 10000", 100) is .None
+    assert base_limit("10000 10000", 9) is .None
+    assert demand("0.01 0.02 0.03 10/120 99") is .Some(9)
+    assert demand("0 0 0 /") is .None
+}
+
+test "CPU contention requires sustained demand and recovers more slowly" {
+    let state = BurstState {}
+    assert !adjust_burst(mut state, 9, 8)
+    assert !adjust_burst(mut state, 8, 8)
+    assert !adjust_burst(mut state, 10, 8)
+    assert adjust_burst(mut state, 11, 8) && state.limited
+    for _ in 0..5 { assert !adjust_burst(mut state, 0, 8) }
+    assert adjust_burst(mut state, 7, 8) && !state.limited
+}

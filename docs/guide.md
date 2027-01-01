@@ -114,6 +114,81 @@ write can require recovery. To grant extra host capacity, raise the host
 quota before increasing the guest count and reduce it after the guest
 shrinks. See the [density tests](../benchmarks/intel-density/README.md).
 
+### Adaptive host CPU budget
+
+The optional [Blood controller](../cpu_burst.blood) manages one delegated
+cgroup v2 subtree. Give it exclusive ownership of `cpu.max` and
+`cpu.weight`. Start it on the host outside the group. Keep interactive
+VMs in a sibling group if the controller manages background work.
+
+```sh
+./build/bloodboxer cpu-burst "$BACKGROUND_CGROUP" 200 25
+```
+
+Use an existing absolute path below `/sys/fs/cgroup/` with the CPU
+controller enabled and a finite `cpu.max`. For example, with `40000 10000`
+the group may use up to four CPUs. The example drops that cap to two
+CPUs under contention and sets relative weight 25 for the duration.
+One CPU is 100 percent. The base must be strictly below the initial cap
+and give at least 1 ms per period. The period stays unchanged. Weight
+ranges from 1 to 10000. Both limits are shared across descendants.
+A cap is an upper bound. Weight controls proportional scheduling among
+busy siblings. Neither guarantees CPU time or reserves a physical core.
+
+The controller samples the runnable count in `/proc/loadavg` every 107 ms,
+subtracting itself. Two consecutive samples above the controller's initial
+CPU affinity count lower the cap. Six below it restore the ceiling. Samples
+at equality break a streak. Use full host affinity because the signal is
+host-wide. It can miss brief stalls, include unrelated tasks and react to
+its own throttling. This is separate from guest CPU hotplug and startup
+sizing. It leaves guest topology unchanged. Compare [latency and throughput
+under load](../benchmarks/intel-cpu/README.md) before choosing a period.
+
+The controller holds a nonblocking advisory lock on the directory. SIGTERM
+or SIGINT restores the original settings. An observed external edit stops
+replacement of that value and causes a nonzero exit. These checks cannot
+serialize an unrelated writer. Never run two budget managers for one
+group. A crash or SIGKILL requires the host supervisor to reconcile the
+settings before restarting. No permission to write cgroups is needed in
+the VM process.
+
+### Persistent command channel
+
+[command_channel.py](../scripts/command_channel.py) is an optional Python
+asyncio helper for applications with an established, trusted byte stream.
+It does not open a listener, authenticate peers or execute commands.
+The caller supplies the connected streams and the guest handler. A single
+guest-initiated vsock connection carries up to 32 outstanding requests.
+The guest may answer out of order. Both directions use `!`, a big-endian
+64-bit request ID, a big-endian 32-bit body size and up to 64 KiB of data.
+Request bodies must be nonempty. The ID is only for matching replies.
+
+```python
+# Host, after accepting the guest and checking its identity
+import asyncio
+from command_channel import CommandChannel
+
+channel = CommandChannel(reader, writer)
+try:
+    results = await asyncio.gather(channel.call(b"one"), channel.call(b"two"))
+finally:
+    await channel.close()
+```
+
+In a guest agent, use `await serve_channel(reader, writer, handle)` from the
+same module with an async bytes-to-bytes handler. The KVM benchmark uses
+a smaller [fixed guest](../tests/command-init.c) accepting only a no-op
+and `/bin/true` in this format. Its handler runs commands serially.
+
+Stop submitting commands, await existing calls, then call `channel.pause()`
+before requesting a VM pause. It refuses to pause with outstanding work.
+Call `channel.resume()` after the same VM resumes. A timeout (default five
+seconds), cancellation, disconnect or invalid reply invalidates the
+connection. An interrupted command might already have executed. Do not
+retry it automatically. Close the channel before replacing a VM and create
+a new one only on a fresh, verified stream. The helper does not monitor VM
+lifecycle events. Live vsock sessions cannot be restored from a snapshot.
+
 ### Memory size
 
 A Linux guest boots with 256 MiB by default. Set `BLOODBOXER_MEMORY_MIB`
