@@ -431,8 +431,9 @@ Intel PMU masking, AMD topology and portable MSR order. The guest memory
 reporter and test guests are separate from the host executable.
 
 The sparse writer can bypass the 64 KiB staging buffer only while the
-serial guest is paused with no DMA worker. A nonzero prefix proves a
-page has contents. A zero prefix can never justify a hole. The
+guest is paused with no DMA worker. For a fresh anonymous mapping the
+page-map path includes present and swapped pages. For a file mapping a
+missing page may still hold data. A nonzero prefix proves a page has contents. A zero prefix can never justify a hole. The
 [comparison](../scripts/benchmark-snapshot.py) checks every RAM byte
 against a dense save of that same paused guest, except the generation ID.
 

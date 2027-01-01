@@ -1,6 +1,8 @@
 namespace bloodboxer
 
 priv struct ApiState {
+    lifecycle: Lifecycle = Lifecycle {},
+    realtime: bool = false,
     jailed: bool = false,
     fresh_identity: bool = false,
     prepared: bool = false,
@@ -66,7 +68,7 @@ test "API rejects duplicate and unsupported fields" {
 
 priv service Supervisor {
     fn listen(path: [u8]) -> i32
-    fn accept(mut status: i32) -> i32
+    fn accept(mut status: i32, timeout: i32, serial: bool) -> i32
     fn now_ms() -> i64
     fn receive(mut dst: [u8], timeout: i32) -> i32
     fn respond(data: [u8], timeout: i32) -> i32
@@ -74,6 +76,7 @@ priv service Supervisor {
     fn interrupt_child() -> i32
     fn wait_ack(timeout: i32, mut status: i32) -> i32
     fn stop_child()
+    fn guard_disk(path: [u8]) -> i32
     fn request(msg: [u8]) -> i32
     fn cleanup(path: str)
 }
@@ -158,7 +161,7 @@ priv const PEER_TIMEOUT_MS: i64 = 5000
 // already have applied it. A guest rejection leaves the channel usable.
 priv fn control_request(mut vm: ApiState, msg: [u8]) -> i32 needs { Supervisor } {
     let rc = if msg.len == 0 { Supervisor.interrupt_child() } else { Supervisor.request(msg) }
-    if rc == 0 && msg.len != 0 && (msg[0] == 'M' || msg[0] == 'A' || msg[0] == 'N' || msg[0] == 'F') && vm.phase == "Running" {
+    if rc == 0 && msg.len != 0 && (msg[0] == 'U' || msg[0] == 'M' || msg[0] == 'A' || msg[0] == 'N' || msg[0] == 'F') && vm.phase == "Running" {
         rc = Supervisor.interrupt_child()
     }
     let status: i32 = 0
@@ -229,6 +232,8 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
         return bad(failure)
     }
     vm.phase = if paused { "Paused" } else { "Running" }
+    vm.realtime = realtime
+    vm.lifecycle.last = Supervisor.now_ms()
     vm.mac = mac
     vm.reporting = (status & REPORT_READY) != 0
     vm.mmds = (status & MMDS_READY) != 0
@@ -236,6 +241,7 @@ priv fn launch_vm(mut vm: ApiState, args: Vec<str>, paused: bool, realtime: bool
 }
 
 priv fn start_vm(mut vm: ApiState) -> Reply needs { Supervisor } {
+    if vm.lifecycle.enabled && (vm.vsock != "" || vm.dirty) { return bad("Lifecycle requires Full snapshots without vsock") }
     if vm.kernel == "" { return bad("Start microvm error: Cannot start microvm without kernel configuration.") }
     if (vm.disk == "") == (vm.initrd == "") {
         return bad("Configure a kernel and exactly one of initrd or root disk")
@@ -376,7 +382,20 @@ priv fn activate_clone(mut vm: ApiState, doc: std.json.Value) -> Reply needs { S
 
 priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply needs { Supervisor, Kvm } {
     let pre = vm.phase == "Not started"
+    if method == "PUT" && (route == "/lifecycle" || std.text.starts_with(route, "/lifecycle/")) {
+        let doc = std.json.decode_value_bytes(body, 32) ?? return bad("Invalid JSON body")
+        return lifecycle_route(mut vm, route, doc)
+    }
+    // Never issue a device command to a retired child. Manual pause and
+    // automatic suspend have separate owners, even though both stop KVM.
+    if vm.phase == "Hibernated" || vm.lifecycle.suspended {
+        if method != "GET" || (route != "/" && route != "/version" && route != "/lifecycle"
+            && route != "/machine-config" && route != "/vm/config" && route != "/memory-reservation") {
+            return bad("Wake the VM before using this operation")
+        }
+    }
     if method == "GET" {
+        if route == "/lifecycle" && body.len == 0 { return lifecycle_status(vm, Supervisor.now_ms()) }
         if body.len != 0 { return bad("GET request cannot have a body.") }
         if route == "/" { return ok("{\"id\":\"${vm.id}\",\"app_name\":\"Bloodboxer\",\"vmm_version\":\"0.0.0-dev\",\"state\":\"${vm.phase}\"}") }
         if route == "/version" { return ok("{\"firecracker_version\":\"$API_TARGET\"}") }
@@ -467,6 +486,8 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         if rc < 0 { return bad("State transition failed ($rc)") }
         vm.fresh_identity = false
         vm.phase = if pause { "Paused" } else { "Running" }
+        vm.lifecycle.idle_hint = false
+        vm.lifecycle.last = Supervisor.now_ms()
         return done()
     }
     if method != "PUT" { return invalid_route(method, route) }
@@ -492,6 +513,17 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     }
     if vm.hot != 0 && (route == "/snapshot/async" || route == "/snapshot/working-set") {
         return bad("Hotplug snapshots require synchronous Full or Diff saves.")
+    }
+    if route == "/snapshot/finalize" {
+        if vm.phase != "Paused" || !vm.dirty || vm.hot != 0 || vm.tap != "" || vm.job == ""
+            || !fields(doc, ["directory", "max_dirty_mib"]) { return bad(INVALID) }
+        let path = path_field(doc, "directory") ?? return bad(INVALID)
+        let limit = positive_decimal(std.json.encode(doc.get("max_dirty_mib") ?? return bad(INVALID))) ?? return bad(INVALID)
+        if path != vm.job || limit > 16384 { return bad(INVALID) }
+        let rc = control_request(mut vm, "Z$limit:$path")
+        if rc == -7 { return bad("Dirty copy limit exceeded") }
+        if rc < 0 { return bad("Snapshot finalization failed ($rc)") }
+        return done()
     }
     if route == "/snapshot/async" {
         if vm.phase != "Paused" || !fields(doc, ["directory", "snapshot_type"]) { return bad(INVALID) }
@@ -519,9 +551,9 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         if kind != "Full" && (kind != "Diff" || !vm.dirty || has(doc, "memory_mode")) { return bad(INVALID) }
         let state = path_field(doc, "snapshot_path") ?? return bad(INVALID)
         let memory = path_field(doc, "mem_file_path") ?? return bad(INVALID)
-        let mode = if has(doc, "memory_mode") { string_field(doc, "memory_mode") ?? return bad(INVALID) } else { "Sparse" }
-        if mode != "Sparse" && mode != "Dense" { return bad(INVALID) }
-        let op = if kind == "Diff" { "I" } else if mode == "Dense" { "D" } else { "S" }
+        let mode = if has(doc, "memory_mode") { string_field(doc, "memory_mode") ?? return bad(INVALID) } else { "Auto" }
+        if mode != "Auto" && mode != "Sparse" && mode != "Dense" { return bad(INVALID) }
+        let op = if kind == "Diff" { "I" } else if mode == "Dense" { "D" } else if mode == "Sparse" { "s" } else { "S" }
         let rc = control_request(mut vm, "$op$state\x00$memory\x00")
         if rc < 0 { return bad("Snapshot failed ($rc)") }
         return done()
@@ -533,7 +565,10 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
         vm.prepared = reply.status == 204
         return reply
     }
-    if route == "/snapshot/load" { return load_vm(mut vm, doc) }
+    if route == "/snapshot/load" {
+        if vm.lifecycle.enabled { return bad("Configure lifecycle after restore") }
+        return load_vm(mut vm, doc)
+    }
     if route == "/boot-source" {
         for key in ["kernel_image_path", "initrd_path"] {
             if !present(doc, key) { continue }
@@ -553,10 +588,10 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     if configure(mut vm, route, doc) { done() } else { bad(INVALID) }
 }
 
-priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
+priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor, Kvm } {
     let doc = std.json.decode_value_bytes(src, 32) ?? return false
     if !fields(doc, ["machine-config", "boot-source", "vsock", "drives", "network-interfaces", "balloon", "cpu-config",
-        "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "memory-autoscaling", "memory-reservation", "pmem", "device-passthrough"]) { return false }
+        "logger", "metrics", "mmds-config", "entropy", "memory-hotplug", "memory-autoscaling", "memory-reservation", "lifecycle", "pmem", "device-passthrough"]) { return false }
     // GET /vm/config includes null and empty placeholders for absent devices.
     for key in ["cpu-config", "logger", "metrics", "entropy"] {
         if present(doc, key) { return false }
@@ -582,6 +617,7 @@ priv fn boot_config(mut vm: ApiState, src: [u8]) -> bool needs { Supervisor } {
         }
     }
     if present(doc, "mmds-config") && !configure_mmds(mut vm, doc.get("mmds-config") ?? return false) { return false }
+    if has(doc, "lifecycle") && !configure_lifecycle(mut vm, doc.get("lifecycle") ?? return false) { return false }
     start_vm(mut vm).status == 204
 }
 
@@ -686,12 +722,27 @@ priv fn serve(path: str, config: str, id: str, pooled: bool, jailed: bool) -> u8
     }
     let status: i32 = 0
     loop {
-        let ready = Supervisor.accept(mut status)
+        let timeout = lifecycle_timeout(vm, Supervisor.now_ms())
+        let ready = Supervisor.accept(mut status, timeout, serial_wake(vm))
+        if ready == 3 {
+            let reply = lifecycle_activity(mut vm)
+            if reply.status != 204 { vm.lifecycle.failure = -5 }
+            if vm.lost { return error("lost guest control", -32) }
+            continue
+        }
+        if ready == 2 {
+            lifecycle_tick(mut vm)
+            if vm.lost { return error("lost guest control", -32) }
+            continue
+        }
         if ready < 0 { return error("accept API client", ready) }
         if ready == 0 { return status.to_u8() }
         let reply = transaction(mut vm, mut buf)
         let code = if reply.status == 200 { "200 OK" } else if reply.status == 202 { "202 Accepted" } else if reply.status == 204 { "204 No Content" } else if reply.status == 413 { "413 Payload Too Large" } else { "400 Bad Request" }
         respond("HTTP/1.1 $code\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${reply.body.len}\r\n\r\n${reply.body}")
+        if vm.lost { return error("lost guest control", -32) }
+        // Continuous status polling must not keep an inactive guest alive.
+        lifecycle_tick(mut vm)
         if vm.lost { return error("lost guest control", -32) }
     }
 }

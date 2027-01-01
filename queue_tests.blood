@@ -756,3 +756,17 @@ test "seeded device fuzzing keeps split ring completions bounded" {
         }
     }
 }
+
+test "combined activation is claim-bound and shares the one-shot identity" {
+    let m = Metadata { enabled: true, identity_pending: true, token: "fresh", expires: 101 }
+    let get = "GET /latest/bloodboxer/activation HTTP/1.1\r\nX-metadata-token: "
+    provide { MetaRuntime.Test } {
+        assert std.text.contains(meta_request(mut m, "${get}fresh") ?? "", "404 Not Found")
+        assert metadata_control(mut m, "J{\"meta-data\":{\"id\":1}}") == 0
+        assert std.text.contains(meta_request(mut m, "${get}stale") ?? "", "401 Unauthorized")
+        let data = meta_request(mut m, "${get}fresh") ?? ""
+        assert std.text.contains(data, "BB010008") && std.text.contains(data, "{\"id\":1}")
+        assert std.text.contains(meta_request(mut m, "${get}fresh") ?? "", "404 Not Found")
+        assert std.text.contains(meta_request(mut m, "GET /latest/bloodboxer/identity HTTP/1.1\r\nX-metadata-token: fresh") ?? "", "404 Not Found")
+    }
+}

@@ -55,6 +55,49 @@ def compare(full, base, layers):
                 delta.close()
 
 
+def precopy(args, root, proc, sock):
+    tools = runpy.run_path(str(ROOT / "scripts/benchmark-precopy.py"))
+    job = root / "copy"
+    finish = tools["finalize"]
+    finish(sock, job, 128, 400)
+    tools["submit"](sock, job)
+    transition(sock, "Resumed")
+    check(int(request(proc, b"Y")) > 0, "zero pages during copy")
+    if args.disk:
+        proc.stdin.write(b"D")
+        check(read(proc, b"1") == b"1", "disk")
+    check(tools["wait"](sock) == "Complete", "base")
+    finish(sock, job, 128, 400)
+    transition(sock, "Paused")
+    finish(sock, root / "other", 128, 400)
+    finish(sock, job, 1, 400)
+    check(not (job/"final").exists(), "over-budget publication")
+    finish(sock, job, 128)
+    finish(sock, job, 128, 400)
+    # Independent reference, including absent pages and zero overwrites.
+    for mode in ("Dense", "Sparse", "Auto"):
+        api(sock, "/snapshot/create", dict(memory_mode=mode, snapshot_path=str(root/(mode+".state")),
+                                            mem_file_path=str(root/mode)))
+        compare(root/mode, job/"snapshot/memory", [job/"final/delta"])
+    transition(sock, "Resumed")
+    if args.disk:
+        proc.stdin.write(b"D")
+        check(read(proc, b"2") == b"2", "live disk")
+    with supervisor(args.binary, root/"clone.sock") as clone:
+        doc = dict(snapshot_path=str(job/"final/state"), resume_vm=True,
+                   mem_backend=dict(backend_type="File", backend_path=str(job/"snapshot/memory"),
+                                    diff_paths=[str(job/"final/delta")]))
+        if args.disk:
+            shutil.copyfile(job/"final/disk", root/"private")
+            doc["drive_overrides"] = [dict(drive_id="rootfs", path_on_host=str(root/"private"))]
+        api(root/"clone.sock", "/snapshot/load", doc)
+        check(request(clone, b"V") == b"64", "restored zero pages")
+        if args.disk:
+            clone.stdin.write(b"D")
+            check(read(clone, b"2") == b"2", "final disk")
+    print("Verified bounded finalization, all RAM bytes, zero overwrites and independent restore", flush=True)
+
+
 def run(args, root):
     sock = root / "api"
     profile = root / "working-set"
@@ -86,6 +129,8 @@ def run(args, root):
         read(proc, b"BB_READY\n")
         check(request(proc, b"M") == b"64", "populate")
         transition(sock, "Paused")
+        if args.precopy:
+            return precopy(args, root, proc, sock)
         capture(400)  # A fresh boot has no restore generation.
         save(sock, root, "orphan", True, 400)
         save(sock, root, "base", False)
@@ -221,6 +266,7 @@ def main():
     parser.add_argument("--binary", type=Path, default=ROOT / "bloodboxer")
     parser.add_argument("--vcpus", type=int, choices=range(1, 9), default=2)
     parser.add_argument("--memory-mib", type=int, default=256)
+    parser.add_argument("--precopy", action="store_true", help="test background copy and finalization")
     parser.add_argument("--disk", action="store_true")
     args = parser.parse_args()
     args.binary = args.binary.resolve(strict=True)

@@ -901,7 +901,7 @@ Use one HTTP/1.0 or HTTP/1.1 request per Unix socket connection. Send a
 Content-Length for a JSON body. Headers are limited to 8 KiB, bodies and
 config files to 64 KiB, and JSON nesting to 32 levels. Chunked requests
 are unsupported. The supervisor handles one request at a time. It allows
-five seconds to read each request and 20 seconds for a VM acknowledgement.
+five seconds to read each request and normally 20 seconds for a VM acknowledgement.
 A failed launch can be retried. Losing an acknowledgement after startup
 ends the instance because the supervisor cannot establish its state.
 
@@ -915,6 +915,7 @@ ends the instance because the supervisor cannot establish its state.
 | Disk | PUT /drives/{drive_id} before boot. PATCH the same ID and path to [refresh capacity](#boot-a-writable-root-disk). |
 | Attach | PUT /vsock with CID 3 or PUT /network-interfaces/{id} with a TAP name. The vsock backend supports one guest-initiated connection to port 5000. |
 | Run | PUT /actions with InstanceStart, PATCH /vm with Paused or Resumed, GET / for state |
+| Hibernation | [PUT /lifecycle](#automatic-hibernation) to configure idle timers, suspend, release memory and wake on demand. |
 | Single-use clones | [PUT /snapshot/prepare and PUT /snapshot/activate](#single-use-prepared-clones) restore a jailed VM ahead of time and claim it once. |
 | Checkpoint | [PUT /snapshot/checkpoint](#paired-disk-and-ram-checkpoints) saves a paused VM with its disk. PUT /snapshot/load with checkpoint_path creates a private disk. |
 | Save | Pause, then PUT /snapshot/create with Full or [Diff](#incremental-snapshots), snapshot_path and mem_file_path. Choose two unused paths. |
@@ -964,8 +965,12 @@ keyboard controller and block queue state. Native profiles support the original
 layout with x87, SSE and YMM components. These files are incompatible
 with Firecracker snapshots.
 
-Full snapshots default to sparse RAM files. The [Blood writer](../snapshot.blood)
-checks the first eight bytes of each 4 KiB page for long runs of populated
+Full snapshots default to `Auto`. On fresh fixed anonymous RAM the
+[Blood writer](../snapshot.blood) uses the paused process page map to
+write runs of present **and swapped** pages directly. Untouched pages
+remain holes. Populated zero pages may occupy space. Restored file
+mappings, hotplug and inaccessible page maps use the sparse scanner.
+Explicit `Sparse` also forces that scanner. It checks the first eight bytes of each 4 KiB page for long runs of populated
 pages. It can write those runs directly from paused guest RAM. A zero
 prefix is inconclusive, so mixed batches still get a full SIMD scan.
 Zero pages read back as zeros, including at the end of RAM.
@@ -975,8 +980,8 @@ the saved capacity. The gap between 3 GiB and 4 GiB takes no space
 in the file. Allocated storage depends
 on the filesystem and can grow when copying or mapping a sparse file.
 The optional Bloodboxer field `memory_mode` on `PUT /snapshot/create`
-accepts `"Sparse"` or `"Dense"`. Dense can save time on nearly full guests.
-Both use the same load request. Fixed-memory snapshots use version 1
+accepts `"Auto"`, `"Sparse"` or `"Dense"`. Dense can save time on nearly full guests.
+All three use the same load request. Fixed-memory snapshots use version 1
 for one native vCPU, version 2 for native SMP or version 3 for portable
 profiles. With a pool, the corresponding formats are version 4 for native
 and version 5 for portable. Network snapshots set an additional flag and
@@ -1000,6 +1005,93 @@ pipe. For the end-to-end tests, prepare the command and disk fixtures,
 then run `./scripts/test-snapshot.py` and `./scripts/test-snapshot.py --disk`
 from the fixture directory on Linux KVM. Add `--measure-api` to include fresh
 supervisor processes.
+
+### Automatic hibernation
+
+This opt-in [Blood supervisor policy](../lifecycle.blood) keeps one API
+socket available while the KVM child sleeps or exits. It is local to one
+supervisor on one host. Use a trusted, non-jailed guest with a serial
+console and either an initramfs or one dedicated writable regular-file
+root disk. Disable dirty tracking and vsock. A TAP must remain available
+by the same name on restore. Network packets cannot wake the VM.
+
+The [example policy](../examples/lifecycle.json) has three deadlines
+measured **from the last activity**, in whole seconds. They must be
+positive, strictly increasing and no greater than 2,147,483 seconds.
+Automatic hibernation is off until you supply a policy.
+
+| Time | GET /lifecycle state | What changes |
+| ---: | --- | --- |
+| 0 s | Running | Commands run normally. |
+| 60 s | Idle | The guest still runs. With memory autoscaling and fresh low-use reports, the shrink window drops to one second. Existing utilization, pressure and minimum-size checks still apply. |
+| 300 s | Suspended | vCPUs pause. The guest keeps its memory and pool reservation. |
+| 900 s | Hibernated | A synchronous sparse Full save finishes, then the KVM child exits and releases its pool charge. The supervisor stays up. |
+
+**Storage.** Choose an absolute private directory per VM on disk. Keep
+the directory, its parents and any root disk under the same trusted
+operator's exclusive control. The directory must belong to the supervisor
+user with no group or other access. Reserve the names `state` and `memory`.
+Both must be absent at save time. Leave enough space for the full guest
+plus device state. A RAM-backed store can keep consuming host RAM even
+when the VM process is gone.
+
+Use the [optional client](../scripts/lifecycle.py) from the project root.
+It creates the final directory with mode 0700 if absent. For example, with
+a running VM on `./api.sock` and a private working directory on disk
+
+```sh
+./scripts/lifecycle.py --socket ./api.sock enable "$PWD/sleep"
+./scripts/lifecycle.py --socket ./api.sock status
+./scripts/lifecycle.py --socket ./api.sock hibernate
+./scripts/lifecycle.py --socket ./api.sock activity
+```
+
+Pass `--policy FILE` after the directory to replace the example timers.
+The same JSON works under the top-level `lifecycle` key of a boot config.
+For an existing snapshot, first load and resume, then enable the policy.
+
+| API operation | Behavior |
+| --- | --- |
+| PUT /lifecycle | Supply the policy before boot or while running. Send `{"enabled":false}` to disable. Wake a sleeping VM first. |
+| GET /lifecycle | Read the policy, state, hibernation count and last error without extending the deadline. The count resets on reconfiguration. |
+| PUT /lifecycle/activity | Send `{}` before handing work to the guest. Wait for 204. This renews the timer and wakes an automatically sleeping VM when `wake_on_request` is true. |
+| PUT /lifecycle/wake | Send `{}` to wake explicitly even when automatic wake is off. |
+| PUT /lifecycle/hibernate | Send `{}` to save and release immediately. Repeating while hibernated is safe. |
+
+**Activity contract.** The supervisor checks recent serial input at idle
+and suspend deadlines. While asleep, an input pipe can wake it without
+consuming the command. Regular files and terminals do not provide this
+wake path. For network work, long computations and open sessions, call
+the activity endpoint before dispatch and periodically while work is
+active, at an interval shorter than the idle deadline. The VMM cannot
+infer application activity from CPU use, output or TCP connections.
+Polling status does not renew timers. A manual `PATCH /vm` pause always
+requires a manual resume. While suspended or hibernated, wake the VM
+before issuing device operations.
+
+**Recovery.** An ordinary save error during automatic hibernation resumes
+the guest and disables the policy. Inspect `last_error`, resolve storage
+conflicts and re-enable it. Saves serialize with other API operations and
+wait for storage completion without the ordinary 20-second acknowledgement
+limit. Client timeouts can leave an operation's outcome unknown. Check
+status before retrying. The VMM never replays application commands.
+
+While hibernated, the original root disk stays in place. The supervisor
+takes an advisory disk lock and checks file identities and change times
+across the handoff. This resumes the same VM using its existing disk.
+Use [paired checkpoints](#paired-disk-and-ram-checkpoints) to clone a VM.
+A changed file or a failed pool admission prevents wake. The files remain
+available for inspection or retry. After a failed serial wake, resolve the
+error and use an explicit wake. Successful restore removes the two names.
+The restored guest can retain private mappings of the backing file until
+it exits. Account for that storage during the next save.
+
+The live supervisor holds the timer and file identity records. If it exits
+while hibernated, automatic wake is unavailable. Recover only a verified
+completed, unconsumed Full pair with the original root disk and compatible
+build through `PUT /snapshot/load`. A directory left by a crash alone is
+insufficient evidence that a guest is safe to resume. See the [measurements
+and KVM tests](../benchmarks/intel-hibernate/README.md).
 
 ### Single-use prepared clones
 
@@ -1063,6 +1155,56 @@ Until activation, read-only queries remain available. Direct metadata
 updates, ordinary resume and all other mutations are rejected. The
 existing `/snapshot/load` path keeps its original behavior. See the
 [measured preparation and activation costs](../benchmarks/intel-isolated/README.md).
+
+### Combined activation and batch clients
+
+A trusted guest init can start [refresh-identity](../guest/identity/main.blood)
+before freezing the template. Give the helper a private stdin pipe and
+capture stdout privately. Keep the writer empty until restore. Close the
+unused pipe ends in both processes. Do not start user code or put a seed,
+token or tenant configuration in the template.
+
+After the controller claims a prepared jail, get a **fresh** MMDS V2
+token and request `GET /latest/bloodboxer/activation` with that token.
+The octet-stream body contains the following fields in order.
+
+| Bytes | Meaning |
+| --- | --- |
+| 0–3 | ASCII `BB01` |
+| 4–7 | Four lowercase hex digits giving the encoded metadata length |
+| 8–103 | Same 96 hex bytes as the one-use identity endpoint |
+| 104 onward | JSON value of `meta-data`, 1–1,024 encoded bytes |
+
+Write the complete response body to the helper and close stdin. Require
+exit code 0 and exactly the expected metadata on stdout before accepting
+commands. The helper validates framing and seed encoding, reseeds Linux,
+replaces machine ID, sets hostname and returns the metadata. The caller
+must validate the metadata against its application contract. Discard the
+clone on a timeout, lost response or unexpected identity. Never log the
+record. The VMM serves it only after `/snapshot/activate`, before the first
+document replacement. A successful read consumes **both** identity routes.
+For larger payloads or ordinary restores, keep the separate V2 requests
+and the 96-byte helper input. [The test init](../tests/clone-init.c) exercises
+both paths.
+
+For up to 128 trusted local API sockets, the optional Linux client
+`bloodboxer activate-batch claim SOCKET...` takes one nonempty JSON object
+per socket on stdin, each prefixed by its unsigned two-byte big-endian
+length (maximum 2,048 input bytes). Supply all frames in argument order.
+After connecting, the client writes byte `0xff` to stdout. Immediately
+send byte `0x01` on stdin to release the batch. Each following output
+byte is the zero-based index of one completed HTTP 204 response, in
+completion order. Wait for a zero exit and check every expected index.
+The release starts a five-second response deadline. Arrange a caller
+timeout for input and preconnection. The API also limits idle peers.
+A failed batch can leave some guests running. Discard unconfirmed
+instances and never replay a claim. This transport reports supervisor
+responses only. Independently check guest readiness.
+
+The `split` client mode uses PUT /mmds followed by PATCH /vm on ordinary
+paused VMs for interoperability tests. It cannot claim a prepared jail.
+See [benchmark-isolated.py](../scripts/benchmark-isolated.py) for framing
+and [measurements](../benchmarks/intel-latency/README.md) for costs.
 
 ### Guest time while paused
 
@@ -1256,6 +1398,47 @@ requires a synchronous save or a new full snapshot.
 See the [client example and crash tests](../scripts/test-persist.py) and
 [performance results](../benchmarks/intel-persist/README.md). Process
 failure tests do not establish power-loss safety on physical storage.
+
+### Finalizing a background copy
+
+For a fixed-memory serial guest with `track_dirty_pages` enabled, an
+optional second pause can capture changes made during an asynchronous
+Full save. The first generation remains immutable. The second generation
+depends on its base. This path excludes network interfaces, vsock and
+virtio-mem. An attached root disk requires reflink support in the job
+directory. Keep all files in a private trusted directory.
+
+1. Start an [asynchronous Full](#asynchronous-snapshots) in a new directory,
+   resume and poll until the base reports `Complete`. Retain the matching
+   original disk if the base must also be independently usable. Do not
+   take intervening RAM snapshots.
+2. Quiesce applications as needed and pause again. Send
+   `PUT /snapshot/finalize` with the same directory and a positive
+   `max_dirty_mib` limit up to 16,384. For example, the following
+   request permits at most 128 MiB of dirty RAM.
+
+```json
+{"directory":"/var/lib/bloodboxer/point-1","max_dirty_mib":128}
+```
+
+3. A 204 response means the final state, packed delta and optional
+   private disk have been synced and published under `final/`. Resume
+   explicitly. The limit covers changed page bytes only. If exceeded,
+   the VM remains paused with its dirty union intact. Retry with a
+   higher limit or take a new Full. Other failures or lost responses
+   can leave files behind. Keep the previous generation and use a
+   fresh job. Never load `finishing/`. The async status API describes
+   the **base only**.
+4. Load `final/state` with a File backend using `snapshot/memory` as
+   `backend_path` and `final/delta` as the sole entry of `diff_paths`.
+   For a disk VM supply a new writable clone of `final/disk` as the drive
+   override. Keep the matching generation together. The standard
+   incremental format does not authenticate a disk supplied by the caller.
+
+[Measurements](../benchmarks/intel-latency/README.md) include both pauses,
+guest work and elapsed time until publication. Heavy writes can slow
+down while the forked writer holds the original pages. Prefer a single
+synchronous save when completion time matters more than interruption.
 
 ### Working set prefetch
 

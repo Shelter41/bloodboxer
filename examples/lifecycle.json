@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "directory": "/var/lib/bloodboxer/vm-1/hibernate",
+  "idle_after_seconds": 60,
+  "suspend_after_seconds": 300,
+  "hibernate_after_seconds": 900,
+  "wake_on_request": true
+}

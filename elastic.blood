@@ -32,7 +32,7 @@ priv fn configure_reservation(mut vm: ApiState, doc: std.json.Value) -> Reply {
 priv fn reservation_status(mut vm: ApiState) -> Reply needs { Supervisor } {
     if !vm.policy.elastic { return bad("No elastic reservation configured") }
     let profile = reservation(vm.policy)
-    if vm.phase == "Not started" { return ok("{\"profile\":$profile,\"allocation\":null}") }
+    if vm.phase == "Not started" || vm.phase == "Hibernated" { return ok("{\"profile\":$profile,\"allocation\":null}") }
     // Read the actual lease from the device loop, including pending
     // growth and partially completed unplug. Never infer it from RSS.
     let word = control_request(mut vm, ['A', 4])

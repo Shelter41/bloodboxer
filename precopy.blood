@@ -1,0 +1,73 @@
+namespace bloodboxer
+
+// A budget limits final copy volume, not latency. Retain all dirty bits on
+// rejection so the caller can retry with a higher limit or take a Full.
+@budget(max_heap_allocs: 0)
+priv fn within_dirty_budget(bits: [u8], limit: u64) -> bool {
+    let at = 0u64
+    let left = limit
+    loop {
+        let .Some(run) = dirty_extent(bits, mut at) else { return true }
+        let bytes = run.end - run.start
+        if bytes > left { return false }
+        left -= bytes
+    }
+}
+
+// The immutable async Full is the base. Only the final directory advertises
+// the later point in time. Keep the parent and bitmap until the rename and
+// directory sync succeed, including on disk clone or sync failures.
+priv fn finalize_copy(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock,
+                      serial: [u8], mem: MemDevice, nic: Nic, balloon: Balloon, disk: Disk,
+                      msg: [u8]) -> i32 needs { Kvm, HostIo, DirtyPages, GuestMemory } {
+    if !ram.tracking || ram.hot != 0 || nic.id != "" { return -95 }
+    let raw = std.bytes.to_str(msg) ?? return -22
+    let split = std.text.split_once(raw, ":") ?? return -22
+    let limit = positive_decimal(split.before) ?? return -22
+    if limit > 16384 { return -22 }
+    let path = split.after
+    let rc = settle_save(mut log)
+    if rc < 0 { return rc }
+    if log.depth != 0 || saved_status(path, log.parent) != 0 { return -116 }
+    let job = own_file(open_path(path, JOB_FLAGS)) catch { e => return e.rc }
+    defer close_handle(move job)
+    Kvm.lock(job.fd, 6) catch { e => return -e.code }
+    let existing = Kvm.openat(job.fd, c"final", JOB_FLAGS, 0) catch { e => -e.code }
+    if existing >= 0 { kvm_close(existing); return -17 }
+    if existing != -2 { return existing }
+    rc = collect_dirty(vm, ram, mut log)
+    if rc < 0 { return rc }
+    if !within_dirty_budget(log.bits, limit * MIB) { return -7 }
+    let name: [u8; 16] = [0; 16]
+    if !terminate_path("finishing", mut name) { return -22 }
+    Kvm.mkdir(job.fd, name, 448) catch { e => return -e.code }
+    let dir = Kvm.openat(job.fd, c"finishing", JOB_FLAGS, 0) catch { e => return -e.code }
+    defer kvm_close(dir)
+    let target = "/proc/self/fd/$dir"
+    if disk.fd >= 0 {
+        rc = clone_disk(disk.fd, disk.sectors * 512, "$target/disk")
+        if rc < 0 { return rc }
+    }
+    let state = "$target/state"
+    rc = save_snapshot(vm, mut log, cpus, ram, stamp, serial, mem, nic, balloon,
+                       state, "$target/delta", 'L')
+    if rc < 0 { return rc }
+    let bytes = 0u64
+    let meta = own_file(kvm_image_open(state, mut bytes)) catch { e => return e.rc }
+    defer close_handle(move meta)
+    let id: [u8; 16] = [0; 16]
+    rc = kvm_image_read(meta.fd, 24, mut id)
+    if rc < 0 { return rc }
+    Kvm.sync_dir(dir) catch { e => return -e.code }
+    Kvm.publish(job.fd, c"finishing", job.fd, c"final", 1) catch { e => return -e.code }
+    Kvm.sync_dir(job.fd) catch { e => return -e.code }
+    commit_generation(mut log, id, 1)
+    0
+}
+
+test "final copy budget counts noncontiguous dirty pages including zero overwrites" {
+    let bits: [u8; 3] = [129, 255, 1]
+    assert within_dirty_budget(bits, 11 * SNAP_PAGE)
+    assert !within_dirty_budget(bits, 11 * SNAP_PAGE - 1)
+    assert within_dirty_budget([0], 0)
+}

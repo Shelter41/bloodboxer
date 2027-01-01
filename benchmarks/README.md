@@ -5,6 +5,7 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 | Experiment | Measurements |
 | --- | --- |
+| [Activation and snapshot latency](intel-latency/README.md) | Batched claims and guest setup, synchronous saves, tracked Firecracker first Diff, background copy and final pause |
 | [Prepared jails](intel-isolated/README.md) | Cold launch, preparation, activation, first synced command and repeated exec at 1–100 simultaneous clones |
 | [Security and isolation](intel-security/README.md) | Cold launch under the same systemd policy, seccomp checks and first verified command at 1–50 concurrent restores |
 | [Paired elastic checkpoints](intel-checkpoint/README.md) | First network command, disk and RAM pairing, crash recovery and shared memory across 1–50 clones |

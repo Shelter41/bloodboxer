@@ -26,6 +26,7 @@ if [ "$(uname -sm)" = "Linux x86_64" ]; then
         build/bloodboxer security-check
         ./scripts/check-reference.py build/bloodboxer
         ./scripts/test-api.py build/bloodboxer
+        timeout 30 ./scripts/test-activation.py build/bloodboxer
         ./scripts/test-cow.py build/bloodboxer
     fi
     ./scripts/test-resize-client.py

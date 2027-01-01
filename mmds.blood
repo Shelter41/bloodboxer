@@ -4,6 +4,7 @@ namespace bloodboxer
 // document, token, connection or host file descriptor enters the NIC record.
 priv struct Metadata {
     enabled: bool = false,
+    claimed: bool = false,
     identity_pending: bool = false,
     mac: u64 = 0,
     data: str = "{}",
@@ -32,6 +33,8 @@ priv fn configure_mmds(mut vm: ApiState, doc: std.json.Value) -> bool {
 priv fn metadata_control(mut m: Metadata, msg: [u8]) -> i32 {
     if !m.enabled || msg.len < 2 || msg.len > 51201 { return -22 }
     let data = std.bytes.to_str(msg[1..msg.len]) ?? return -22
+    // A replacement document must never redeem an earlier claim.
+    m.claimed = msg[0] == 'J'
     m.data = data.clone()
     0
 }
@@ -82,8 +85,17 @@ priv fn meta_request(mut m: Metadata, raw: str) -> Option<str> needs { MetaRunti
     // The guest init consumes this after restore, before starting users.
     // The first 16 bytes are public identity, the remaining 32 are seed
     // material. Neither is stored in the user's document or the NIC record.
-    if head.route == "/latest/bloodboxer/identity" {
+    let combined = head.route == "/latest/bloodboxer/activation"
+    if combined || head.route == "/latest/bloodboxer/identity" {
+        if combined && !m.claimed { return .Some(meta_response("404 Not Found", "text/plain", "")) }
         if !m.identity_pending { return .Some(meta_response("404 Not Found", "text/plain", "")) }
+        let payload = ""
+        if combined {
+            let doc = std.json.decode_value_bytes(m.data, 32) ?? return .None
+            let value = doc.get("meta-data") ?? return .Some(meta_response("404 Not Found", "text/plain", ""))
+            payload = std.json.encode(value)
+            if payload.len > 1024 { return .Some(meta_response("413 Payload Too Large", "text/plain", "")) }
+        }
         let seed: [u8; 48] = [0; 48]
         if !MetaRuntime.entropy(mut seed) { return .None }
         let hex: [u8; 96] = [0; 96]
@@ -93,7 +105,16 @@ priv fn meta_request(mut m: Metadata, raw: str) -> Option<str> needs { MetaRunti
             hex[2*i+1] = digits.byte((seed[i] & 15).to_u64())
         }
         m.identity_pending = false
-        return .Some(meta_response("200 OK", "text/plain", std.bytes.to_str(hex) ?? return .None))
+        let id = std.bytes.to_str(hex) ?? return .None
+        if combined {
+            let size: [u8; 4] = [0; 4]
+            for i in 0..4 {
+                size[3-i] = digits.byte((payload.len >> (4*i).to_u8()) & 15)
+            }
+            let length = std.bytes.to_str(size) ?? return .None
+            return .Some(meta_response("200 OK", "application/octet-stream", "BB01$length$id$payload"))
+        }
+        return .Some(meta_response("200 OK", "text/plain", id))
     }
     let value = std.json.decode_value_bytes(m.data, 32) ?? return .None
     for part in std.text.split(head.route, "/") {

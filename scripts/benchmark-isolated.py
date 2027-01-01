@@ -11,6 +11,7 @@ import pwd
 import re
 import runpy
 import secrets
+import select
 import shutil
 import subprocess as sp
 import sys
@@ -126,7 +127,7 @@ def seed(root, name, account):
     return template, address
 
 
-def load(sock, name):
+def load(sock, name, batch=False):
     body = dict(network_overrides=[dict(iface_id='eth0', host_dev_name='tap0')],
                 drive_overrides=[dict(drive_id='rootfs', path_on_host='/vm/clone')], resume_vm=False)
     if name == 'firecracker':
@@ -134,7 +135,7 @@ def load(sock, name):
                     mem_backend=dict(backend_type='File', backend_path='/vm/template/snapshot/memory'))
     else:
         body.update(checkpoint_path='/vm/template')
-    api(sock, '/snapshot/prepare' if name == 'bloodboxer' else '/snapshot/load', body)
+    api(sock, '/snapshot/prepare' if name == 'bloodboxer' or (batch and name == 'previous') else '/snapshot/load', body)
     check(api(sock, '/mmds', None, 'GET', 200) == {}, 'inherited document')
 
 
@@ -149,14 +150,53 @@ def activate(sock, name, tenant):
         api(sock, '/vm', dict(state='Resumed'), 'PATCH')
 
 
-def cohort(root, name, accounts, template, address, commands, preflight=False):
+def cohort(root, name, accounts, template, address, commands, preflight=False, batch=False, combined=False):
     # Start every measurement in the round on a common clock, before the
     # workers wake up. This includes client scheduling delay under load.
     released = 0
+    client_setup = 0
+    inputs = [None] * len(accounts)
+    done = [threading.Event() for _ in accounts]
+    client = reader = None
+    errors = []
+
+    def next_byte():
+        check(select.select([client.stdout], [], [], 10)[0], 'activation batch timeout')
+        data = client.stdout.read(1)
+        check(data, 'activation batch exited early')
+        return data[0]
+
+    def completions():
+        try:
+            for _ in accounts:
+                index = next_byte()
+                check(index < len(accounts) and not done[index].is_set(), 'invalid completion')
+                done[index].set()
+            check(client.wait(timeout=5) == 0, 'batch client failed')
+        except BaseException as e:
+            errors.append(e)
+            for event in done:
+                event.set()
+            gate.abort()
 
     def release():
-        nonlocal released
-        released = now()
+        nonlocal released, client, reader, client_setup
+        if batch and client is None and all(inputs):
+            begin = now()
+            mode = 'split' if name == 'firecracker' else 'claim'
+            client = sp.Popen([binaries['bloodboxer'], 'activate-batch', mode, *(x[0] for x in inputs)],
+                              stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+            for _, doc in inputs:
+                raw = json.dumps(doc).encode()
+                check(client.stdin.write(len(raw).to_bytes(2, 'big') + raw) == len(raw)+2, 'short frame')
+            check(next_byte() == 255, 'batch startup')
+            reader = threading.Thread(target=completions)
+            reader.start()
+            client_setup = elapsed(begin)
+            released = now()
+            client.stdin.write(bytes([1]))
+        else:
+            released = now()
 
     gate = threading.Barrier(len(accounts), action=release, timeout=80)
     namespaces, machines, tenants = set(), set(), set()
@@ -175,7 +215,7 @@ def cohort(root, name, accounts, template, address, commands, preflight=False):
                 with jail(directory, name, account, template) as (sock, udp, pid, ns, group):
                     udp.connect(address)
                     start_load = now()
-                    load(sock, name)
+                    load(sock, name, batch)
                     load_ms = elapsed(start_load)
                     prepared_ms = elapsed(start)
                     prepared_kib = int((group / 'memory.current').read_text()) // 1024
@@ -190,11 +230,20 @@ def cohort(root, name, accounts, template, address, commands, preflight=False):
                         check(ns not in namespaces, 'shared netns')
                         namespaces.add(ns)
                     tenant = secrets.token_hex(16)
+                    index = accounts.index(account)
+                    if batch:
+                        doc = {'meta-data': {'id': tenant}}
+                        if name == 'firecracker':
+                            doc['latest'] = {'bloodboxer': {'identity': secrets.token_hex(48)}}
+                        inputs[index] = sock, doc
                     gate.wait()
                     start = released
-                    activate(sock, name, tenant)
+                    if batch:
+                        check(done[index].wait(15) and not errors, 'missing batch completion')
+                    else:
+                        activate(sock, name, tenant)
                     activate_ms = elapsed(start)
-                    udp.send(b'F' if name == 'firecracker' else b'G')
+                    udp.send(b'F' if name == 'firecracker' else b'A' if combined and name == 'bloodboxer' else b'G')
                     machine = udp.recv(128)
                     check(re.fullmatch(b'[0-9a-f]{32}', machine), 'machine ID')
                     expected = {'id': tenant}
@@ -218,24 +267,41 @@ def cohort(root, name, accounts, template, address, commands, preflight=False):
                         samples.append(elapsed(t))
                     gate.wait()
                     udp.send(b'Q')
+                    if name == 'bloodboxer' and combined:
+                        check(udp.recv(32) == b'consumed', 'activation record replay')
                     for _ in range(500):
                         if not Path(f'/proc/{pid}').exists():
                             break
                         time.sleep(.01)
                 storage = clone_disk.verify(target, expected)
                 check(storage['shared_kib'] > 0, 'lost reflink')
-                return dict(prepare_ms=prepared_ms, prepared_kib=prepared_kib, load_ms=load_ms, activate_ms=activate_ms,
+                return dict(client_setup_ms=client_setup, prepare_ms=prepared_ms, prepared_kib=prepared_kib, load_ms=load_ms, activate_ms=activate_ms,
                             ready_ms=ready, first_ms=first, commands_ms=samples)
         except BaseException:
             gate.abort()
             raise
 
-    with ThreadPoolExecutor(len(accounts)) as workers:
-        futures = [workers.submit(run, account) for account in accounts]
-        for future in futures:
-            if future.exception() and not isinstance(future.exception(), threading.BrokenBarrierError):
-                raise future.exception()
-        return [f.result() for f in futures]
+    def collect():
+        with ThreadPoolExecutor(len(accounts)) as workers:
+            futures = [workers.submit(run, account) for account in accounts]
+            for future in futures:
+                if future.exception() and not isinstance(future.exception(), threading.BrokenBarrierError):
+                    raise future.exception()
+            return [f.result() for f in futures]
+
+    try:
+        return collect()
+    finally:
+        if client:
+            if reader:
+                reader.join(timeout=12)
+            if client.poll() is None:
+                client.kill()
+            client.wait()
+            client.stdout.close()
+            client.stdin.close()
+        if errors:
+            raise errors[0]
 
 
 def check_disposal(root, template, account):
@@ -301,6 +367,8 @@ def main():
     parser.add_argument('--counts', type=int, nargs='+', default=[1, 10, 50])
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--commands', type=int, default=10)
+    parser.add_argument('--batch', action='store_true', help='preconnect all clients and use Blood polling')
+    parser.add_argument('--combined', action='store_true', help='use the one-use Bloodboxer activation record')
     parser.add_argument('--only', choices=binaries)
     args = parser.parse_args()
     accounts = [pwd.getpwnam(user) for user in args.users]
@@ -310,9 +378,13 @@ def main():
     for account in accounts:
         check(account.pw_uid and not Path(f'/sys/fs/cgroup/system.slice/bloodboxer-{account.pw_uid}.service').exists(),
               'account in use')
+    if args.batch and max(args.counts) > 128:
+        parser.error('batch limit is 128')
     names = [args.only] if args.only else list(binaries)
     files = [*(binaries[n] for n in names), launcher, ROOT / 'jailed.ext4', ROOT / 'vmlinux', ROOT / 'tests/disk-cmdline']
-    result = dict(kernel=platform.release(), hashes={f.name: clone_disk.digest(f) for f in files},
+    if args.batch:
+        files.append(binaries['bloodboxer'])
+    result = dict(batch=args.batch, combined=args.combined, kernel=platform.release(), hashes={f.name: clone_disk.digest(f) for f in files},
                   rounds=args.rounds, commands=args.commands, samples=[])
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -322,12 +394,12 @@ def main():
             seeds[name] = seed(root, name, accounts[0])
             if name == 'bloodboxer':
                 check_disposal(root, seeds[name][0], accounts[0])
-            cohort(root, name, accounts[:1], *seeds[name], 1, True)
+            cohort(root, name, accounts[:1], *seeds[name], 1, True, args.batch, args.combined)
         for count in args.counts:
             for i in range(args.rounds):
                 for name in names:
                     print(name, count, i + 1, file=sys.stderr)
-                    rows = cohort(root, name, accounts[:count], *seeds[name], args.commands)
+                    rows = cohort(root, name, accounts[:count], *seeds[name], args.commands, batch=args.batch, combined=args.combined)
                     result['samples'].append(dict(name=name, count=count, round=i+1, rows=rows))
                 names.append(names.pop(0))
     print(json.dumps(result, indent=2))

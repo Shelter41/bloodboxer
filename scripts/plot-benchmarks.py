@@ -340,11 +340,31 @@ def reservations():
     fig.savefig(ASSETS / "intel-reservation.png", dpi=180)
 
 
+def latency():
+    runs = load("latency/batch")["samples"]
+    rows = []
+    for count in (1, 10, 50):
+        numbers = [statistics.median(r["first_ms"] for g in runs
+                                     if g["count"] == count and g["name"] == name for r in g["rows"])
+                   for name in ("bloodboxer", "firecracker")]
+        rows.append((f"First reply × {count}", numbers))
+    saves = load("latency/persist")["median"]
+    for title, case, mode, metric in [
+            ("Base completion", "full", "sync", "completion_ms"),
+            ("Base interruption", "full", "async", "interruption_ms"),
+            ("Delta completion", "diff", "sync", "completion_ms"),
+            ("Delta interruption", "diff", "async", "interruption_ms")]:
+        rows.append((title, [saves[name][case][metric] for name in (mode, "firecracker-first-diff")]))
+    chart("latency", "First commands and snapshots on Intel KVM",
+          "Prepared jails   /   1 GiB snapshot, tracked first Diff on Firecracker   /   64 MiB changed", rows)
+
+
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     clones("clones", "clones/paired", "Network restore to first command reply", "1 vCPU, 256 MiB per guest")
     clones("cow", "cow/reflink", "Ubuntu disk clone to first synced command reply",
            "RAM-backed XFS   /   Reflinks for both VMMs")
+    latency()
     reservations()
     memory_pool()
     reclamation()

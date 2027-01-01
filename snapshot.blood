@@ -155,7 +155,22 @@ priv fn populated_prefix(start: u64, end: u64) -> Option<u64> needs { GuestMemor
     .Some(at)
 }
 
-priv fn sparse_ram(fd: i32, ram: Ram) -> i32 needs { GuestMemory, Kvm, HostIo } {
+priv fn sparse_ram(fd: i32, ram: Ram, auto: bool) -> i32 needs { GuestMemory, Kvm, HostIo } {
+    // Only absent anonymous pages are known zero. A missing file-backed
+    // page can hold snapshot bytes. Never omit swapped pages or infer
+    // holes from mincore. Fall back to the scanner on any pagemap error.
+    if auto && ram.anonymous && ram.hot == 0 {
+        let bits = Vec.filled<u8>(ram.bytes / (SNAP_PAGE * 8), 0)
+        if mapped_pages(ram, true, mut bits) == 0 {
+            let at: u64 = 0
+            loop {
+                let .Some(run) = dirty_extent(bits, mut at) else { break }
+                let rc = host_disk_io(fd, ram.base, ram.bytes, run.start, run.end - run.start, SNAP_PAGE + run.start, 1)
+                if rc < 0 { return rc }
+            }
+            return 0
+        }
+    }
     let batch: [u8; 65536] = [0; 65536]
     let base: u64 = 0
     while base < ram.bytes {
@@ -233,8 +248,8 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
     let backing = own_file(kvm_exclusive(memory)) catch { e => return e.rc }
     let fd = backing.fd
     // A checkpoint is a standalone branch, never a new Diff parent.
-    if ram.tracking && kind != 'B' { rc = collect_dirty(vm, ram, mut log) }
-    if rc == 0 && kind == 'I' {
+    if ram.tracking && kind != 'B' && kind != 'L' { rc = collect_dirty(vm, ram, mut log) }
+    if rc == 0 && (kind == 'I' || kind == 'L') {
         if ram.hot != 0 { clear_hole_marks(mut log, ram, mem) }
         rc = write_diff(fd, ram, image, log, mem)
     } else if rc == 0 {
@@ -242,7 +257,7 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
         if rc == 0 { rc = kvm_image_write(fd, 0, image[0..40]) }
         if rc == 0 {
             rc = if kind == 'D' { host_disk_io(fd, ram.base, ram.bytes, 0, ram.bytes, SNAP_PAGE, 1) }
-                else { sparse_ram(fd, ram) }
+                else { sparse_ram(fd, ram, kind != 's') }
             if rc == 0 && ram.hot != 0 { rc = save_hot_ram(fd, ram, mem, kind == 'D') }
         }
     }
@@ -257,7 +272,7 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
         if rc < 0 { let _ = kvm_remove_file(state) }
     }
     if rc < 0 { let _ = kvm_remove_file(memory) }
-    else if ram.tracking && kind != 'B' {
+    else if ram.tracking && kind != 'B' && kind != 'L' {
         let depth = if kind == 'I' { log.depth + 1 } else { 0u64 }
         commit_generation(mut log, image[24..40], depth)
     }
@@ -265,7 +280,7 @@ priv fn save_snapshot(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: P
 }
 
 priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: PauseClock, serial: [u8], mem: MemDevice, nic: Nic, balloon: Balloon, msg: [u8], allowed: bool) -> i32 needs { DirtyPages, HostIo, Kvm, GuestMemory } {
-    if !allowed || (nic.id != "" && (msg.len == 0 || (msg[0] != 'S' && msg[0] != 'D'))) { return -95 }
+    if !allowed || (nic.id != "" && (msg.len == 0 || (msg[0] != 'S' && msg[0] != 's' && msg[0] != 'D'))) { return -95 }
     if msg.len > 1 && msg[0] == 'W' {
         if !log.can_profile { return -22 }
         return record_work(ram, log.parent, msg[1..msg.len])
@@ -273,7 +288,7 @@ priv fn handle_save(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, stamp: Pau
     if msg.len > 1 && (msg[0] == 'd' || msg[0] == 'i') {
         return save_snapshot(vm, mut log, cpus, ram, stamp, serial, mem, nic, balloon, msg[1..msg.len], "", msg[0])
     }
-    if msg.len < 5 || (msg[0] != 'S' && msg[0] != 'D' && msg[0] != 'I') || msg[msg.len - 1] != 0 { return -22 }
+    if msg.len < 5 || (msg[0] != 'S' && msg[0] != 's' && msg[0] != 'D' && msg[0] != 'I') || msg[msg.len - 1] != 0 { return -22 }
     let sep: u64 = 0
     for i in 1..msg.len - 1 {
         if msg[i] == 0 {
@@ -327,6 +342,13 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
             if rc == -5 || control_ack(cpus.control, rc) < 0 { return -5 }
             continue
         }
+        // Sleeping guests keep their own disk. The supervisor must never
+        // bind the saved RAM to a replacement at the original path.
+        if n > 1 && msg[0] == 'V' {
+            let rc = kvm_disk_matches(disk.fd, msg[1..n.to_u64()])
+            if control_ack(cpus.control, rc) < 0 { return -32 }
+            continue
+        }
         if n > 1 && msg[0] == 'C' {
             let rc = clone_disk(disk.fd, disk.sectors * 512, msg[1..n.to_u64()])
             if control_ack(cpus.control, rc) < 0 { return -32 }
@@ -339,6 +361,12 @@ priv fn paused_vm(vm: i32, mut log: DirtyLog, cpus: Cpus, ram: Ram, regs: [u8; 1
         }
         // A paused drive refresh can change capacity and IRQ state between saves.
         save_devices(regs, ctl, disk, mut serial)
+        if n > 1 && msg[0] == 'Z' && allowed {
+            let rc = finalize_copy(vm, mut log, cpus, ram, stamp, serial, mem, nic, balloon,
+                                   disk, msg[1..n.to_u64()])
+            if control_ack(cpus.control, rc) < 0 { return -32 }
+            continue
+        }
         if n > 1 && msg[0] == 'B' && allowed && disk.fd >= 0 {
             let rc = save_checkpoint(vm, mut log, cpus, ram, stamp, serial, mem, nic, balloon, disk,
                                      msg[1..n.to_u64()])

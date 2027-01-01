@@ -40,6 +40,7 @@ priv fn export_config(vm: ApiState) -> str {
     }
     let scaling = if vm.policy.elastic { ",\"memory-reservation\":${reservation(vm.policy)}" }
         else if vm.policy.ceiling == 0 { "" } else { ",\"memory-autoscaling\":${scale_json(vm.policy)}" }
+    let lifecycle = if vm.lifecycle.enabled { ",\"lifecycle\":{${lifecycle_fields(vm.lifecycle)}}" } else { "" }
     let kernel = std.json.encode(vm.kernel)
     let initrd = optional_string(vm.initrd)
     let args = if vm.custom_args { std.json.encode(vm.cmd) } else { "null" }
@@ -63,7 +64,7 @@ priv fn export_config(vm: ApiState) -> str {
         let uds = std.json.encode(vm.vsock)
         "{\"guest_cid\":3,\"uds_path\":$uds}"
     }
-    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":$balloon,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":$mmds,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":${hot}${scaling},\"device-passthrough\":[]}"
+    "{\"boot-source\":$boot,\"machine-config\":$machine,\"drives\":$drives,\"network-interfaces\":$net,\"vsock\":$vsock,\"balloon\":$balloon,\"cpu-config\":null,\"logger\":null,\"metrics\":null,\"mmds-config\":$mmds,\"entropy\":null,\"pmem\":[],\"memory-hotplug\":${hot}${scaling}${lifecycle},\"device-passthrough\":[]}"
 }
 
 priv fn present(doc: std.json.Value, key: str) -> bool {

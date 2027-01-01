@@ -216,6 +216,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
     if devices.block is .Some(image) && !apply_block(mut disk, image) { return error("restore block queue", -22) }
     let regs = devices.uart
     let rx = receiver()
+    let last_input = 0i64
     let ctl = devices.controller
     let event = Exit { reason: 0, port: 0, value: 0, direction: 0 }
     let mode = control_mode(cpus)
@@ -253,12 +254,17 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                 .Pause => {
                     // A live metadata or memory update wakes the device loop
                     // without draining the vCPUs or synchronizing the disk.
-                    if (ram.reporting || ram.hot != 0 || meta.enabled) && parked == 0 && !initial {
+                    if mode != 0 && parked == 0 && !initial {
                         let msg: [u8; 51201] = [0; 51201]
                         let n = control_receive(cpus.control, mut msg, true)
                         if n < 0 { return error("device control", n) }
                         if n > 0 {
-                            let rc = if msg[0] == 'F' && ram.reporting { report_status(balloon) }
+                            let rc = if n == 1 && msg[0] == 'U' {
+                                    // Passive serial activity only. Output (e.g. logs)
+                                    // must not keep an abandoned guest running.
+                                    if last_input == 0 { 2147483647i32 }
+                                    else { std.num.min<i64>(2147483647, kvm_scale_ms() - last_input).to_i32() }
+                                } else if msg[0] == 'F' && ram.reporting { report_status(balloon) }
                                 else if msg[0] == 'N' { metadata_control(mut meta, msg[0..n.to_u64()]) }
                                 else { memory_control(mut mem, vm, msg[0..n.to_u64()]) }
                             if rc == -5 || control_ack(cpus.control, rc) < 0 { return error("device control", -5) }
@@ -301,6 +307,7 @@ priv fn run_loop(mut log: DirtyLog, vm: i32, cpus: Cpus, size: u64, stdin: bool,
                         let before = serial_level(regs, rx)
                         let rc = receive_serial(mut rx)
                         if rc < 0 { return error("serial input", rc) }
+                        if mode != 0 && rx.next < rx.end { last_input = kvm_scale_ms() }
                         let after = serial_level(regs, rx)
                         if before != after && kvm_irq(vm, 4, after) < 0 { return error("serial IRQ", -5) }
                     }

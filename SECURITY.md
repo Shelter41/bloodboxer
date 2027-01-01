@@ -113,6 +113,14 @@ response. The first 16 decoded bytes identify the clone. The next 32 come
 from host getrandom for the guest kernel. This endpoint is consumed once,
 outside the saved metadata document. On any failure discard the clone.
 
+The [combined activation record](docs/guide.md#combined-activation-and-batch-clients)
+is an alternative for prepared guests. Its seed shares the same one-use
+gate. Treat both helper pipes as sensitive. The guest must trust the
+controller, validate the returned metadata and finish initialization
+before yielding to users. Batch activation is a group of independent
+claims. On partial failure reconcile every socket and discard uncertain
+guests. Use only trusted, stable Unix socket paths.
+
 The helper needs guest root with permission to reseed via /dev/urandom,
 write /etc/machine-id and set the hostname. It must run before software
 caches the new identity. The [test guest](tests/clone-init.c) exercises

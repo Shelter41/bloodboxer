@@ -35,6 +35,7 @@ static int request(const char *token, int expected, char **body) {
         "%s HTTP/1.1\r\nHost: 169.254.169.254\r\nAccept: application/json\r\n"
         "Connection: close\r\n%s: %s\r\n\r\n",
 #ifdef JAILED_CLONE
+        identity == 2 ? "GET /latest/bloodboxer/activation" :
         identity ? "GET /latest/bloodboxer/identity" :
 #endif
         token ? "GET /meta-data" : "PUT /latest/api/token",
@@ -91,6 +92,24 @@ int main(int argc, char **argv) {
     char *body, old[1024], token[1024], buf[128], action;
     CHECK(!request(NULL, 200, &body) && strlen(body) < sizeof old);
     strcpy(old, body);
+#ifdef JAILED_CLONE
+    // Start the trusted helper before freezing, without any tenant input.
+    mkdir("/etc", 0755);
+    mknod("/dev/urandom", S_IFCHR | 0600, makedev(1, 9));
+    int channel[2], output[2];
+    CHECK(!pipe(channel) && !pipe(output));
+    pid_t helper = fork();
+    CHECK(helper >= 0);
+    if (!helper) {
+        CHECK(!close(channel[1]) && !close(output[0]));
+        CHECK(dup2(channel[0], 0) == 0 && dup2(output[1], 1) == 1);
+        close(output[1]);
+        close(channel[0]);
+        execl("/refresh-identity", "refresh-identity", NULL);
+        _exit(127);
+    }
+    CHECK(!close(output[1]));
+#endif
     CHECK(write(fd, "seed", 4) == 4 && read(fd, buf, sizeof buf) == 4 && !memcmp(buf, "seed", 4));
     CHECK(write(tty, "READY\n", 6) == 6);
 #ifdef JAILED_CLONE
@@ -104,7 +123,7 @@ int main(int argc, char **argv) {
     // The isolated Firecracker comparison supplies the same 48 random
     // bytes in its regular V2 document. It has no one-shot endpoint.
     int reference = action == 'F';
-    CHECK(reference || action == 'G');
+    CHECK(reference || action == 'G' || action == 'A');
 #else
     CHECK(action == 'G');
 #endif
@@ -112,7 +131,8 @@ int main(int argc, char **argv) {
     CHECK(!request(NULL, 200, &body) && strlen(body) < sizeof token && strcmp(old, body));
     strcpy(token, body);
 #ifdef JAILED_CLONE
-    identity = 1;
+    int combined = action == 'A';
+    identity = combined ? 2 : 1;
     CHECK(!request(token, 200, &body));
 #ifdef DISK_CLONE
     if (reference && body[0] == '"' && strlen(body) == 98 && body[97] == '"') {
@@ -120,35 +140,31 @@ int main(int argc, char **argv) {
         body++;
     }
 #endif
-    CHECK(strlen(body) == 96);
-    mkdir("/etc", 0755);
-    mknod("/dev/urandom", S_IFCHR | 0600, makedev(1, 9));
-    int channel[2];
-    CHECK(!pipe(channel) && write(channel[1], body, 96) == 96 && !close(channel[1]));
-    pid_t helper = fork();
-    CHECK(helper >= 0);
-    if (!helper) {
-        CHECK(dup2(channel[0], 0) == 0);
-        close(channel[0]);
-        execl("/refresh-identity", "refresh-identity", NULL);
-        _exit(127);
-    }
+    size_t length = strlen(body);
+    CHECK(combined ? (length > 104 && length <= 1128 && !memcmp(body, "BB01", 4)) : length == 96);
+    CHECK(write(channel[1], body, length) == (ssize_t)length && !close(channel[1]));
     int result;
     CHECK(!close(channel[0]) && waitpid(helper, &result, 0) == helper && result == 0);
     int machine = open("/etc/machine-id", O_RDONLY);
     char name[64];
     CHECK(machine >= 0 && read(machine, buf, 33) == 33 && !close(machine));
     CHECK(!gethostname(name, sizeof name) && strlen(name) == 32);
-    CHECK(!memcmp(buf, name, 32) && !memcmp(buf, body, 32));
+    CHECK(!memcmp(buf, name, 32) && !memcmp(buf, body + (combined ? 8 : 0), 32));
+    explicit_bzero(body, length);
+    char metadata[1025] = {0};
+    ssize_t count = read(output[0], metadata, sizeof metadata);
+    CHECK(!close(output[0]) && count == (combined ? (ssize_t)length - 104 : 0));
 #ifdef DISK_CLONE
-    if (!reference) { CHECK(!request(token, 404, &body)); }
+    if (!reference && !combined) { CHECK(!request(token, 404, &body)); }
 #else
     CHECK(!request(token, 404, &body));
 #endif
     identity = 0;
     CHECK(write(fd, name, 32) == 32);
+    if (combined) { body = metadata; }
+    else
 #endif
-    CHECK(!request(token, 200, &body));
+    { CHECK(!request(token, 200, &body)); }
     CHECK(strlen(body) < sizeof buf && write(fd, body, strlen(body)) == (ssize_t)strlen(body));
     int first = 1, status;
     pid_t pid;
@@ -185,6 +201,15 @@ int main(int argc, char **argv) {
         break;
 #endif
     }
+#ifdef JAILED_CLONE
+    if (combined) {
+        identity = 2;
+        CHECK(!request(token, 404, &body));
+        identity = 1;
+        CHECK(!request(token, 404, &body));
+        CHECK(write(fd, "consumed", 8) == 8);
+    }
+#endif
     if (action == 'V') {
 #ifdef DISK_CLONE
         if (!access("/usr/sbin/clone-init", X_OK)) {

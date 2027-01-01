@@ -1,0 +1,121 @@
+namespace bloodboxer
+
+// The controller owns a bounded batch of trusted local API sockets. Never
+// replay a claim after an ambiguous error, even if a different peer failed.
+priv fn claim_connect(path: str) -> i32 needs { Kvm } {
+    let addr: [u8; 110] = [0; 110]
+    addr[0] = 1
+    if !terminate_path(path, mut addr[2..110]) { return -22 }
+    let fd = Kvm.socket(1, 1 | CLOEXEC | NONBLOCK, 0) catch { e => return -e.code }
+    let rc = Kvm.connect(fd, addr, 110) catch { e => -e.code }
+    if rc < 0 { kvm_close(fd); return rc }
+    fd
+}
+
+priv fn claim_input(mut data: [u8]) -> bool needs { Kvm } {
+    let pos = 0u64
+    let limit = data.len
+    while pos < limit {
+        let n = Kvm.read(0, mut data[pos..limit]) catch { e => -e.code.to_i64() }
+        if n == -4 { continue }
+        if n <= 0 { return false }
+        pos += n.to_u64()
+    }
+    true
+}
+
+priv fn claim_send(fd: i32, data: [u8]) -> bool needs { Kvm } {
+    // One small request on each fresh socket. A short send fails closed.
+    let n = Kvm.send(fd, data, NO_SIGNAL) catch { e => -e.code.to_i64() }
+    n == data.len.to_i64()
+}
+
+priv fn claim_reply(data: [u8]) -> i32 {
+    for i in 3..data.len {
+        if data[i-3] == 13 && data[i-2] == 10 && data[i-1] == 13 && data[i] == 10 {
+            let text = std.bytes.to_str(data[0..i+1]) ?? return -1
+            if std.text.starts_with(text, "HTTP/1.1 204 ") { return 1 }
+            return -1
+        }
+    }
+    if data.len >= 1024 { return -1 }
+    0
+}
+
+priv fn activate_batch(args: Vec<str>) -> u8 needs { Kvm, HostIo } {
+    if args.len() < 3 || args.len() > 130 { return 2 }
+    let split = args[1] == "split"
+    if !split && args[1] != "claim" { return 2 }
+    let route = if split { "/mmds" } else { "/snapshot/activate" }
+    let count = args.len() - 2
+    let requests: Vec<str> = []
+    let buf: [u8; 2048] = [0; 2048]
+    for i in 0..count {
+        if !claim_input(mut buf[0..2]) { return 1 }
+        let size = wire16(buf, 0).to_u64()
+        if size == 0 || size > buf.len || !claim_input(mut buf[0..size]) { return 1 }
+        let doc = std.json.decode_value_bytes(buf[0..size], 32) ?? return 1
+        let .Object { keys, .. } = doc else { return 1 }
+        if keys.len() == 0 { return 1 }
+        let body = std.json.encode(doc)
+        requests.push("PUT $route HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${body.len}\r\n\r\n$body")
+    }
+    let fds: [u64; 128] = [0; 128]
+    let used: [u64; 128] = [0; 128]
+    let second: [bool; 128] = [false; 128]
+    let replies = Vec.filled<u8>(1024 * count, 0)
+    // This is a one-shot CLI. All descriptors close on process exit.
+    for i in 0..count {
+        let fd = claim_connect(args[i+2])
+        if fd < 0 { return 1 }
+        fds[i] = fd.to_u64() | (1u64 << 32)
+    }
+    let ready: [u8; 1] = [255]
+    if (HostIo.write(1, ready) catch { e => -e.code.to_i64() }) != 1
+        || !claim_input(mut buf[0..1]) || buf[0] != 1 { return 1 }
+    let deadline = kvm_scale_ms() + 5000
+    for i in 0..count {
+        if !claim_send((fds[i] & 0xffffffff).to_i32(), requests[i]) { return 1 }
+    }
+    let remaining = count
+    while remaining > 0 {
+        let timeout = remaining_ms(deadline, kvm_scale_ms())
+        if timeout <= 0 { return 1 }
+        let rc = Kvm.poll(mut fds, count, timeout) catch { e => -e.code }
+        if rc == -4 { continue }
+        if rc <= 0 { return 1 }
+        for i in 0..count {
+            if fds[i] >> 48 == 0 { continue }
+            let fd = (fds[i] & 0xffffffff).to_i32()
+            let at = i * 1024
+            let n = Kvm.recv(fd, mut replies[at+used[i]..at+1024], 0) catch { e => -e.code.to_i64() }
+            if n == -11 || n == -4 { continue }
+            if n <= 0 { return 1 }
+            used[i] += n.to_u64()
+            let state = claim_reply(replies[at..at+used[i]])
+            if state < 0 { return 1 }
+            if state == 0 { continue }
+            kvm_close(fd)
+            if split && !second[i] {
+                second[i] = true
+                used[i] = 0
+                let next = claim_connect(args[i+2])
+                if next < 0 || !claim_send(next, "PATCH /vm HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 19\r\n\r\n{\"state\":\"Resumed\"}") { return 1 }
+                fds[i] = next.to_u64() | (1u64 << 32)
+            } else {
+                fds[i] = 0xffffffff
+                remaining -= 1
+                buf[0] = i.to_u8()
+                if (HostIo.write(1, buf[0..1]) catch { e => -e.code.to_i64() }) != 1 { return 1 }
+            }
+        }
+    }
+    0
+}
+
+test "batch client waits for a complete success header" {
+    assert claim_reply("") == 0
+    assert claim_reply("HTTP/1.1 204 No Content\r\n") == 0
+    assert claim_reply("HTTP/1.1 204 No Content\r\n\r\n") == 1
+    assert claim_reply("HTTP/1.1 400 Bad Request\r\n\r\n") == -1
+}

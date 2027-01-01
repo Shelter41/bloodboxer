@@ -12,5 +12,5 @@ mkdir -p build
 tmp=$(mktemp -d "$PWD/build/identity.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 blood=$(./scripts/setup.sh)
-(cd guest/identity && "$blood" check && "$blood" lint && "$blood" build --emit ir -o "$tmp/ir")
+(cd guest/identity && "$blood" check && "$blood" lint && "$blood" test && "$blood" build --emit ir -o "$tmp/ir")
 clang -static -O2 -Wno-override-module "$tmp/ir/"*.ll -lm -pthread -o build/refresh-identity

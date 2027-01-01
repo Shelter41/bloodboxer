@@ -13,40 +13,80 @@ extern service Guest {
     fn replace(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 = "rename"
 }
 
+priv fn hex_digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    .None
+}
+
+// EOF frames the private pipe. The size excludes the header and identity.
+// Reject short records before attempting to modify the guest.
+@budget(max_heap_allocs: 0)
+priv fn header(data: [u8]) -> Option<u64> {
+    if data.len == 96 { return .Some(0) }
+    if data.len < 105 || data.len > 1128 || data[0] != 'B' || data[1] != 'B'
+        || data[2] != '0' || data[3] != '1' { return .None }
+    let size = 0u64
+    for i in 4..8 { size = size * 16 + (hex_digit(data[i]) ?? return .None).to_u64() }
+    if size != data.len - 104 { return .None }
+    .Some(8)
+}
+
+test "activation framing is bounded and rejects unknown versions and truncation" {
+    assert header("bad") is .None
+    let frame: [u8; 1129] = [0; 1129]
+    assert header(frame[0..96]) is .Some(0)
+    let prefix = "BB010400"
+    for i in 0..8 { frame[i] = prefix.byte(i) }
+    assert header(frame[0..104]) is .None && header(frame[0..1127]) is .None
+    assert header(frame[0..1128]) is .Some(8) && header(frame) is .None
+    frame[3] = '2'
+    assert header(frame[0..1128]) is .None
+}
+
+priv linear struct Seed { pool: [u8; 40] }
+
+priv fn install_seed(move seed: Seed) -> bool needs { Guest } {
+    let Seed { pool } = move seed
+    let rng = Guest.open(c"/dev/urandom", 0x80002, 0)
+    if rng < 0 { return false }
+    defer { Guest.close(rng) }
+    Guest.add(rng, 0x40085203, pool) == 0 && Guest.reseed(rng, 0x5207, 0) == 0
+}
+
 priv fn refresh() -> u8 needs { Guest } {
-    let raw: [u8; 97] = [0; 97]
+    let frame: [u8; 1129] = [0; 1129]
     let used = 0u64
-    while used < raw.len {
-        let n = Guest.read(0, mut raw[used..raw.len])
+    while used < frame.len {
+        let n = Guest.read(0, mut frame[used..frame.len])
         if n < 0 { return 1 }
         if n == 0 { break }
         used += n.to_u64()
     }
-    if used != 96 { return 1 }
+    let start = header(frame[0..used]) ?? return 1
+    let raw: [u8; 33] = [0; 33]
     // struct rand_pool_info: 256 entropy bits from host getrandom, 32 bytes.
     let pool: [u8; 40] = [0; 40]
     pool[1] = 1
     pool[4] = 32
     for i in 0..96 {
-        let c = raw[i]
-        let digit = if c >= '0' && c <= '9' { c - '0' }
-            else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else { return 1 }
+        let c = frame[start + i]
+        let digit = hex_digit(c) ?? return 1
         if i >= 32 {
             let at = 8 + (i - 32) / 2
             pool[at] = pool[at] * 16 + digit
-            raw[i] = 0
-        }
+            frame[start + i] = 0
+        } else { raw[i] = c }
     }
-    let rng = Guest.open(c"/dev/urandom", 0x80002, 0)
-    if rng < 0 { return 1 }
-    defer { Guest.close(rng) }
-    if Guest.add(rng, 0x40085203, pool) != 0 || Guest.reseed(rng, 0x5207, 0) != 0 { return 1 }
+    let seed = Seed { pool }
+    if !install_seed(move seed) { return 1 }
     raw[32] = 10
     let fd = Guest.open(c"/etc/.bloodboxer-id", 0x800c1, 0x124)
     if fd < 0 { return 1 }
     let n = Guest.write(fd, raw[0..33])
     if Guest.close(fd) != 0 || n != 33 || Guest.replace(c"/etc/.bloodboxer-id", c"/etc/machine-id") != 0
         || Guest.hostname(raw[0..32]) != 0 { return 1 }
+    if start == 8 && Guest.write(1, frame[104..used]) != (used - 104).to_i64() { return 1 }
     0
 }
 

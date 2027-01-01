@@ -1,6 +1,6 @@
 namespace bloodboxer
 
-priv const HELP: str = "Usage: bloodboxer security-check | probe | probe-portable | cpu-burst CGROUP BASE_PERCENT WEIGHT | memory-pool PATH | hello | linux[-stdio] VMLINUX INITRAMFS CMDLINE | linux-vsock VMLINUX INITRAMFS CMDLINE UDS_BASE | linux-block[-stdio] VMLINUX ROOTFS CMDLINE [UDS_BASE] | clone-disk SOURCE DEST | restore STATE MEMORY [ROOTFS [DIFF...]] | --api-sock PATH [--config-file FILE] [--id ID] | --help\n"
+priv const HELP: str = "Usage: bloodboxer security-check | probe | probe-portable | cpu-burst CGROUP BASE_PERCENT WEIGHT | memory-pool PATH | hello | linux[-stdio] VMLINUX INITRAMFS CMDLINE | linux-vsock VMLINUX INITRAMFS CMDLINE UDS_BASE | linux-block[-stdio] VMLINUX ROOTFS CMDLINE [UDS_BASE] | activate-batch claim|split SOCKET... | clone-disk SOURCE DEST | restore STATE MEMORY [ROOTFS [DIFF...]] | --api-sock PATH [--config-file FILE] [--id ID] | --help\n"
 priv const GREETING: str = "Hello from Bloodboxer!\n"
 priv const DEBUG_PORT: u8 = 0xe9
 priv const ENTRY: u64 = 0x1000
@@ -493,6 +493,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     }
     if args.len() == 2 && args[0] == "memory-pool" && std.os.linux() {
         provide { Kvm } { return pool_status(args[1]) }
+    }
+    if args.len() >= 1 && args[0] == "activate-batch" && std.os.linux() {
+        provide { Kvm, HostIo } { return activate_batch(args) }
     }
     if args.len() == 3 && args[0] == "clone-disk" && std.os.linux() {
         provide { Kvm, HostIo } {

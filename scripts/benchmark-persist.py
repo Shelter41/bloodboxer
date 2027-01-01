@@ -61,7 +61,7 @@ def verify(binary, sock, state, base, layers, reference=False):
 
 
 def trial(args, binary, mode):
-    ref, background = mode == "firecracker", mode == "async"
+    ref, background = mode in ("firecracker", "firecracker-first-diff"), mode == "async"
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         sock = root / "api"
@@ -79,7 +79,7 @@ def trial(args, binary, mode):
                 if background:
                     submit(sock, root / name, diff)
                 else:
-                    api(sock, "/snapshot/create", dict(snapshot_type="Diff" if diff else "Full",
+                    api(sock, "/snapshot/create", dict(snapshot_type="Diff" if diff or mode == "firecracker-first-diff" else "Full",
                         snapshot_path=str(root / (name + ".state")), mem_file_path=str(root / name)))
                 accepted = time.monotonic_ns()
                 transition(sock, "Resumed")
@@ -104,6 +104,7 @@ def trial(args, binary, mode):
                     save(sock, root, "prime", True)
                     transition(sock, "Resumed")
         state, base = pairs["full"]
+        # A first Diff from boot must restore on its own before any merge.
         verify(binary, sock, state, base, [], ref)
         state, delta = pairs["diff"]
         layers = [root / "prime", delta]
@@ -120,6 +121,8 @@ def main():
     parser.add_argument("--binary", type=Path, default=ROOT / "bloodboxer")
     parser.add_argument("--firecracker", type=Path, required=True)
     parser.add_argument("--before", type=Path)
+    parser.add_argument("--firecracker-first-diff", action="store_true",
+                        help="also measure a tracked first Diff as the directly restorable base")
     parser.add_argument("--memory-mib", type=int, default=1024)
     parser.add_argument("--vcpus", type=int, choices=range(1, 9), default=2)
     parser.add_argument("--runs", type=int, default=8)
@@ -129,6 +132,8 @@ def main():
     os.environ.pop("BLOODBOXER_ONLINE_VCPUS", None)
     os.environ.update(BLOODBOXER_CPU=benchmark_profile(), BLOOD_THREADS="2")
     modes = {"async": args.binary, "sync": args.binary, "firecracker": args.firecracker}
+    if args.firecracker_first_diff:
+        modes["firecracker-first-diff"] = args.firecracker
     if args.before:
         modes["before"] = args.before
     names = list(modes)

@@ -12,7 +12,9 @@ should run independently against the same test fixtures.
    the [independent review](docs/security-review.md), repeat on AMD, and
    extend upgrade, rollback and power-loss tests before production use.
    [Single-use jailed clones](benchmarks/intel-isolated/README.md) now
-   cover up to 100 concurrent activations on Intel. Measure sustained
+   cover up to 100 concurrent activations on Intel. The [activation and snapshot
+   tests](benchmarks/intel-latency/README.md) compare combined claims,
+   the first tracked Firecracker Diff and bounded finalization. Measure sustained
    replacement demand, real NVMe and the cost of idle prepared guests.
 2. **Improve CPU scheduling and persistent commands.** The opt-in
    [CPU controller](docs/guide.md#adaptive-host-cpu-budget) and
@@ -21,7 +23,12 @@ should run independently against the same test fixtures.
    contention without slowing the workers. Aim for a median below 2 ms
    for 50 simultaneous commands. Measure idle CPU and reconnect on a fresh
    guest stream after restore before enabling either feature by default.
-3. Extend cross-host migration,
+3. **Reclaim idle capacity.** [Automatic hibernation](docs/guide.md#automatic-hibernation)
+   released the guest process and pool charge on [Intel KVM](benchmarks/intel-hibernate/README.md).
+   Next, coordinate reclamation across VMs under host memory pressure.
+   Test simultaneous wakes, storage capacity and tail latency on physical
+   disks. Jailed recovery and vsock reconnect remain open.
+4. Extend cross-host migration,
    storage, networking and [Firecracker API compatibility](docs/api-compatibility.md)
    against shared workloads.
 

@@ -1,0 +1,322 @@
+namespace bloodboxer
+
+// The API process owns the clock and survives retirement of the KVM child.
+// A manual pause is never a request to release or restart that child.
+priv struct Lifecycle {
+    enabled: bool = false,
+    wake: bool = false,
+    suspended: bool = false,
+    idle_hint: bool = false,
+    last: i64 = 0,
+    idle: i64 = 0,
+    suspend: i64 = 0,
+    hibernate: i64 = 0,
+    directory: str = "",
+    saved: str = "",
+    failure: i32 = 0,
+    cycles: u64 = 0,
+}
+
+priv fn duration_ms(doc: std.json.Value, key: str) -> Option<i64> {
+    let n = positive_decimal(std.json.encode(doc.get(key) ?? return .None)) ?? return .None
+    // poll(2) takes a signed 32-bit millisecond timeout.
+    if n > 2147483 { return .None }
+    .Some(n.to_i64() * 1000)
+}
+
+priv fn parse_lifecycle(doc: std.json.Value) -> Option<Lifecycle> {
+    if !fields(doc, ["enabled", "directory", "idle_after_seconds", "suspend_after_seconds",
+                     "hibernate_after_seconds", "wake_on_request"]) { return .None }
+    let .Bool { value } = doc.get("enabled") ?? return .None else { return .None }
+    if !value {
+        if !fields(doc, ["enabled"]) { return .None }
+        return .Some(Lifecycle {})
+    }
+    let dir = path_field(doc, "directory") ?? return .None
+    if !std.text.starts_with(dir, "/") || dir.len > 4070 { return .None }
+    let idle = duration_ms(doc, "idle_after_seconds") ?? return .None
+    let suspend = duration_ms(doc, "suspend_after_seconds") ?? return .None
+    let hibernate = duration_ms(doc, "hibernate_after_seconds") ?? return .None
+    if idle >= suspend || suspend >= hibernate { return .None }
+    let .Bool { value } = doc.get("wake_on_request") ?? return .None else { return .None }
+    .Some(Lifecycle { enabled: true, wake: value, directory: dir, idle, suspend, hibernate })
+}
+
+priv fn sleep_directory(path: str) -> i32 needs { Kvm } {
+    let dir = open_path(path, JOB_FLAGS)
+    if dir < 0 { return dir }
+    let info: [u64; 18] = [0; 18]
+    let rc = Kvm.fstat(dir, mut info) catch { e => -e.code }
+    if rc < 0 || info[3] & 63 != 0 || info[3] >> 32 != Kvm.uid().to_u64() {
+        kvm_close(dir)
+        return -13
+    }
+    dir
+}
+
+priv fn configure_lifecycle(mut vm: ApiState, doc: std.json.Value) -> bool needs { Supervisor, Kvm } {
+    if vm.phase != "Not started" && vm.phase != "Running" { return false }
+    let plan = parse_lifecycle(doc) ?? return false
+    if plan.enabled {
+        if vm.jailed || vm.vsock != "" || vm.dirty { return false }
+        let dir = sleep_directory(plan.directory)
+        if dir < 0 { return false }
+        kvm_close(dir)
+    }
+    if vm.lifecycle.idle_hint && vm.hot != 0 && control_request(mut vm, ['A', 6]) != 0 { return false }
+    plan.last = Supervisor.now_ms()
+    vm.lifecycle = plan
+    true
+}
+
+priv fn lifecycle_timeout(vm: ApiState, now: i64) -> i32 {
+    let plan = vm.lifecycle
+    if !plan.enabled { return -1 }
+    if plan.suspended { return remaining_ms(plan.last + plan.hibernate, now) }
+    if vm.phase == "Running" {
+        let delay = if plan.idle_hint { plan.suspend } else { plan.idle }
+        return remaining_ms(plan.last + delay, now)
+    }
+    -1
+}
+
+priv fn lifecycle_phase(vm: ApiState, now: i64) -> str {
+    if vm.lifecycle.suspended { return "Suspended" }
+    if vm.lifecycle.enabled && vm.phase == "Running" && now >= vm.lifecycle.last + vm.lifecycle.idle { return "Idle" }
+    vm.phase.clone()
+}
+
+priv fn lifecycle_fields(p: Lifecycle) -> str {
+    let path = std.json.encode(p.directory)
+    "\"enabled\":${p.enabled},\"directory\":$path,\"wake_on_request\":${p.wake},\"idle_after_seconds\":${p.idle / 1000},\"suspend_after_seconds\":${p.suspend / 1000},\"hibernate_after_seconds\":${p.hibernate / 1000}"
+}
+
+priv fn lifecycle_status(vm: ApiState, now: i64) -> Reply {
+    let p = vm.lifecycle
+    let phase = lifecycle_phase(vm, now)
+    ok("{\"state\":\"$phase\",${lifecycle_fields(p)},\"hibernations\":${p.cycles},\"last_error\":${p.failure}}")
+}
+
+// The same private root disk must stay with this guest. Check the inode
+// and change times of all three files before and after the paused launch.
+// These checks detect accidental reuse in a trusted, single-owner store.
+priv fn sleep_identity(path: str) -> Option<str> needs { Kvm } {
+    let fd = open_path(path, NONBLOCK | 0x20000)
+    if fd < 0 { return .None }
+    defer kvm_close(fd)
+    let s: [u64; 18] = [0; 18]
+    let _ = Kvm.fstat(fd, mut s) catch { std.os.Errno { .. } => return .None }
+    if (s[3] & 0xf000) != 0x8000 || s[6] == 0 { return .None }
+    .Some("${s[0]}-${s[1]}-${s[6]}-${s[11]}-${s[12]}-${s[13]}-${s[14]}")
+}
+
+priv fn sleep_files(dir: str, disk: str) -> str needs { Kvm } {
+    let state = sleep_identity("$dir/state") ?? return ""
+    let memory = sleep_identity("$dir/memory") ?? return ""
+    let root = if disk == "" { "" } else { sleep_identity(disk) ?? return "" }
+    "$state/$memory/$root"
+}
+
+priv fn sleep_save(mut vm: ApiState) -> i32 needs { Supervisor, Kvm } {
+    let dir = vm.lifecycle.directory.clone()
+    let fd = sleep_directory(dir)
+    if fd < 0 { return fd }
+    defer kvm_close(fd)
+    let before = if vm.disk == "" { "" } else { sleep_identity(vm.disk) ?? return -116 }
+    if vm.disk != "" && control_request(mut vm, "V${vm.disk}") != 0 { return -116 }
+    // Full snapshots create both files exclusively and sync their content.
+    // Wait for that operation even on slow storage. The normal control
+    // timeout must not kill the only live copy during a long write.
+    let rc = Supervisor.request("S$dir/state\x00$dir/memory\x00")
+    let status: i32 = 0
+    if rc != 0 || Supervisor.wait_ack(-1, mut status) != 0 { vm.lost = true; return -32 }
+    if status != 0 { return status }
+    Kvm.sync_dir(fd) catch { e => return -e.code }
+    let saved = sleep_files(dir, vm.disk)
+    if saved == "" || (vm.disk != "" && (sleep_identity(vm.disk) ?? "") != before) { return -116 }
+    vm.lifecycle.saved = saved
+    Supervisor.stop_child()
+    vm.phase = "Hibernated"
+    vm.lifecycle.suspended = false
+    vm.lifecycle.cycles += 1
+    // Keep competing VMMs off the sleeping disk. The inode and timestamps
+    // cover the handoff windows before the new owner acquires its flock.
+    vm.lifecycle.failure = Supervisor.guard_disk(vm.disk)
+    0
+}
+
+priv fn sleep_transition(mut vm: ApiState, hibernate: bool) -> i32 needs { Supervisor, Kvm } {
+    if !vm.lifecycle.suspended {
+        let rc = control_request(mut vm, "")
+        if rc != 0 { return rc }
+        vm.phase = "Paused"
+        vm.lifecycle.suspended = true
+        vm.lifecycle.idle_hint = false
+    }
+    if !hibernate { return 0 }
+    let rc = sleep_save(mut vm)
+    if rc != 0 && !vm.lost {
+        // Storage errors leave a usable guest. Do not retry a failing
+        // directory indefinitely or remove someone else's snapshot.
+        let resume = control_request(mut vm, "R")
+        if resume != 0 { return resume }
+        vm.phase = "Running"
+        vm.lifecycle.suspended = false
+    }
+    rc
+}
+
+priv fn lifecycle_tick(mut vm: ApiState) needs { Supervisor, Kvm } {
+    let now = Supervisor.now_ms()
+    if lifecycle_timeout(vm, now) != 0 { return }
+    // Ask only at deadlines. Serial traffic does not generate per-command
+    // supervisor messages and can defer suspension even without a client.
+    if vm.phase == "Running" {
+        let age = control_request(mut vm, "U")
+        if age < 0 { vm.lifecycle.failure = age; vm.lifecycle.enabled = false; return }
+        if now - age.to_i64() > vm.lifecycle.last {
+            vm.lifecycle.last = now - age.to_i64()
+            if vm.lifecycle.idle_hint && age.to_i64() < vm.lifecycle.idle {
+                if vm.hot != 0 && control_request(mut vm, ['A', 6]) != 0 { vm.lifecycle.failure = -5 }
+                vm.lifecycle.idle_hint = false
+            }
+            if lifecycle_timeout(vm, now) != 0 { return }
+        }
+    }
+    if !vm.lifecycle.suspended && now < vm.lifecycle.last + vm.lifecycle.suspend {
+        vm.lifecycle.idle_hint = true
+        if vm.hot != 0 && control_request(mut vm, ['A', 5]) != 0 { vm.lifecycle.failure = -5 }
+        return
+    }
+    let deep = now >= vm.lifecycle.last + vm.lifecycle.hibernate
+    let rc = sleep_transition(mut vm, deep)
+    if rc != 0 {
+        vm.lifecycle.failure = rc
+        vm.lifecycle.enabled = vm.lifecycle.suspended
+    }
+}
+
+priv fn wake_saved(mut vm: ApiState) -> Reply needs { Supervisor, Kvm } {
+    let dir = vm.lifecycle.directory.clone()
+    let fd = sleep_directory(dir)
+    if fd < 0 { vm.lifecycle.failure = fd; return bad("Unavailable hibernation directory") }
+    defer kvm_close(fd)
+    if vm.lifecycle.saved == "" || sleep_files(dir, vm.disk) != vm.lifecycle.saved {
+        vm.lifecycle.failure = -116
+        return bad("Hibernation files or root disk changed")
+    }
+    let args: Vec<str> = ["restore", "$dir/state", "$dir/memory"]
+    if vm.disk != "" { args.push(vm.disk.clone()) }
+    // The image, not the boot environment, supplies these on restore.
+    let hot = vm.hot
+    let reporting = vm.reporting
+    vm.hot = 0
+    vm.reporting = false
+    let _ = Supervisor.guard_disk("")
+    let reply = launch_vm(mut vm, args, true, vm.realtime, "")
+    if reply.status != 204 || sleep_files(dir, vm.disk) != vm.lifecycle.saved
+        || (vm.disk != "" && control_request(mut vm, "V${vm.disk}") != 0) {
+        Supervisor.stop_child()
+        let _ = Supervisor.guard_disk(vm.disk)
+        vm.lost = false
+        vm.phase = "Hibernated"
+        vm.hot = hot
+        vm.reporting = reporting
+        vm.lifecycle.failure = -5
+        return bad("Cannot restore hibernated VM. Saved files retained")
+    }
+    // An ambiguous resume must never cause a second automatic launch.
+    if control_request(mut vm, "R") != 0 { vm.lost = true; return bad("Resume failed") }
+    vm.phase = "Running"
+    vm.lifecycle.saved = ""
+    if kvm_remove_file("$dir/state") != 0 || kvm_remove_file("$dir/memory") != 0 {
+        vm.lifecycle.enabled = false
+        vm.lifecycle.failure = -5
+    }
+    done()
+}
+
+priv fn lifecycle_route(mut vm: ApiState, route: str, doc: std.json.Value) -> Reply needs { Supervisor, Kvm } {
+    if route == "/lifecycle" {
+        if !configure_lifecycle(mut vm, doc) { return bad(INVALID) }
+        return done()
+    }
+    if !fields(doc, []) || !vm.lifecycle.enabled { return bad("Lifecycle disabled or invalid request") }
+    let asleep = vm.lifecycle.suspended || vm.phase == "Hibernated"
+    if !asleep && vm.phase != "Running" { return bad("VM is not automatically suspended or running") }
+    if route == "/lifecycle/hibernate" {
+        if vm.phase == "Hibernated" { return done() }
+        let rc = sleep_transition(mut vm, true)
+        if rc != 0 {
+            vm.lifecycle.failure = rc
+            vm.lifecycle.last = Supervisor.now_ms()
+            return bad("Hibernation failed ($rc)")
+        }
+        return done()
+    }
+    if route != "/lifecycle/activity" && route != "/lifecycle/wake" { return bad(INVALID) }
+    if asleep && route == "/lifecycle/activity" && !vm.lifecycle.wake { return bad("Explicit wake required") }
+    return lifecycle_activity(mut vm)
+}
+
+priv fn serial_wake(vm: ApiState) -> bool needs { Kvm } {
+    let p = vm.lifecycle
+    if !p.enabled || !p.wake || p.failure != 0 || (!p.suspended && vm.phase != "Hibernated") { return false }
+    // /dev/null and regular files are permanently readable. Only pipes
+    // have the non-consuming readiness semantics required for this wake.
+    let info: [u64; 18] = [0; 18]
+    let _ = Kvm.fstat(0, mut info) catch { std.os.Errno { .. } => return false }
+    (info[3] & 0xf000) == 0x1000
+}
+
+priv fn lifecycle_activity(mut vm: ApiState) -> Reply needs { Supervisor, Kvm } {
+    if vm.lifecycle.idle_hint && vm.hot != 0 && control_request(mut vm, ['A', 6]) != 0 { return bad("Idle reset failed") }
+    vm.lifecycle.idle_hint = false
+    if vm.phase == "Hibernated" {
+        let reply = wake_saved(mut vm)
+        if reply.status != 204 { return reply }
+    } else if vm.lifecycle.suspended {
+        if control_request(mut vm, "R") != 0 { return bad("Resume failed") }
+        vm.lifecycle.suspended = false
+        vm.phase = "Running"
+    }
+    vm.lifecycle.last = Supervisor.now_ms()
+    if vm.lifecycle.enabled { vm.lifecycle.failure = 0 }
+    done()
+}
+
+test "lifecycle deadlines ignore automatic timers during an explicit pause" {
+    let vm = ApiState { phase: "Running" }
+    assert lifecycle_timeout(vm, 0) == -1
+    vm.lifecycle = Lifecycle { enabled: true, wake: true, last: 100, idle: 1000, suspend: 2000, hibernate: 3000 }
+    assert lifecycle_timeout(vm, 101) == 999
+    assert lifecycle_phase(vm, 1099) == "Running"
+    assert lifecycle_phase(vm, 1100) == "Idle"
+    vm.lifecycle.idle_hint = true
+    assert lifecycle_timeout(vm, 1100) == 1000
+    vm.phase = "Paused"
+    assert lifecycle_timeout(vm, 4000) == -1
+    vm.lifecycle.suspended = true
+    assert lifecycle_timeout(vm, 2100) == 1000
+    assert lifecycle_timeout(vm, 3101) == 0
+    assert lifecycle_phase(vm, 3101) == "Suspended"
+}
+
+test "lifecycle rejects unknown fields, overflow and unsafe timer ordering" {
+    let config = "{\"enabled\":true,\"directory\":\"/private\",\"idle_after_seconds\":60,\"suspend_after_seconds\":300,\"wake_on_request\":true,"
+    for tail in ["0}", "300}", "2147484}", "900,\"enabled\":false}", "900,\"other\":1}"] {
+        let doc = std.json.decode_value_bytes("${config}\"hibernate_after_seconds\":$tail", 32) ?? std.json.Value.Null
+        assert parse_lifecycle(doc) is .None
+    }
+    let doc = std.json.decode_value_bytes("${config}\"hibernate_after_seconds\":900}", 32) ?? std.json.Value.Null
+    assert parse_lifecycle(doc) is .Some(_)
+}
+
+test "idle reclaim still requires low memory use and respects pressure" {
+    let p = ScalePolicy { floor: 512, ceiling: 1024, target: 70, grow: 85, shrink: 40, delay: 60 }
+    let s = Scaling { policy: p, idle: true }
+    assert scale_goal(mut s, 1000, 10, 1024, 1024) == 1024
+    assert scale_goal(mut s, 2000, 138, 1024, 1024) == 1024
+    assert scale_goal(mut s, 3000, 10, 1024, 1024) == 1024
+    assert scale_goal(mut s, 4000, 10, 1024, 1024) == 768
+}

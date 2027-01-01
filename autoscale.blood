@@ -9,6 +9,7 @@ priv struct ScalePolicy {
 }
 
 priv struct Scaling {
+    idle: bool = false,
     policy: ScalePolicy = ScalePolicy {},
     last: u64 = 0, low_since: u64 = 0, changed: u64 = 0,
     sample: u8 = 0, denial: i32 = 0, waiting_mib: u64 = 0,
@@ -64,7 +65,10 @@ priv fn scale_goal(mut s: Scaling, now: u64, sample: u8, actual: u64, requested:
     }
     if actual <= p.floor || pressure || used > p.shrink { return actual }
     if s.low_since == 0 { s.low_since = now }
-    if now - s.low_since < p.delay * 1000 { return actual }
+    // Only shorten the observation window. Never discard guest memory
+    // on a host idle signal without fresh low-utilization reports.
+    let delay = if s.idle { 1u64 } else { p.delay }
+    if now - s.low_since < delay * 1000 { return actual }
     idle_goal(p, actual, sample)
 }
 
@@ -212,6 +216,10 @@ priv fn reason_name(code: i32) -> str {
 }
 
 priv fn scale_control(mut d: MemDevice, msg: [u8]) -> i32 needs { Kvm } {
+    if msg.len == 2 && (msg[1] == 5 || msg[1] == 6) {
+        d.scaling.idle = msg[1] == 5
+        return 0
+    }
     if msg.len == 2 && msg[1] < 3 { return policy_word(d.scaling.policy, msg[1]).to_i32() }
     if msg.len == 2 && msg[1] == 4 && d.scaling.policy.elastic {
         return (d.pool.held | (d.pool.overhead << 16)).to_i32()
