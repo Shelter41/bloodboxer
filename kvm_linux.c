@@ -96,6 +96,9 @@ static struct sock_filter runner_code[128];
 static struct sock_fprog runner_filter = { .filter = runner_code };
 static struct sock_filter writer_code[128];
 static struct sock_fprog writer_filter = { .filter = writer_code };
+// glibc only wraps gettid from 2.30, above the 2.28 floor for releases.
+int bb_gettid(void) { return syscall(SYS_gettid); }
+
 int bb_filter(const uint64_t *code, size_t count, const uint64_t *runner, size_t n,
               const uint64_t *writer, size_t m) {
     if (!count || count > BPF_MAXINSNS || !n || n > 128 || !m || m > 128) return -EINVAL;

@@ -1,0 +1,20 @@
+# Build on the oldest glibc we support (2.28). Linking on a newer distribution
+# pulls in newer symbol versions, and the binary then fails to load elsewhere.
+FROM almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 AS build
+RUN dnf install -qy binutils clang curl glibc-devel gzip kernel-headers tar
+WORKDIR /src
+COPY package.blood ./
+COPY scripts/setup.sh scripts/toolchains.sha256 scripts/
+RUN ./scripts/setup.sh
+COPY *.blood *.c *.h LICENSE ./
+COPY scripts/ scripts/
+RUN ./scripts/build.sh && ./scripts/check-glibc.sh build/bloodboxer 2.28
+# The executable includes the Blood runtime, so its notices ship with it.
+RUN out=/out/bloodboxer-linux-x86_64 && sdk=$(dirname "$(./scripts/setup.sh)") \
+    && mkdir -p "$out/licenses/blood" && cp build/bloodboxer LICENSE "$out/" \
+    && cp "$sdk/LICENSE" "$sdk/THIRD-PARTY-NOTICES.md" "$sdk/UNICODE-LICENSE.txt" "$out/licenses/blood/" \
+    && cd /out && tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - bloodboxer-linux-x86_64 \
+    | gzip -n > bloodboxer-linux-x86_64.tar.gz && sha256sum bloodboxer-linux-x86_64.tar.gz > SHA256SUMS
+
+FROM scratch
+COPY --from=build /out/bloodboxer-linux-x86_64.tar.gz /out/SHA256SUMS /

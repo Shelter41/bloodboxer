@@ -2,6 +2,8 @@ namespace bloodboxer
 
 // Advertise the API contract separately from the VMM's own identity.
 priv const API_TARGET: str = "1.19.0"
+// Reported by --version and the API. package-release.sh names the release after it.
+priv const VERSION: str = "0.2.0"
 priv const POSTBOOT: str = "The requested operation is not supported after starting the microVM."
 priv const DEFAULT_ARGS: str = "reboot=k panic=1 nomodule 8250.nr_uarts=0 i8042.noaux i8042.nomux i8042.dumbkbd swiotlb=noforce"
 

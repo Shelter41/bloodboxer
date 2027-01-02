@@ -39,6 +39,22 @@ For hosted AI agent sandboxes, visit **[guplet.com](https://guplet.com)**.
 ## Quickstart
 
 On x86-64 Linux, check that your user can read and write `/dev/kvm`.
+Then download the latest release and start the built-in guest.
+
+```sh
+curl -fsSL https://github.com/Shelter41/bloodboxer/releases/latest/download/bloodboxer-linux-x86_64.tar.gz | tar xz
+./bloodboxer-linux-x86_64/bloodboxer hello
+```
+
+It prints `Hello from Bloodboxer!` and exits. It needs no kernel or disk
+image. The binary needs glibc 2.28 or newer.
+[Tested](docs/development.md#release) on Ubuntu 20.04 to 24.04, Debian 11
+to 13 and AlmaLinux 8 and 9. On Ubuntu 20.04 and 22.04 and Debian 11,
+set [`BLOODBOXER_PAUSE_CLOCK=elapsed`](docs/guide.md#guest-time-while-paused)
+to use the control API. Their kernels cannot freeze guest time.
+
+### Build from source
+
 Building requires glibc, Clang 16 or newer, Linux UAPI and libc development
 headers, curl, tar and coreutils. The build script downloads and verifies
 the pinned Blood 0.0.25 compiler. Running the Linux binary requires seccomp
@@ -51,9 +67,6 @@ cd bloodboxer
 ./build/bloodboxer probe
 ./build/bloodboxer hello
 ```
-
-The built-in guest prints `Hello from Bloodboxer!` and exits. It needs
-no kernel or disk image.
 
 ### Boot Linux
 
@@ -285,7 +298,7 @@ curl --unix-socket ./api.sock http://localhost/
 ```
 
 ```json
-{"id":"anonymous-instance","app_name":"Bloodboxer","vmm_version":"0.0.0-dev","state":"Not started"}
+{"id":"anonymous-instance","app_name":"Bloodboxer","vmm_version":"0.2.0","state":"Not started"}
 ```
 
 Use `--id` to set the instance ID. `GET /version` reports the API target.
