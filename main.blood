@@ -73,7 +73,7 @@ extern service Kvm {
     fn linkat(dir: i32, @ptr source: [u8], target: i32, @ptr name: [u8], flags: i32) -> i32 fails { std.os.Errno } = "linkat"
     fn unlink(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "unlink"
     fn fstat(fd: i32, @ptr mut data: [u64]) -> i32 fails { std.os.Errno } = "fstat"
-    fn stat(@ptr path: [u8], @ptr mut data: [u64]) -> i32 fails { std.os.Errno } = "stat"
+    fn stat(@ptr path: [u8], @ptr mut data: [u64]) -> i32 fails { std.os.Errno } = "bb_stat"
     fn truncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
     fn fd_close(fd: i32) -> i32 fails { std.os.Errno } = "close"
     fn sync_dir(fd: i32) -> i32 fails { std.os.Errno } = "fsync"
