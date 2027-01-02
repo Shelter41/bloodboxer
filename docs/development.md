@@ -455,6 +455,21 @@ release execution and stubs filter installation in the simulator only.
 Native Linux and CI run the actual filter and rejection checks. See
 [jailed hardware verification](../benchmarks/intel-security/README.md#reproduce).
 
+### Release
+
+`./scripts/package-release.sh` builds `dist/bloodboxer-linux-x86_64.tar.gz`
+and its checksum in an [AlmaLinux 8 container](../Dockerfile.release).
+A binary linked on Ubuntu 24.04 does not load on Ubuntu 22.04, so the build
+fails if the executable needs a glibc newer than 2.28. The version comes
+from `VERSION` in [api_config.blood](../api_config.blood).
+
+`./scripts/test-release.py dist/bloodboxer-linux-x86_64.tar.gz` boots stock
+cloud images of eight distributions, each on its own kernel, and runs the
+archive inside them. Every image must print the built-in greeting, boot
+Linux directly and boot Linux through the API. It needs a KVM host with
+nested virtualization and a fixture from `./scripts/test-linux.sh --prepare`.
+GitHub's runners skip the hardware checks, so run this before publishing.
+
 ### Dirty pages and private restore
 
 [dirty.blood](../dirty.blood) keeps one pending bit per 4 KiB page in

@@ -1,0 +1,4 @@
+{
+  "boot-source": {"kernel_image_path": "vmlinux", "initrd_path": "init.cpio", "boot_args": "@CMDLINE@"},
+  "machine-config": {"vcpu_count": 1, "mem_size_mib": 256}
+}

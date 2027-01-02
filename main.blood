@@ -16,7 +16,7 @@ shareable extern service HostIo {
     fn load_at(fd: i32, address: u64, len: u64, offset: i64) -> i64 fails { std.os.Errno } = "pread"
     fn save_at(fd: i32, address: u64, len: u64, offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
     fn pid() -> i32 = "getpid"
-    fn tid() -> i32 = "gettid"
+    fn tid() -> i32 = "bb_gettid"
     fn kill(pid: i32, signal: i32) -> i32 = "kill"
     fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read"
     fn write(fd: i32, data: [u8]) -> i64 fails { std.os.Errno } = "write"
@@ -481,7 +481,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         return 0
     }
     if args.len() > 0 && args[0] == "--version" && args.len() == 1 {
-        std.sys.Stdio.write_out("Bloodboxer 0.0.0-dev (Firecracker API target $API_TARGET)\n") ?? return 1
+        std.sys.Stdio.write_out("Bloodboxer $VERSION (Firecracker API target $API_TARGET)\n") ?? return 1
         return 0
     }
     if args.len() == 4 && args[0] == "cpu-burst" && std.os.linux() {

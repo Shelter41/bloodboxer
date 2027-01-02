@@ -397,7 +397,7 @@ priv fn dispatch(mut vm: ApiState, method: str, route: str, body: [u8]) -> Reply
     if method == "GET" {
         if route == "/lifecycle" && body.len == 0 { return lifecycle_status(vm, Supervisor.now_ms()) }
         if body.len != 0 { return bad("GET request cannot have a body.") }
-        if route == "/" { return ok("{\"id\":\"${vm.id}\",\"app_name\":\"Bloodboxer\",\"vmm_version\":\"0.0.0-dev\",\"state\":\"${vm.phase}\"}") }
+        if route == "/" { return ok("{\"id\":\"${vm.id}\",\"app_name\":\"Bloodboxer\",\"vmm_version\":\"$VERSION\",\"state\":\"${vm.phase}\"}") }
         if route == "/version" { return ok("{\"firecracker_version\":\"$API_TARGET\"}") }
         if route == "/memory-reservation" { return reservation_status(mut vm) }
         if route == "/memory-autoscaling" { return scale_status(mut vm) }

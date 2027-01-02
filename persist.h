@@ -3,6 +3,16 @@
 // runtime, allocate, or take a userspace lock in this multithreaded fork
 // child. All buffers and the write plan were built before the fork.
 #include <sys/prctl.h>
+#include <sys/syscall.h>
+
+// glibc only wraps this call from 2.34. Releases build against 2.28 so that
+// one binary also loads on older distributions. Linux has it since 5.9.
+#ifndef SYS_close_range
+#define SYS_close_range 436
+#endif
+static int close_fds(unsigned first, unsigned last) {
+    return syscall(SYS_close_range, first, last, 0);
+}
 
 static int frozen_sync(int fd) {
     int rc;
@@ -79,9 +89,9 @@ int bb_fork_writer(int parent, int job, uint64_t base, uint64_t bytes,
     // Close inherited control, vCPU, disk and stdio descriptors.
     // Keep only the job lock and its parent for directory sync.
     int low = job < parent ? job : parent, high = job > parent ? job : parent;
-    if ((low && close_range(0, low-1, 0)) ||
-        (low+1 < high && close_range(low+1, high-1, 0)) ||
-        close_range(high+1, UINT_MAX, 0)) _exit(1);
+    if ((low && close_fds(0, low-1)) ||
+        (low+1 < high && close_fds(low+1, high-1)) ||
+        close_fds(high+1, UINT_MAX)) _exit(1);
     int err = sync_dir(parent);
     if (!err) err = write_frozen(job, base, bytes, state, ns, prefix, np, ranges, nr, packed);
     if (err) {
