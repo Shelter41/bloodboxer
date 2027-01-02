@@ -12,7 +12,7 @@ Package {
             "memfd_create", "mincore", "mkdirat", "mmap", "mprotect", "munmap",
             "open", "openat", "poll", "pread", "pwrite", "read",
             "recv", "sched_getaffinity", "send", "signalfd", "sigprocmask", "socket",
-            "socketpair", "stat", "umask", "unlink", "waitpid", "write",
+            "socketpair", "umask", "unlink", "waitpid", "write",
         ]
         linux: Link { c_sources: ["kvm_linux.c"] }
     }

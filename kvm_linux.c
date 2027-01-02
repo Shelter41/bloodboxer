@@ -98,6 +98,9 @@ static struct sock_filter writer_code[128];
 static struct sock_fprog writer_filter = { .filter = writer_code };
 // glibc only wraps gettid from 2.30, above the 2.28 floor for releases.
 int bb_gettid(void) { return syscall(SYS_gettid); }
+// Linked against glibc before 2.33, stat() becomes the legacy stat syscall.
+// The filter only allows newfstatat. On x86-64 both fill the same struct.
+int bb_stat(const char *path, struct stat *st) { return syscall(SYS_newfstatat, AT_FDCWD, path, st, 0); }
 
 int bb_filter(const uint64_t *code, size_t count, const uint64_t *runner, size_t n,
               const uint64_t *writer, size_t m) {
