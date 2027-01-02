@@ -47,8 +47,8 @@ within a run, since kernels, CPU settings and fixtures vary across runs.
 
 ## Reading the highlights
 
-The [project overview](../README.md) shows selected cases where Bloodboxer
-had a lower median than Firecracker v1.19.0. Both series ran on an Intel
+The older charts in the [highlights](highlights.md) show selected cases
+where Bloodboxer had a lower median than Firecracker v1.19.0. Both series ran on an Intel
 Core i7-7700 with Linux 7.1.6, KVM, one vCPU, 256 MiB of guest RAM and
 Linux 6.1.155. Bloodboxer used the Intel no-PMU profile and Firecracker
 used its default CPU profile. Each reduction is the difference between
